@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices.WindowsRuntime;
@@ -11,6 +12,7 @@ using Windows.UI.Xaml.Controls.Primitives;
 using Windows.UI.Xaml.Data;
 using Windows.UI.Xaml.Input;
 using Windows.UI.Xaml.Media;
+using Windows.UI.Xaml.Media.Animation;
 using Windows.UI.Xaml.Navigation;
 
 // https://go.microsoft.com/fwlink/?LinkId=234238 上介绍了“空白页”项模板
@@ -33,8 +35,8 @@ namespace YunhaiUWP.Pages
             ChatList_ListView.ItemsSource = (Application.Current as App).ChatList;
 
             //
-            (Application.Current as App).ChatList.Add(new Class_ChatList { ChatId = "chat1", ChatName = "Chat 1", RecentTime="Now", RecentMsg = "Hello", ChatImage = new Windows.UI.Xaml.Media.Imaging.BitmapImage(new Uri("ms-appx:///Assets/WindowIcon.png")) });
-            (Application.Current as App).ChatList.Add(new Class_ChatList { ChatId = "chat2", ChatName = "Chat 2", RecentTime="Now", RecentMsg = "Hello2", ChatImage = new Windows.UI.Xaml.Media.Imaging.BitmapImage(new Uri("ms-appx:///Assets/WindowIcon.png")) });
+            (Application.Current as App).ChatList.Add(new Class_ChatList { ChatId = "chat1", ChatName = "Chat 1", RecentTime = "Now", RecentMsg = "Hello", ChatImage = new Windows.UI.Xaml.Media.Imaging.BitmapImage(new Uri("ms-appx:///Assets/WindowIcon.png")) });
+            (Application.Current as App).ChatList.Add(new Class_ChatList { ChatId = "chat2", ChatName = "Chat 2", RecentTime = "Now", RecentMsg = "Hello2", ChatImage = new Windows.UI.Xaml.Media.Imaging.BitmapImage(new Uri("ms-appx:///Assets/WindowIcon.png")) });
         }
 
         private void Page_SizeChanged(object sender, SizeChangedEventArgs e)
@@ -58,7 +60,7 @@ namespace YunhaiUWP.Pages
                     ContentBkg.Visibility = Visibility.Collapsed;
                 }
             }
-            else if(ActualWidth > 0) // Narrow List
+            else if (ActualWidth > 0) // Narrow List
             {
                 NavMainListGrid.Width = ActualWidth;
                 NavigationButtons.HorizontalAlignment = HorizontalAlignment.Center;
@@ -76,6 +78,16 @@ namespace YunhaiUWP.Pages
                 {
                     ContentBkg.Visibility = Visibility.Visible;
                 }
+            }
+
+            if (ContentContainer.Children.Count() == 0)
+            {
+                Content_Back.Visibility = Visibility.Collapsed;
+                ChatList_ListView.SelectedIndex = -1;
+            }
+            else
+            {
+                Content_Back.Visibility = Visibility.Visible;
             }
         }
 
@@ -153,19 +165,81 @@ namespace YunhaiUWP.Pages
             ContentContainerNavigator((e.ClickedItem as Class_ChatList).ChatId);
         }
 
-        private void ContentContainerNavigator(String ChatId)
+        private void ContentContainerNavigator(String ChatId = "")
         {
             //此处应当实现后台管理。
+            if (ChatId == null || ChatId == "")
+            {
+                return;
+            }
 
-            var ContentFrame = new Frame() { };
+            foreach (var OnBkgChatItem in (Application.Current as App).BkgChatList)
+            {
+                if (OnBkgChatItem.ChatId == ChatId)
+                {
+                    if (ContentContainer.Children.Count() != 0 && ((ContentContainer.Children[0] as Frame).Content as ChatContentView).ThisChatId != ChatId)
+                    {
+                        while (ContentContainer.Children.Count > 0)
+                        {
+                            ContentContainer.Children.RemoveAt(0);
+                        }
+                        ContentContainer.Children.Add(OnBkgChatItem.frame);
+                    }
+                    else if (ContentContainer.Children.Count() == 0)
+                    {
+                        ContentContainer.Children.Add(OnBkgChatItem.frame);
+                    }
+                    (OnBkgChatItem.frame.Content as ChatContentView).RefreshChatContent();
+                    //Trace.WriteLine((ContentContainer.Children.Count(), (Application.Current as App).BkgChatList.Count()));
+
+                    Page_SizeChanged(null, null);
+                    return; //已有Frame
+                }
+            }
+
+            while (ContentContainer.Children.Count > 0)
+            {
+                ContentContainer.Children.RemoveAt(0);
+            }
+
+            //新增Frame
+            Class_BackgroundChatInfo ContentChatInfo = new Class_BackgroundChatInfo { ChatId = ChatId, frame = new Frame() };
+
+            var ContentFrame = ContentChatInfo.frame;
             ContentFrame.Navigate(typeof(ChatContentView));
-            (ContentFrame.Content as ChatContentView).LoadChatContent(ChatId);
+            (ContentFrame.Content as ChatContentView).ThisChatId = ChatId;
+            //ContentFrame.Transitions.Add(new PopupThemeTransition());
+
+            (Application.Current as App).BkgChatList.Add(ContentChatInfo);
             ContentContainer.Children.Add(ContentFrame);
+            Page_SizeChanged(null, null);
         }
 
         private void ChatList_ListView_Loaded(object sender, RoutedEventArgs e)
         {
+            //
+            LoadChatAndContactViews();
+        }
 
+        private void Content_Back_Click(object sender, RoutedEventArgs e)
+        {
+            if (ContentContainer.Children.Count() != 0)
+            {
+                if (((ContentContainer.Children[0] as Frame).Content as ChatContentView).TryGoBack() == 1)
+                {
+                    ContentContainer.Children.RemoveAt(0);
+                    Page_SizeChanged(null, null);
+                }
+            }
+        }
+
+        private void LoadChatAndContactViews()
+        {
+            //根据新消息，整理recent时间到ChatList。
+            //
+
+            Menu_MyAccount.Text = (Application.Current as App).CurrentUserInfo.UserName;
+            Page_SizeChanged(null, null);
         }
     }
 }

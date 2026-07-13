@@ -19,10 +19,20 @@
             <Grid VerticalAlignment="Stretch" HorizontalAlignment="Stretch" CornerRadius="1">
                 <Grid Opacity="0.5" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="{ThemeResource SolidBackgroundFillColorSecondaryBrush}"/>
                 <Grid Name="ChatListView"  HorizontalAlignment="Stretch" VerticalAlignment="Stretch">
+                    <Grid.Transitions>
+                        <TransitionCollection>
+
+                            
+                        </TransitionCollection>
+                    </Grid.Transitions>
                     <Grid Margin="0,0,0,0">
+                        
 
-
-                        <ListView Loaded="ChatList_ListView_Loaded" Padding="0,88,0,70" Name="ChatList_ListView" ScrollViewer.VerticalScrollBarVisibility="Hidden" Margin="0,0,0,0" SelectionMode="Single" IsItemClickEnabled="True" ItemClick="ChatList_ListView_ItemClick" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" ScrollViewer.CanContentRenderOutsideBounds="True" >
+                        <ListView Loaded="ChatList_ListView_Loaded" Padding="0,90,0,72" Name="ChatList_ListView" ScrollViewer.VerticalScrollBarVisibility="Hidden" Margin="0,0,0,0" SelectionMode="Single" IsItemClickEnabled="True" ItemClick="ChatList_ListView_ItemClick" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" ScrollViewer.CanContentRenderOutsideBounds="True" >
+                            <ListView.Transitions>
+                                <TransitionCollection>
+                                </TransitionCollection>
+                            </ListView.Transitions>
                             <ListView.ItemContainerTransitions>
                                 <TransitionCollection>
                                     <RepositionThemeTransition IsStaggeringEnabled="True"/>
@@ -55,26 +65,26 @@
                                 <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE712;" />
                                 <AppBarButton.Flyout>
                                     <MenuFlyout Placement="BottomEdgeAlignedRight">
-                                        <MenuFlyoutItem Text="扫描二维码" Click="Menu_ScanQRCode_Click" Name="Menu_ScanQRCode">
+                                        <MenuFlyoutItem FontFamily="HarmonyOS Sans SC" Text="扫描二维码" Click="Menu_ScanQRCode_Click" Name="Menu_ScanQRCode">
                                             <MenuFlyoutItem.Icon>
                                                 <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xEE6F;" />
                                             </MenuFlyoutItem.Icon>
                                         </MenuFlyoutItem>
-                                        <MenuFlyoutItem Text="添加" Click="Menu_AddFriend_Click" Name="Menu_AddFriend">
+                                        <MenuFlyoutItem FontFamily="HarmonyOS Sans SC" Text="添加" Click="Menu_AddFriend_Click" Name="Menu_AddFriend">
                                             <MenuFlyoutItem.Icon>
                                                 <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE8FA;" />
                                             </MenuFlyoutItem.Icon>
                                         </MenuFlyoutItem>
-                                        <MenuFlyoutItem Text="新建聊天" Click="Menu_NewChat_Click" Name="Menu_NewChat">
+                                        <MenuFlyoutItem FontFamily="HarmonyOS Sans SC" Text="新建聊天" Click="Menu_NewChat_Click" Name="Menu_NewChat">
                                             <MenuFlyoutItem.Icon>
                                                 <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE8F2;" />
                                             </MenuFlyoutItem.Icon>
                                         </MenuFlyoutItem>
                                         <MenuFlyoutSeparator/>
-                                        <MenuFlyoutItem Name="Menu_MyAccount" Text="" Click="Menu_MyAccount_Click">
+                                        <MenuFlyoutItem FontFamily="HarmonyOS Sans SC" Name="Menu_MyAccount" Text="" Click="Menu_MyAccount_Click">
 
                                         </MenuFlyoutItem>
-                                        <MenuFlyoutItem Text="设置" Click="Menu_Settings_Click" Name="Menu_Settings">
+                                        <MenuFlyoutItem FontFamily="HarmonyOS Sans SC" Text="设置" Click="Menu_Settings_Click" Name="Menu_Settings">
                                             <MenuFlyoutItem.Icon>
                                                 <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE713;" />
                                             </MenuFlyoutItem.Icon>
@@ -91,6 +101,12 @@
                     </Grid>
                 </Grid>
                 <Grid Name="ContactListView" Visibility="Collapsed">
+                    <Grid.Transitions>
+                        <TransitionCollection>
+
+                            
+                        </TransitionCollection>
+                    </Grid.Transitions>
                     <Grid Margin="20,0,20,0">
                         <TextBlock FontFamily="HarmonyOS Sans SC" Text="联系人"/>
 
@@ -141,8 +157,17 @@
             </Grid>
         </Grid>
         <Grid Name="ContentOutline" HorizontalAlignment="Stretch" VerticalAlignment="Stretch">
-            <Grid Name="ContentBkg" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"/>
+            <Grid Name="ContentBkg" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="{ThemeResource TextOnAccentFillColorPrimaryBrush}">
+                <Grid HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="{ThemeResource TextFillColorPrimaryBrush}" Opacity="0.1"/>
+            </Grid>
             <Grid Name="ContentContainer" HorizontalAlignment="Stretch" VerticalAlignment="Stretch">
+            </Grid>
+            <Grid HorizontalAlignment="Left" VerticalAlignment="Top" Margin="8,30,0,0" >
+                <CommandBar DefaultLabelPosition="Collapsed" IsOpen="False">
+                    <AppBarButton Name="Content_Back" Click="Content_Back_Click" Width="44" LabelPosition="Collapsed" Background="Transparent" BorderBrush="Transparent" HorizontalAlignment="Left" >
+                        <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE72B;" FontSize="20" Margin="0,0,0,0" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </AppBarButton>
+                </CommandBar>
             </Grid>
         </Grid>
 

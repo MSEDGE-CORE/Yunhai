@@ -11,8 +11,7 @@
     <Grid CornerRadius="8" BorderBrush="{ThemeResource SystemControlAltHighAcrylicElementBrush}" Background="{ThemeResource SystemControlAcrylicElementMediumHighBrush}" BorderThickness="1" HorizontalAlignment="Center" VerticalAlignment="Center">
 
         <Grid.Transitions>
-            <PaneThemeTransition/>
-            <RepositionThemeTransition/>
+            
         </Grid.Transitions>
         <Button IsEnabled="False" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" CornerRadius="8" BorderThickness="1"/>
         <StackPanel x:Name="LoginView" MinWidth="280" MaxWidth="280" Width="280" Margin="20" Visibility="Visible">
@@ -55,7 +54,7 @@
                 <TextBlock FontFamily="HarmonyOS Sans SC" Text="密码" VerticalAlignment="Center" HorizontalAlignment="Left"/>
                 <PasswordBox PasswordRevealMode="Peek" FontFamily="HarmonyOS Sans SC" Name="RegPassword" HorizontalAlignment="Right" Width="240" MinWidth="240" MaxWidth="240" />
             </Grid>
-            <Grid HorizontalAlignment="Stretch" Margin="0,0,0,12">
+            <Grid HorizontalAlignment="Stretch" Margin="0,0,0,12" Visibility="Collapsed">
                 <TextBlock FontFamily="HarmonyOS Sans SC" Text="密码" VerticalAlignment="Center" HorizontalAlignment="Left"/>
                 <PasswordBox PasswordRevealMode="Peek" FontFamily="HarmonyOS Sans SC" Name="RegPassword2" HorizontalAlignment="Right" Width="240" MinWidth="240" MaxWidth="240" />
             </Grid>

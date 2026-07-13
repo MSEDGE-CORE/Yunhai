@@ -60,14 +60,21 @@ namespace YunhaiUWP
         public List<String> GroupMembers { get; set; }
     }
 
+    public class Class_BackgroundChatInfo
+    {
+        public String ChatId { get; set; }
+        public Frame frame { get; set; }
+    }
+
     /// <summary>
     /// Provides application-specific behavior to supplement the default <see cref="Application"/> class.
     /// </summary>
     public sealed partial class App : Application
     {
-
+        public Class_UserInfo CurrentUserInfo { get; set; } = new Class_UserInfo() { UserName = "MacBook Pro M5" }; 
         public ObservableCollection<Class_ChatList> ChatList { get; set; } = new ObservableCollection<Class_ChatList>();
         public ObservableCollection<Class_ContactInfo> ContactInfoList { get; set; } = new ObservableCollection<Class_ContactInfo>();
+        public ObservableCollection<Class_BackgroundChatInfo> BkgChatList { get; set; } = new ObservableCollection<Class_BackgroundChatInfo>();
 
         /// <summary>
         /// Initializes the singleton application object. This is the first line of authored code
