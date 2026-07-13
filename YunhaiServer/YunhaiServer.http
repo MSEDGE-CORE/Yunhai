@@ -1,0 +1,11 @@
+@YunhaiServer_HostAddress = http://0.0.0.0:5013
+
+GET {{YunhaiServer_HostAddress}}/todos/
+Accept: application/json
+
+###
+
+GET {{YunhaiServer_HostAddress}}/todos/1
+Accept: application/json
+
+###

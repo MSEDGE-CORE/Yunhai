@@ -1,0 +1,171 @@
+﻿using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Runtime.InteropServices.WindowsRuntime;
+using Windows.Foundation;
+using Windows.Foundation.Collections;
+using Windows.UI.Xaml;
+using Windows.UI.Xaml.Controls;
+using Windows.UI.Xaml.Controls.Primitives;
+using Windows.UI.Xaml.Data;
+using Windows.UI.Xaml.Input;
+using Windows.UI.Xaml.Media;
+using Windows.UI.Xaml.Navigation;
+
+// https://go.microsoft.com/fwlink/?LinkId=234238 上介绍了“空白页”项模板
+
+namespace YunhaiUWP.Pages
+{
+    /// <summary>
+    /// 可用于自身或导航至 Frame 内部的空白页。
+    /// </summary>
+    public sealed partial class NavPage : Page
+    {
+        public NavPage()
+        {
+            this.InitializeComponent();
+
+            NavDynamicsTab.IsChecked = false;
+            NavContactsTab.IsChecked = false;
+            NavChatTab.IsChecked = true;
+
+            ChatList_ListView.ItemsSource = (Application.Current as App).ChatList;
+
+            //
+            (Application.Current as App).ChatList.Add(new Class_ChatList { ChatId = "chat1", ChatName = "Chat 1", RecentTime="Now", RecentMsg = "Hello", ChatImage = new Windows.UI.Xaml.Media.Imaging.BitmapImage(new Uri("ms-appx:///Assets/WindowIcon.png")) });
+            (Application.Current as App).ChatList.Add(new Class_ChatList { ChatId = "chat2", ChatName = "Chat 2", RecentTime="Now", RecentMsg = "Hello2", ChatImage = new Windows.UI.Xaml.Media.Imaging.BitmapImage(new Uri("ms-appx:///Assets/WindowIcon.png")) });
+        }
+
+        private void Page_SizeChanged(object sender, SizeChangedEventArgs e)
+        {
+            if (ActualWidth >= 700) // Wide Split
+            {
+                NavMainListGrid.Width = 350;
+                NavigationButtons.HorizontalAlignment = HorizontalAlignment.Center;
+                NavigationButtons.VerticalAlignment = VerticalAlignment.Bottom;
+                NavigationButtons.Orientation = Orientation.Horizontal;
+                NavigationButtons.Margin = new Thickness(0, 0, 0, -2);
+
+                ContentOutline.Margin = new Thickness(350, 0, 0, 0);
+
+                if (ContentContainer.Children.Count() == 0)
+                {
+                    ContentBkg.Visibility = Visibility.Collapsed;
+                }
+                else
+                {
+                    ContentBkg.Visibility = Visibility.Collapsed;
+                }
+            }
+            else if(ActualWidth > 0) // Narrow List
+            {
+                NavMainListGrid.Width = ActualWidth;
+                NavigationButtons.HorizontalAlignment = HorizontalAlignment.Center;
+                NavigationButtons.VerticalAlignment = VerticalAlignment.Bottom;
+                NavigationButtons.Orientation = Orientation.Horizontal;
+                NavigationButtons.Margin = new Thickness(0, 0, 0, -2);
+
+                ContentOutline.Margin = new Thickness(0, 0, 0, 0);
+
+                if (ContentContainer.Children.Count() == 0)
+                {
+                    ContentBkg.Visibility = Visibility.Collapsed;
+                }
+                else
+                {
+                    ContentBkg.Visibility = Visibility.Visible;
+                }
+            }
+        }
+
+        private void NavDynamicsTab_Click(object sender, RoutedEventArgs e)
+        {
+            //
+            NavDynamicsTab.IsChecked = false;
+        }
+
+        private void NavContactsTab_Click(object sender, RoutedEventArgs e)
+        {
+            ChatListView.Visibility = Visibility.Collapsed;
+            ContactListView.Visibility = Visibility.Visible;
+            NavDynamicsTab.IsChecked = false;
+            NavContactsTab.IsChecked = true;
+            NavChatTab.IsChecked = false;
+        }
+
+        private void NavChatTab_Click(object sender, RoutedEventArgs e)
+        {
+            ChatListView.Visibility = Visibility.Visible;
+            ContactListView.Visibility = Visibility.Collapsed;
+            NavDynamicsTab.IsChecked = false;
+            NavContactsTab.IsChecked = false;
+            NavChatTab.IsChecked = true;
+        }
+
+        private void Search_ChatList_Click(object sender, RoutedEventArgs e)
+        {
+
+        }
+
+        private void More_ChatList_Click(object sender, RoutedEventArgs e)
+        {
+
+        }
+
+        private void MenuFlyoutItem_Click(object sender, RoutedEventArgs e)
+        {
+
+        }
+
+        private void Menu_MyAccount_Click(object sender, RoutedEventArgs e)
+        {
+
+        }
+
+        private void Menu_NewChat_Click(object sender, RoutedEventArgs e)
+        {
+
+        }
+
+        private void Menu_AddFriend_Click(object sender, RoutedEventArgs e)
+        {
+
+        }
+
+        private void Menu_ScanQRCode_Click(object sender, RoutedEventArgs e)
+        {
+
+        }
+
+        private void Menu_Settings_Click(object sender, RoutedEventArgs e)
+        {
+        }
+
+        private void ListView_ItemClick(object sender, ItemClickEventArgs e)
+        {
+
+        }
+
+        private void ChatList_ListView_ItemClick(object sender, ItemClickEventArgs e)
+        {
+            //点击消息
+            ContentContainerNavigator((e.ClickedItem as Class_ChatList).ChatId);
+        }
+
+        private void ContentContainerNavigator(String ChatId)
+        {
+            //此处应当实现后台管理。
+
+            var ContentFrame = new Frame() { };
+            ContentFrame.Navigate(typeof(ChatContentView));
+            (ContentFrame.Content as ChatContentView).LoadChatContent(ChatId);
+            ContentContainer.Children.Add(ContentFrame);
+        }
+
+        private void ChatList_ListView_Loaded(object sender, RoutedEventArgs e)
+        {
+
+        }
+    }
+}
