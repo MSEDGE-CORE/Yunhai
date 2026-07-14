@@ -1,11 +1,6 @@
-@YunhaiServer_HostAddress = http://0.0.0.0:5013
+@YunhaiServer_HostAddress = http://localhost:5038
 
-GET {{YunhaiServer_HostAddress}}/todos/
-Accept: application/json
-
-###
-
-GET {{YunhaiServer_HostAddress}}/todos/1
+GET {{YunhaiServer_HostAddress}}/weatherforecast/
 Accept: application/json
 
 ###

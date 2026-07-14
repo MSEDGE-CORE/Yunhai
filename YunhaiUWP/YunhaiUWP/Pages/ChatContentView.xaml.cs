@@ -23,25 +23,20 @@ namespace YunhaiUWP.Pages
     public sealed partial class ChatContentView : Page
     {
         public string thisChatId = "";
-        public String ThisChatId
-        {
-            get { return thisChatId; }
-            set
-            {
-                thisChatId = value;
-                LoadChatContent(thisChatId);
-            }
-        }
+        public Class_ChatGroupInfo thisChatInfo;
+
         public ChatContentView()
         {
             this.InitializeComponent();
         }
 
-        public void LoadChatContent(string chatId)
+        public void LoadChatContent(string id)
         {
             // Load chat content based on the provided chatId
             // This is a placeholder for actual implementation
-            textBlock.Text = $"Loading content for chat: {chatId}";
+            thisChatInfo = (Application.Current as App).ChatGroupInfo.FirstOrDefault(x => x.ChatId == id);
+            thisChatId = id;
+            textBlock.Text = $"Loading content for chat: " + thisChatInfo.ChatId + "\n" + thisChatInfo.ChatName+"\n" + thisChatInfo.GroupMembers[0] ;
         }
 
         public void RefreshChatContent()

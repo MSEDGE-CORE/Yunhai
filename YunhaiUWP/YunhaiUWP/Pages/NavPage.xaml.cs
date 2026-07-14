@@ -33,10 +33,9 @@ namespace YunhaiUWP.Pages
             NavChatTab.IsChecked = true;
 
             ChatList_ListView.ItemsSource = (Application.Current as App).ChatList;
+            ContactList_ListView.ItemsSource = (Application.Current as App).ContactInfoList;
 
             //
-            (Application.Current as App).ChatList.Add(new Class_ChatList { ChatId = "chat1", ChatName = "Chat 1", RecentTime = "Now", RecentMsg = "Hello", ChatImage = new Windows.UI.Xaml.Media.Imaging.BitmapImage(new Uri("ms-appx:///Assets/WindowIcon.png")) });
-            (Application.Current as App).ChatList.Add(new Class_ChatList { ChatId = "chat2", ChatName = "Chat 2", RecentTime = "Now", RecentMsg = "Hello2", ChatImage = new Windows.UI.Xaml.Media.Imaging.BitmapImage(new Uri("ms-appx:///Assets/WindowIcon.png")) });
         }
 
         private void Page_SizeChanged(object sender, SizeChangedEventArgs e)
@@ -137,12 +136,12 @@ namespace YunhaiUWP.Pages
 
         private void Menu_NewChat_Click(object sender, RoutedEventArgs e)
         {
-
+            NewChatGroup("New "+DateTime.Now.ToString(), new List<String> { (Application.Current as App).CurrentUserInfo.UserId });
         }
 
         private void Menu_AddFriend_Click(object sender, RoutedEventArgs e)
         {
-
+            (Application.Current as App).ContactInfoList.Add(new Class_ContactInfo() { ContactId = DateTime.Now.ToString() + " User", ContactName = DateTime.Now.Ticks.ToString(), ContactImage = new Windows.UI.Xaml.Media.Imaging.BitmapImage(new Uri("ms-appx:///Assets/111.png")) });
         }
 
         private void Menu_ScanQRCode_Click(object sender, RoutedEventArgs e)
@@ -167,7 +166,7 @@ namespace YunhaiUWP.Pages
 
         private void ContentContainerNavigator(String ChatId = "")
         {
-            //此处应当实现后台管理。
+            //此处实现后台管理。
             if (ChatId == null || ChatId == "")
             {
                 return;
@@ -177,7 +176,7 @@ namespace YunhaiUWP.Pages
             {
                 if (OnBkgChatItem.ChatId == ChatId)
                 {
-                    if (ContentContainer.Children.Count() != 0 && ((ContentContainer.Children[0] as Frame).Content as ChatContentView).ThisChatId != ChatId)
+                    if (ContentContainer.Children.Count() != 0 && ((ContentContainer.Children[0] as Frame).Content as ChatContentView).thisChatId != ChatId)
                     {
                         while (ContentContainer.Children.Count > 0)
                         {
@@ -204,10 +203,11 @@ namespace YunhaiUWP.Pages
 
             //新增Frame
             Class_BackgroundChatInfo ContentChatInfo = new Class_BackgroundChatInfo { ChatId = ChatId, frame = new Frame() };
+            //Class_ChatGroupInfo ChatGroupInfo = (Application.Current as App).ChatGroupInfo.FirstOrDefault(x => x.ChatId == ChatId);
 
             var ContentFrame = ContentChatInfo.frame;
             ContentFrame.Navigate(typeof(ChatContentView));
-            (ContentFrame.Content as ChatContentView).ThisChatId = ChatId;
+            (ContentFrame.Content as ChatContentView).LoadChatContent(ChatId);
             //ContentFrame.Transitions.Add(new PopupThemeTransition());
 
             (Application.Current as App).BkgChatList.Add(ContentChatInfo);
@@ -238,8 +238,31 @@ namespace YunhaiUWP.Pages
             //根据新消息，整理recent时间到ChatList。
             //
 
+
+            Menu2_MyAccount.Text = (Application.Current as App).CurrentUserInfo.UserName;
             Menu_MyAccount.Text = (Application.Current as App).CurrentUserInfo.UserName;
             Page_SizeChanged(null, null);
+        }
+
+        private void NewChatGroup(string Name, List<String> GroupMembers)
+        {
+            string ChatId = "chat" + DateTime.Now.ToString();
+            string ChatName = Name;
+
+            //添加到主列表
+            (Application.Current as App).ChatList.Add(new Class_ChatList { ChatId = ChatId, ChatName = ChatName, RecentTime = "Now", RecentMsg = "Hello2", ChatImage = new Windows.UI.Xaml.Media.Imaging.BitmapImage(new Uri("ms-appx:///Assets/111.png")) });
+            //添加到聊天组记录
+            (Application.Current as App).ChatGroupInfo.Add(new Class_ChatGroupInfo { ChatId = ChatId, ChatName = ChatName, GroupMembers = GroupMembers, ChatImage = null });
+        }
+
+        private void ContactList_ListView_ItemClick(object sender, ItemClickEventArgs e)
+        {
+
+        }
+
+        private void ContactList_ListView_ItemClick_1(object sender, ItemClickEventArgs e)
+        {
+
         }
     }
 }

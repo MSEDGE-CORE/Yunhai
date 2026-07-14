@@ -17,6 +17,8 @@ namespace YunhaiUWP
         public BitmapImage ChatImage {  get; set; }
         public String RecentMsg { get; set; }
         public String RecentTime { get; set; }
+        public long RecentMsgTimeStamp { get; set; }
+        public int UnreadMsgCount { get; set; }
     }
 
     public class Class_ChatMessage
@@ -52,11 +54,11 @@ namespace YunhaiUWP
         public String ContactCustomText { get; set; } // 个性签名
     }
 
-    public class Class_GroupInfo //群组
+    public class Class_ChatGroupInfo //聊天组
     {
-        public String GroupId { get; set; }
-        public String GroupName { get; set; }
-        public BitmapImage GroupImage { get; set; }
+        public String ChatId { get; set; }
+        public String ChatName { get; set; }
+        public BitmapImage ChatImage { get; set; }
         public List<String> GroupMembers { get; set; }
     }
 
@@ -71,10 +73,11 @@ namespace YunhaiUWP
     /// </summary>
     public sealed partial class App : Application
     {
-        public Class_UserInfo CurrentUserInfo { get; set; } = new Class_UserInfo() { UserName = "MacBook Pro M5" }; 
+        public Class_UserInfo CurrentUserInfo { get; set; } = new Class_UserInfo() { UserName = "MacBook Pro M5", UserId = "1" }; 
         public ObservableCollection<Class_ChatList> ChatList { get; set; } = new ObservableCollection<Class_ChatList>();
         public ObservableCollection<Class_ContactInfo> ContactInfoList { get; set; } = new ObservableCollection<Class_ContactInfo>();
         public ObservableCollection<Class_BackgroundChatInfo> BkgChatList { get; set; } = new ObservableCollection<Class_BackgroundChatInfo>();
+        public ObservableCollection<Class_ChatGroupInfo> ChatGroupInfo { get; set; } = new ObservableCollection<Class_ChatGroupInfo>();
 
         /// <summary>
         /// Initializes the singleton application object. This is the first line of authored code
