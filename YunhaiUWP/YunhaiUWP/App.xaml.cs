@@ -73,11 +73,11 @@ namespace YunhaiUWP
     /// </summary>
     public sealed partial class App : Application
     {
-        public Class_UserInfo CurrentUserInfo { get; set; } = null;// = new Class_UserInfo() { UserName = "MacBook Pro M5", UserId = "1", UserCustomText = "", UserEmail = "", UserFriends = null, UserImage = null, UserKeyName = "", UserPassword = "" }; 
-        public ObservableCollection<Class_ChatList> ChatList { get; set; } = new ObservableCollection<Class_ChatList>();
-        public ObservableCollection<Class_ContactInfo> ContactInfoList { get; set; } = new ObservableCollection<Class_ContactInfo>();
-        public ObservableCollection<Class_BackgroundChatInfo> BkgChatList { get; set; } = new ObservableCollection<Class_BackgroundChatInfo>();
-        public ObservableCollection<Class_ChatGroupInfo> ChatGroupInfo { get; set; } = new ObservableCollection<Class_ChatGroupInfo>();
+        public Class_UserInfo CurrentUserInfo { get; set; } = null;//用户信息 = new Class_UserInfo() { UserName = "MacBook Pro M5", UserId = "1", UserCustomText = "", UserEmail = "", UserFriends = null, UserImage = null, UserKeyName = "", UserPassword = "" }; 
+        public ObservableCollection<Class_ChatList> ChatList { get; set; } = null;// = new ObservableCollection<Class_ChatList>(); //本地聊天列表
+        public ObservableCollection<Class_ContactInfo> ContactInfoList { get; set; } = null;// = new ObservableCollection<Class_ContactInfo>(); //联系人
+        public ObservableCollection<Class_BackgroundChatInfo> BkgChatList { get; set; } = new ObservableCollection<Class_BackgroundChatInfo>(); //后台
+        public ObservableCollection<Class_ChatGroupInfo> ChatGroupInfo { get; set; } = null;// = new ObservableCollection<Class_ChatGroupInfo>(); //聊天组列表
 
         /// <summary>
         /// Initializes the singleton application object. This is the first line of authored code

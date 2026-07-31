@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices.WindowsRuntime;
@@ -541,21 +542,26 @@ namespace YunhaiUWP
 
                 try
                 {
-                    if (dispatcher != null)
-                    {
-                        await dispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Normal, () =>
+                        if (dispatcher != null)
                         {
-                            (Application.Current as App).CurrentUserInfo = user;
-                            if (MainFrame != null)
+                            await dispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Normal, () =>
                             {
-                                MainFrame.Navigate(typeof(NavPage), null, new SuppressNavigationTransitionInfo());
-                            }
-                            if (AppIcon != null)
-                            {
-                                AppIcon.Visibility = Visibility.Collapsed;
-                            }
-                        });
-                    }
+                                // 在登录成功后初始化应用级 ObservableCollection
+                                (Application.Current as App).ChatList = new ObservableCollection<Class_ChatList>();
+                                (Application.Current as App).ContactInfoList = new ObservableCollection<Class_ContactInfo>();
+                                (Application.Current as App).ChatGroupInfo = new ObservableCollection<Class_ChatGroupInfo>();
+
+                                (Application.Current as App).CurrentUserInfo = user;
+                                if (MainFrame != null)
+                                {
+                                    MainFrame.Navigate(typeof(NavPage), null, new SuppressNavigationTransitionInfo());
+                                }
+                                if (AppIcon != null)
+                                {
+                                    AppIcon.Visibility = Visibility.Collapsed;
+                                }
+                            });
+                        }
                     else
                     {
                         Trace.WriteLine("AppLogin: Dispatcher is null when navigating UI (final)");
@@ -715,8 +721,8 @@ namespace YunhaiUWP
             (Application.Current as App).CurrentUserInfo = null;
             (Application.Current as App).ChatList = null;
             (Application.Current as App).ContactInfoList = null;
-            (Application.Current as App).BkgChatList = null;
             (Application.Current as App).ChatGroupInfo = null;
+            (Application.Current as App).BkgChatList.Clear();
             try
             {
                 var local = ApplicationData.Current.LocalSettings;
