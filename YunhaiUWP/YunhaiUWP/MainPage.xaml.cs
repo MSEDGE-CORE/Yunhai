@@ -268,11 +268,6 @@ namespace YunhaiUWP
                         await dispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Normal, () =>
                         {
                             MainFrame.Navigate(typeof(LoginPage), null, new SuppressNavigationTransitionInfo());
-                            var lp = MainFrame.Content as Pages.LoginPage;
-                            if (lp != null)
-                            {
-                                lp.SetStoredCredentials(server ?? string.Empty, email ?? string.Empty, storedPwd ?? string.Empty);
-                            }
                         });
                     }
                     else
@@ -609,8 +604,6 @@ namespace YunhaiUWP
                                     if (MainFrame.Content == null || MainFrame.Content.GetType() != typeof(LoginPage))
                                     {
                                         MainFrame.Navigate(typeof(LoginPage), null, new SuppressNavigationTransitionInfo());
-                                        var page = MainFrame.Content as Pages.LoginPage;
-                                        page?.SetStoredCredentials(server ?? string.Empty, email ?? string.Empty, storedPwd ?? string.Empty);
                                     }
                                 }
                                 catch (Exception exNav)
@@ -626,8 +619,6 @@ namespace YunhaiUWP
                             if(MainFrame.Content == null || MainFrame.Content.GetType() != typeof(LoginPage))
                             {
                                 MainFrame.Navigate(typeof(LoginPage), null, new SuppressNavigationTransitionInfo());
-                                var page = MainFrame.Content as Pages.LoginPage;
-                                page?.SetStoredCredentials(server ?? string.Empty, email ?? string.Empty, storedPwd ?? string.Empty);
                             }
                         }
                         catch (Exception exNav2)
@@ -754,15 +745,6 @@ namespace YunhaiUWP
                 }
 
                 MainFrame.Navigate(typeof(LoginPage), null, new SuppressNavigationTransitionInfo());
-                try
-                {
-                    var lp = MainFrame.Content as Pages.LoginPage;
-                    if (lp != null)
-                    {
-                        lp.SetStoredCredentials(server ?? string.Empty, email ?? string.Empty, storedPwd ?? string.Empty);
-                    }
-                }
-                catch { }
                 if (AppIcon != null) AppIcon.Visibility = Visibility.Visible;
             }
             catch (Exception exNav)

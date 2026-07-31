@@ -1,6 +1,8 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Threading;
+using System.Threading.Tasks;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices.WindowsRuntime;
@@ -24,6 +26,9 @@ namespace YunhaiUWP.Pages
     /// </summary>
     public sealed partial class NavPage : Page
     {
+        // Cancellation token for message receive loop
+        private CancellationTokenSource _messageLoopCts;
+
         public NavPage()
         {
             this.InitializeComponent();
@@ -35,8 +40,73 @@ namespace YunhaiUWP.Pages
             ChatList_ListView.ItemsSource = (Application.Current as App).ChatList;
             ContactList_ListView.ItemsSource = (Application.Current as App).ContactInfoList;
             SheetFrame.Navigate(typeof(BlankPage), null, new SuppressNavigationTransitionInfo());
+            // 启动后台消息接收占位循环（1秒一次），保证每次循环在上次完成后再执行
+            StartMessageReceiveLoop();
 
             //
+        }
+
+        protected override void OnNavigatedFrom(NavigationEventArgs e)
+        {
+            // 页面离开时停止后台循环，释放资源
+            StopMessageReceiveLoop();
+            base.OnNavigatedFrom(e);
+        }
+
+        private void StartMessageReceiveLoop()
+        {
+            try
+            {
+                _messageLoopCts?.Cancel();
+                _messageLoopCts = new CancellationTokenSource();
+                var token = _messageLoopCts.Token;
+
+                // Fire-and-forget loop on thread-pool; loop waits 1s after handler completes
+                _ = Task.Run(async () =>
+                {
+                    while (!token.IsCancellationRequested)
+                    {
+                        try
+                        {
+                            // 在这里放置接收消息的异步逻辑（占位）
+                            // 使用 Dispatcher 更新 UI 或 ObservableCollection
+                            await Dispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Normal, () =>
+                            {
+                                // 占位：目前不做任何 UI 更新
+                                Debug.WriteLine("Message receive tick");
+                            });
+
+                            // 等待 1 秒，再开始下一次循环（确保上一轮完成）
+                            await Task.Delay(1000, token);
+                        }
+                        catch (OperationCanceledException)
+                        {
+                            break;
+                        }
+                        catch (Exception ex)
+                        {
+                            Debug.WriteLine($"Message loop error: {ex}");
+                            // 出错后等待短暂时间再重试，避免忙循环
+                            try { await Task.Delay(1000, token); } catch { break; }
+                        }
+                    }
+                }, token);
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"StartMessageReceiveLoop error: {ex}");
+            }
+        }
+
+        private void StopMessageReceiveLoop()
+        {
+            try
+            {
+                _messageLoopCts?.Cancel();
+                _messageLoopCts?.Dispose();
+                _messageLoopCts = null;
+            }
+            catch { }
         }
 
         private void Page_SizeChanged(object sender, SizeChangedEventArgs e)

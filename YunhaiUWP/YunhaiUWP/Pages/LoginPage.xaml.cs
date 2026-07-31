@@ -1,5 +1,7 @@
 ﻿using Microsoft.UI.Xaml.Controls;
 using Microsoft.Win32;
+using Windows.Security.Credentials;
+using Windows.Storage;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -29,6 +31,12 @@ namespace YunhaiUWP.Pages
         public LoginPage()
         {
             this.InitializeComponent();
+            // 在页面初始化时自动从本地设置和密码保险库填充已存储的 server/email/password
+            try
+            {
+                LoadStoredCredentials();
+            }
+            catch { }
         }
 
         public void SetButtonsEnabled(bool enabled)
@@ -113,6 +121,31 @@ namespace YunhaiUWP.Pages
                 {
                     Password.Password = password;
                 }
+            }
+            catch { }
+        }
+
+        private void LoadStoredCredentials()
+        {
+            try
+            {
+                var local = ApplicationData.Current.LocalSettings;
+                var server = local.Values.ContainsKey("serverAddress") ? local.Values["serverAddress"] as string : string.Empty;
+                var email = local.Values.ContainsKey("userEmail") ? local.Values["userEmail"] as string : string.Empty;
+                string storedPwd = string.Empty;
+                if (!string.IsNullOrEmpty(email))
+                {
+                    try
+                    {
+                        var vault = new PasswordVault();
+                        var cred = vault.Retrieve("YunhaiUWP", email);
+                        cred.RetrievePassword();
+                        storedPwd = cred.Password;
+                    }
+                    catch { }
+                }
+
+                SetStoredCredentials(server ?? string.Empty, email ?? string.Empty, storedPwd ?? string.Empty);
             }
             catch { }
         }
