@@ -3,6 +3,15 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices.WindowsRuntime;
+using System.Net.Http;
+using System.Text;
+using System.Text.Json;
+using System.Threading.Tasks;
+using Windows.UI.Xaml.Media.Imaging;
+using Windows.Storage.Streams;
+using System.Diagnostics;
+using Windows.Security.Credentials;
+using Windows.Storage;
 using Windows.ApplicationModel.Core;
 using Windows.Foundation;
 using Windows.Foundation.Collections;
@@ -27,6 +36,7 @@ namespace YunhaiUWP
     /// </summary>
     public sealed partial class MainPage : Page
     {
+        private const string UniversalServerAddress = "https://127.0.0.1:5001";
         public int isLogined = 0;
 
         public MainPage()
@@ -38,17 +48,721 @@ namespace YunhaiUWP
             TitleBar.ButtonBackgroundColor = Colors.Transparent;
             TitleBar.ButtonInactiveBackgroundColor = Colors.Transparent;
             Window.Current.SetTitleBar(AppTitleBar);
+            // 异步初始化登录状态和可能的自动登录
+            _ = LoadLoginStateAsync();
+        }
 
-            if (!(isLogined == 1))
+        private class RegisterResponse
+        {
+            public bool Success { get; set; }
+            public bool EmailExists { get; set; }
+        }
+
+        public async void AppRegister(string ServerAddress, string UserID, string Password)
+        {
+            // 尝试禁用登录/注册按钮（通过 LoginPage）
+            var lpForRegister = MainFrame?.Content as Pages.LoginPage;
+            var dispatcherForRegister = CoreApplication.MainView?.CoreWindow?.Dispatcher;
+            if (dispatcherForRegister != null)
             {
-                MainFrame.Navigate(typeof(LoginPage), null, new SuppressNavigationTransitionInfo());
+                await dispatcherForRegister.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Normal, () => lpForRegister?.SetButtonsEnabled(false));
+            }
+            else
+            {
+                lpForRegister?.SetButtonsEnabled(false);
+            }
+
+            bool startedAutoLogin = false;
+
+            // 如果未提供服务器地址则使用通用默认地址（UniversalServerAddress）
+                if (string.IsNullOrWhiteSpace(ServerAddress))
+                {
+                    ServerAddress = UniversalServerAddress;
+                }
+
+                if (!ServerAddress.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+                {
+                    Trace.WriteLine($"AppRegister: invalid ServerAddress: '{ServerAddress}'");
+                    await SetLoginPageError("输入格式有误");
+                    return;
+                }
+
+                // 校验邮箱和密码不能为空
+                if (string.IsNullOrWhiteSpace(UserID) || string.IsNullOrWhiteSpace(Password))
+                {
+                    Trace.WriteLine("AppRegister: empty email or password");
+                    await SetLoginPageError("输入格式有误");
+                    return;
+                }
+
+                // 检测注册输入中不能出现空格
+                if ((ServerAddress ?? string.Empty).Contains(' ') || UserID.Contains(' ') || Password.Contains(' '))
+                {
+                    Trace.WriteLine("AppRegister: input contains spaces");
+                    await SetLoginPageError("输入格式有误");
+                    return;
+                }
+
+                var req = new { UserEmail = UserID ?? string.Empty, Password = Password ?? string.Empty };
+
+                try
+                {
+                    var handler = new HttpClientHandler();
+                    handler.ServerCertificateCustomValidationCallback = HttpClientHandler.DangerousAcceptAnyServerCertificateValidator;
+                    using var http = new HttpClient(handler);
+                    var url = ServerAddress.TrimEnd('/') + "/api/register";
+                    var json = JsonSerializer.Serialize(req);
+                    using var content = new StringContent(json, Encoding.UTF8, "application/json");
+                    var resp = await http.PostAsync(url, content).ConfigureAwait(false);
+                    if (!resp.IsSuccessStatusCode)
+                    {
+                        Trace.WriteLine($"AppRegister: HTTP error {(int)resp.StatusCode} {resp.ReasonPhrase}");
+                        if (resp.StatusCode == System.Net.HttpStatusCode.BadRequest)
+                            await SetLoginPageError("输入格式有误");
+                        else
+                            await SetLoginPageError("注册失败");
+                        return;
+                    }
+
+                    var respText = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
+                    try
+                    {
+                        var opts = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
+                        var regResp = JsonSerializer.Deserialize<RegisterResponse>(respText, opts);
+                        if (regResp == null)
+                        {
+                            Trace.WriteLine($"AppRegister: empty parse response. Resp: {respText}");
+                            await SetLoginPageError("注册失败");
+                            return;
+                        }
+
+                        if (regResp.EmailExists)
+                        {
+                            Trace.WriteLine("AppRegister: email already exists");
+                            await SetLoginPageError("邮箱已注册");
+                            return;
+                        }
+
+                    if (regResp.Success)
+                        {
+                            // 注册成功，自动执行登录
+                            Trace.WriteLine("AppRegister: registration succeeded, proceeding to login");
+                        // 标记已启动自动登录，避免在本方法 finally 中恢复按钮
+                        startedAutoLogin = true;
+                        var uiDispatcher = CoreApplication.MainView?.CoreWindow?.Dispatcher;
+                        if (uiDispatcher != null)
+                        {
+                            await uiDispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Normal, () =>
+                            {
+                                AppLogin(ServerAddress, UserID, Password);
+                            });
+                        }
+                        else
+                        {
+                            AppLogin(ServerAddress, UserID, Password);
+                        }
+                        }
+                        else
+                        {
+                            Trace.WriteLine($"AppRegister: registration returned success=false. Resp: {respText}");
+                            await SetLoginPageError("注册失败");
+                        }
+                    }
+                    catch (Exception exParse)
+                    {
+                        Trace.WriteLine($"AppRegister parse response error: {exParse}");
+                        await SetLoginPageError("注册失败");
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Trace.WriteLine($"AppRegister exception: {ex}");
+                    await SetLoginPageError("无法连接服务");
+                }
+                finally
+                {
+                    // 恢复按钮状态
+                    try
+                    {
+                        if (!startedAutoLogin)
+                        {
+                            if (dispatcherForRegister != null)
+                            {
+                                await dispatcherForRegister.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Normal, () => lpForRegister?.SetButtonsEnabled(true));
+                            }
+                            else
+                            {
+                                lpForRegister?.SetButtonsEnabled(true);
+                            }
+                        }
+                    }
+                    catch (Exception exBtn)
+                    {
+                        Trace.WriteLine($"AppRegister restore buttons error: {exBtn}");
+                    }
+                }
+        }
+
+
+        private async Task LoadLoginStateAsync()
+        {
+            try
+            {
+                var local = ApplicationData.Current.LocalSettings;
+                int storedFlag = 0;
+                if (local.Values.ContainsKey("isLogined") && local.Values["isLogined"] is int vi)
+                {
+                    storedFlag = vi;
+                }
+
+                // 更新内存状态
+                try { isLogined = storedFlag; } catch { }
+
+                var server = local.Values.ContainsKey("serverAddress") ? local.Values["serverAddress"] as string : string.Empty;
+                var email = local.Values.ContainsKey("userEmail") ? local.Values["userEmail"] as string : string.Empty;
+
+                // 尝试从 PasswordVault 检索保存的密码（若存在）
+                string storedPwd = string.Empty;
+                if (!string.IsNullOrEmpty(email))
+                {
+                    try
+                    {
+                        var vault = new PasswordVault();
+                        var cred = vault.Retrieve("YunhaiUWP", email);
+                        cred.RetrievePassword();
+                        storedPwd = cred.Password;
+                    }
+                    catch (Exception ex)
+                    {
+                        Trace.WriteLine($"LoadLoginStateAsync PasswordVault retrieve error: {ex}");
+                        storedPwd = string.Empty;
+                    }
+                }
+
+                if (storedFlag == 1 && !string.IsNullOrEmpty(email))
+                {
+                    // 在 UI 线程中调用 AppLogin（AppLogin 内部会再次切换到 Dispatcher）
+                    var dispatcher = CoreApplication.MainView?.CoreWindow?.Dispatcher;
+                    if (dispatcher != null)
+                    {
+                        await dispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Normal, () =>
+                        {
+                            AppLogin(string.IsNullOrEmpty(server) ? UniversalServerAddress : server, email, storedPwd);
+                            // 保证内存标志为登录中（随后 AppLogin 成功会再次设置为1）
+                            try { isLogined = 1; } catch { }
+                        });
+                    }
+                    else
+                    {
+                        // 直接调用作为后备
+                        AppLogin(string.IsNullOrEmpty(server) ? UniversalServerAddress : server, email, storedPwd);
+                    }
+                }
+                else
+                {
+                    // 未登录或无法连接服务器：导航到登录页并填充存储的服务器地址、用户名和密码（若存在）
+                    var dispatcher = CoreApplication.MainView?.CoreWindow?.Dispatcher;
+                    if (dispatcher != null)
+                    {
+                        await dispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Normal, () =>
+                        {
+                            MainFrame.Navigate(typeof(LoginPage), null, new SuppressNavigationTransitionInfo());
+                            var lp = MainFrame.Content as Pages.LoginPage;
+                            if (lp != null)
+                            {
+                                lp.SetStoredCredentials(server ?? string.Empty, email ?? string.Empty, storedPwd ?? string.Empty);
+                            }
+                        });
+                    }
+                    else
+                    {
+                        MainFrame.Navigate(typeof(LoginPage), null, new SuppressNavigationTransitionInfo());
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Trace.WriteLine($"LoadLoginStateAsync exception: {ex}");
+                try
+                {
+                    MainFrame.Navigate(typeof(LoginPage), null, new SuppressNavigationTransitionInfo());
+                }
+                catch { }
             }
         }
 
-        public void AppLogin()
+        private async Task SaveUserLocallyAsync(Class_UserInfo user)
         {
-            MainFrame.Navigate(typeof(NavPage), null, new SuppressNavigationTransitionInfo());
-            AppIcon.Visibility = Visibility.Collapsed;
+            try
+            {
+                if (user == null) return;
+
+                // 使用 PasswordVault 存储密码（安全存储）
+                try
+                {
+                    var vault = new PasswordVault();
+                    var resource = "YunhaiUWP";
+                    // 尝试移除已有相同 resource+username 的凭据，避免重复
+                    try
+                    {
+                        var list = vault.FindAllByResource(resource);
+                        foreach (var c in list)
+                        {
+                            if (c != null && c.UserName == user.UserEmail)
+                            {
+                                try { vault.Remove(c); } catch { }
+                            }
+                        }
+                    }
+                    catch { }
+
+                    // 添加新的凭据
+                    var pwd = user.UserPassword ?? string.Empty;
+                    var cred = new PasswordCredential(resource, user.UserEmail ?? string.Empty, pwd);
+                    vault.Add(cred);
+                }
+                catch (Exception exCred)
+                {
+                    Trace.WriteLine($"SaveUserLocallyAsync PasswordVault error: {exCred}");
+                }
+
+                // 将除密码外的用户信息保存到本地 JSON 文件
+                try
+                {
+                    var dto = new
+                    {
+                        UserName = user.UserName ?? string.Empty,
+                        UserId = user.UserId ?? string.Empty,
+                        UserCustomText = user.UserCustomText ?? string.Empty,
+                        UserEmail = user.UserEmail ?? string.Empty,
+                        UserFriends = user.UserFriends ?? new System.Collections.Generic.List<string>(),
+                        UserKeyName = user.UserKeyName ?? string.Empty
+                    };
+
+                    var json = JsonSerializer.Serialize(dto);
+                    var folder = ApplicationData.Current.LocalFolder;
+                    var file = await folder.CreateFileAsync("user.json", CreationCollisionOption.ReplaceExisting);
+                    await FileIO.WriteTextAsync(file, json);
+                }
+                catch (Exception exFile)
+                {
+                    Trace.WriteLine($"SaveUserLocallyAsync file write error: {exFile}");
+                }
+
+                // 清除内存中的明文密码以减少暴露窗口（可选）
+                try
+                {
+                    user.UserPassword = null;
+                }
+                catch { }
+            }
+            catch (Exception ex)
+            {
+                Trace.WriteLine($"SaveUserLocallyAsync unexpected error: {ex}");
+            }
+        }
+
+        public async void AppLogin(string ServerAddress, string UserID, string Password)
+        {
+            if (string.IsNullOrWhiteSpace(ServerAddress))
+            {
+                ServerAddress = UniversalServerAddress;
+            }
+
+            // 尝试禁用登录/注册按钮（通过 LoginPage）
+            var lp = MainFrame?.Content as Pages.LoginPage;
+            var dispatcher = CoreApplication.MainView?.CoreWindow?.Dispatcher;
+            if (dispatcher != null)
+            {
+                await dispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Normal, () => lp?.SetButtonsEnabled(false));
+            }
+            else
+            {
+                lp?.SetButtonsEnabled(false);
+            }
+
+            try
+            {
+            // 简单校验地址必须以 https:// 开头（用户输入应包含端口，例如 https://server:5001）
+            if (string.IsNullOrWhiteSpace(ServerAddress) || !ServerAddress.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+            {
+                Trace.WriteLine($"AppLogin: invalid ServerAddress: '{ServerAddress}'");
+                await SetLoginPageError("输入格式有误");
+                return;
+            }
+
+            // 校验邮箱和密码不能为空
+            if (string.IsNullOrWhiteSpace(UserID) || string.IsNullOrWhiteSpace(Password))
+            {
+                Trace.WriteLine("AppLogin: empty email or password");
+                await SetLoginPageError("输入格式有误");
+                return;
+            }
+
+            // 检测登录输入中不能出现空格
+            if ((ServerAddress ?? string.Empty).Contains(' ') || UserID.Contains(' ') || Password.Contains(' '))
+            {
+                Trace.WriteLine("AppLogin: input contains spaces");
+                await SetLoginPageError("输入格式有误");
+                return;
+            }
+
+            // 构造请求 DTO
+            var loginReq = new { UserEmail = UserID ?? string.Empty, Password = Password ?? string.Empty };
+
+                // 忽略证书错误（仅用于调试/测试环境）
+                var handler = new HttpClientHandler();
+                handler.ServerCertificateCustomValidationCallback = HttpClientHandler.DangerousAcceptAnyServerCertificateValidator;
+                using var http = new HttpClient(handler);
+                // 确保 ServerAddress 不以 '/' 结尾，之后追加路由
+                var baseAddr = ServerAddress.TrimEnd('/');
+                var url = baseAddr + "/api/login";
+
+                var json = JsonSerializer.Serialize(loginReq);
+                using var content = new StringContent(json, Encoding.UTF8, "application/json");
+                var resp = await http.PostAsync(url, content).ConfigureAwait(false);
+
+                if (!resp.IsSuccessStatusCode)
+                {
+                    // 请求失败，保持不登录
+                    Trace.WriteLine($"AppLogin: HTTP error {(int)resp.StatusCode} {resp.ReasonPhrase}");
+                    // 根据状态码向登录页显示不同错误
+                    if (resp.StatusCode == System.Net.HttpStatusCode.BadRequest)
+                    {
+                        await SetLoginPageError("输入格式有误");
+                    }
+                    else if (resp.StatusCode == System.Net.HttpStatusCode.Unauthorized || resp.StatusCode == System.Net.HttpStatusCode.Forbidden)
+                    {
+                        await SetLoginPageError("邮箱或密码有误");
+                    }
+                    else
+                    {
+                        await SetLoginPageError("无法连接服务");
+                    }
+                    return;
+                }
+
+                var respText = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
+                var opts = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
+
+                // 服务器返回结构示例:
+                // { LoginStatus:bool, UserName:string, UserId:string, UserCustomText:string, UserEmail:string, UserFriends:[], UserImageBase64:string, UserKeyName:string }
+                var loginResp = JsonSerializer.Deserialize<LoginResponse>(respText, opts);
+                if (loginResp == null || !loginResp.LoginStatus)
+                {
+                    Trace.WriteLine($"AppLogin: login failed or null response. ResponseText: {respText}");
+                    await SetLoginPageError("邮箱或密码有误");
+                    return;
+                }
+
+                // 构造用户信息
+                var user = new Class_UserInfo()
+                {
+                    UserName = loginResp.UserName ?? string.Empty,
+                    UserId = loginResp.UserId ?? string.Empty,
+                    UserCustomText = loginResp.UserCustomText ?? string.Empty,
+                    UserEmail = loginResp.UserEmail ?? string.Empty,
+                    UserFriends = loginResp.UserFriends ?? new System.Collections.Generic.List<string>(),
+                    UserKeyName = loginResp.UserKeyName ?? string.Empty,
+                    UserPassword = Password ?? string.Empty
+                };
+
+                // 如果返回了 Base64 图片，则转换为 BitmapImage
+                if (!string.IsNullOrEmpty(loginResp.UserImageBase64))
+                {
+                    try
+                    {
+                        var bytes = Convert.FromBase64String(loginResp.UserImageBase64);
+                        var stream = new InMemoryRandomAccessStream();
+                        await stream.WriteAsync(bytes.AsBuffer()).AsTask().ConfigureAwait(false);
+                        stream.Seek(0);
+                        var bmp = new BitmapImage();
+                        // SetSourceAsync 必须在 UI 线程调用，使用主视图的 Dispatcher 并捕获异常
+                        try
+                        {
+                        if (dispatcher != null)
+                        {
+                            await dispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Normal, async () =>
+                            {
+                                try
+                                {
+                                    await bmp.SetSourceAsync(stream);
+                                }
+                                catch (Exception exInner)
+                                {
+                                    Trace.WriteLine($"AppLogin bmp.SetSourceAsync error: {exInner}");
+                                }
+                            });
+                        }
+                        else
+                        {
+                            Trace.WriteLine("AppLogin: Dispatcher is null when setting image source");
+                        }
+                        }
+                        catch (Exception exDisp)
+                        {
+                            Trace.WriteLine($"AppLogin dispatcher error when setting image: {exDisp}");
+                        }
+                        user.UserImage = bmp;
+                    }
+                    catch (Exception ex)
+                    {
+                        // 图片解析错误记录到 Trace
+                        Trace.WriteLine($"AppLogin image decode error: {ex}");
+                        user.UserImage = null;
+                    }
+                }
+
+                
+                // 登录成功后保存登录标志和服务器/用户到本地设置
+                try
+                {
+                    var local = ApplicationData.Current.LocalSettings;
+                    local.Values["isLogined"] = 1;
+                    local.Values["serverAddress"] = ServerAddress ?? string.Empty;
+                    local.Values["userEmail"] = user.UserEmail ?? string.Empty;
+                    // 更新内存状态
+                    try { isLogined = 1; } catch { }
+                }
+                catch (Exception exSet)
+                {
+                    Trace.WriteLine($"AppLogin local settings save error: {exSet}");
+                }
+
+                // 在保存本地凭据/用户信息后再导航
+                try
+                {
+                    await SaveUserLocallyAsync(user).ConfigureAwait(false);
+                }
+                catch (Exception exSave)
+                {
+                    Trace.WriteLine($"AppLogin save user locally exception: {exSave}");
+                }
+
+                try
+                {
+                    if (dispatcher != null)
+                    {
+                        await dispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Normal, () =>
+                        {
+                            (Application.Current as App).CurrentUserInfo = user;
+                            if (MainFrame != null)
+                            {
+                                MainFrame.Navigate(typeof(NavPage), null, new SuppressNavigationTransitionInfo());
+                            }
+                            if (AppIcon != null)
+                            {
+                                AppIcon.Visibility = Visibility.Collapsed;
+                            }
+                        });
+                    }
+                    else
+                    {
+                        Trace.WriteLine("AppLogin: Dispatcher is null when navigating UI (final)");
+                    }
+                }
+                catch (Exception exUi2)
+                {
+                    Trace.WriteLine($"AppLogin final UI update exception: {exUi2}");
+                }
+            }
+            catch (Exception ex)
+            {
+                // 记录网络或反序列化异常到 Trace
+                Trace.WriteLine($"AppLogin exception: {ex}");
+                await SetLoginPageError("无法连接服务");
+
+                // 无法连接服务器：导航到登录页并填充已存储的 server/email/password（若有）
+                try
+                {
+                    var local = ApplicationData.Current.LocalSettings;
+                    var server = local.Values.ContainsKey("serverAddress") ? local.Values["serverAddress"] as string : string.Empty;
+                    var email = local.Values.ContainsKey("userEmail") ? local.Values["userEmail"] as string : string.Empty;
+                    string storedPwd = string.Empty;
+                    if (!string.IsNullOrEmpty(email))
+                    {
+                        try
+                        {
+                            var vault = new PasswordVault();
+                            var cred = vault.Retrieve("YunhaiUWP", email);
+                            cred.RetrievePassword();
+                            storedPwd = cred.Password;
+                        }
+                        catch (Exception exVault)
+                        {
+                            Trace.WriteLine($"AppLogin retrieve vault password error: {exVault}");
+                        }
+                    }
+
+                    if (dispatcher != null)
+                    {
+                            await dispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Normal, () =>
+                            {
+                                try
+                                {
+                                    if (MainFrame.Content == null || MainFrame.Content.GetType() != typeof(LoginPage))
+                                    {
+                                        MainFrame.Navigate(typeof(LoginPage), null, new SuppressNavigationTransitionInfo());
+                                        var page = MainFrame.Content as Pages.LoginPage;
+                                        page?.SetStoredCredentials(server ?? string.Empty, email ?? string.Empty, storedPwd ?? string.Empty);
+                                    }
+                                }
+                                catch (Exception exNav)
+                                {
+                                    Trace.WriteLine($"AppLogin navigate to LoginPage error: {exNav}");
+                                }
+                            });
+                    }
+                    else
+                    {
+                        try
+                        {
+                            if(MainFrame.Content == null || MainFrame.Content.GetType() != typeof(LoginPage))
+                            {
+                                MainFrame.Navigate(typeof(LoginPage), null, new SuppressNavigationTransitionInfo());
+                                var page = MainFrame.Content as Pages.LoginPage;
+                                page?.SetStoredCredentials(server ?? string.Empty, email ?? string.Empty, storedPwd ?? string.Empty);
+                            }
+                        }
+                        catch (Exception exNav2)
+                        {
+                            Trace.WriteLine($"AppLogin navigate to LoginPage error (no dispatcher): {exNav2}");
+                        }
+                    }
+                }
+                catch (Exception exNavOuter)
+                {
+                    Trace.WriteLine($"AppLogin post-exception navigation error: {exNavOuter}");
+                }
+
+                return;
+            }
+            finally
+            {
+                try
+                {
+                    if (dispatcher != null)
+                    {
+                        await dispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Normal, () => lp?.SetButtonsEnabled(true));
+                    }
+                    else
+                    {
+                        lp?.SetButtonsEnabled(true);
+                    }
+                }
+                catch (Exception exBtn)
+                {
+                    Trace.WriteLine($"AppLogin restore buttons error: {exBtn}");
+                }
+            }
+        }
+
+        private async Task SetLoginPageError(string message)
+        {
+            try
+            {
+                var dispatcher = CoreApplication.MainView?.CoreWindow?.Dispatcher;
+                if (dispatcher != null)
+                {
+                    await dispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Normal, () =>
+                    {
+                        try
+                        {
+                            var lp = MainFrame?.Content as LoginPage;
+                            if (lp != null)
+                            {
+                                lp.SetErrorTip(message);
+                            }
+                            else
+                            {
+                                Trace.WriteLine($"SetLoginPageError: LoginPage not found to set message '{message}'");
+                            }
+                        }
+                        catch (Exception exInner)
+                        {
+                            Trace.WriteLine($"SetLoginPageError inner exception: {exInner}");
+                        }
+                    });
+                }
+                else
+                {
+                    Trace.WriteLine("SetLoginPageError: dispatcher is null");
+                }
+            }
+            catch (Exception ex)
+            {
+                Trace.WriteLine($"SetLoginPageError exception: {ex}");
+            }
+        }
+
+        private class LoginResponse
+        {
+            public bool LoginStatus { get; set; }
+            public string UserName { get; set; }
+            public string UserId { get; set; }
+            public string UserCustomText { get; set; }
+            public string UserEmail { get; set; }
+            public System.Collections.Generic.List<string> UserFriends { get; set; }
+            public string UserImageBase64 { get; set; }
+            public string UserKeyName { get; set; }
+        }
+
+        public void AppLogout()
+        {
+            //上报
+            //首先本地要留着。
+            //清除内存
+            (Application.Current as App).CurrentUserInfo = null;
+            (Application.Current as App).ChatList = null;
+            (Application.Current as App).ContactInfoList = null;
+            (Application.Current as App).BkgChatList = null;
+            (Application.Current as App).ChatGroupInfo = null;
+            try
+            {
+                var local = ApplicationData.Current.LocalSettings;
+                local.Values["isLogined"] = 0;
+                try { isLogined = 0; } catch { }
+            }
+            catch (Exception ex)
+            {
+                Trace.WriteLine($"AppLogout local settings error: {ex}");
+            }
+
+            try
+            {
+                // 导航到登录页并填充已存的 server/email/password
+                var local = ApplicationData.Current.LocalSettings;
+                var server = local.Values.ContainsKey("serverAddress") ? local.Values["serverAddress"] as string : string.Empty;
+                var email = local.Values.ContainsKey("userEmail") ? local.Values["userEmail"] as string : string.Empty;
+                string storedPwd = string.Empty;
+                if (!string.IsNullOrEmpty(email))
+                {
+                    try
+                    {
+                        var vault = new PasswordVault();
+                        var cred = vault.Retrieve("YunhaiUWP", email);
+                        cred.RetrievePassword();
+                        storedPwd = cred.Password;
+                    }
+                    catch { }
+                }
+
+                MainFrame.Navigate(typeof(LoginPage), null, new SuppressNavigationTransitionInfo());
+                try
+                {
+                    var lp = MainFrame.Content as Pages.LoginPage;
+                    if (lp != null)
+                    {
+                        lp.SetStoredCredentials(server ?? string.Empty, email ?? string.Empty, storedPwd ?? string.Empty);
+                    }
+                }
+                catch { }
+                if (AppIcon != null) AppIcon.Visibility = Visibility.Visible;
+            }
+            catch (Exception exNav)
+            {
+                Trace.WriteLine($"AppLogout navigation error: {exNav}");
+            }
         }
     }
 }

@@ -240,5 +240,10 @@
                     </CommandBar>
                 </Grid>
             </Grid>
+
+        <Grid Name="GridForSheet" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" MaxWidth="1000" CornerRadius="8" Visibility="Collapsed">
+            <Frame Name="SheetFrame"></Frame>
+            <Button Name="CloseSheetFrameButton" Content="Close" Click="CloseSheetFrameButton_Click"/>
+        </Grid>
     </Grid>
 </Page>

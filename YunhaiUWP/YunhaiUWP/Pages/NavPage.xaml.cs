@@ -34,6 +34,7 @@ namespace YunhaiUWP.Pages
 
             ChatList_ListView.ItemsSource = (Application.Current as App).ChatList;
             ContactList_ListView.ItemsSource = (Application.Current as App).ContactInfoList;
+            SheetFrame.Navigate(typeof(BlankPage), null, new SuppressNavigationTransitionInfo());
 
             //
         }
@@ -151,6 +152,8 @@ namespace YunhaiUWP.Pages
 
         private void Menu_Settings_Click(object sender, RoutedEventArgs e)
         {
+            GridForSheet.Visibility = Visibility.Visible;
+            SheetFrame.Navigate(typeof(SettingsPage), null, new SuppressNavigationTransitionInfo());
         }
 
         private void ListView_ItemClick(object sender, ItemClickEventArgs e)
@@ -263,6 +266,15 @@ namespace YunhaiUWP.Pages
         private void ContactList_ListView_ItemClick_1(object sender, ItemClickEventArgs e)
         {
 
+        }
+
+        private void CloseSheetFrameButton_Click(object sender, RoutedEventArgs e)
+        {
+            while(SheetFrame.CanGoBack)
+            {
+                SheetFrame.GoBack();
+            }
+            GridForSheet.Visibility = Visibility.Collapsed;
         }
     }
 }

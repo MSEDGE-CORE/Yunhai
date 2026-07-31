@@ -9,7 +9,12 @@
     
     xmlns:muxc="using:Microsoft.UI.Xaml.Controls">
 
-    <Grid>
-
+    <Grid HorizontalAlignment="Stretch">
+        <StackPanel>
+            
+        <TextBlock Text="设置。"/>
+        <TextBlock Name="UsrName"/>
+        <Button x:Name="Logout" Content="退出账号" Click="Logout_Click"/>
+        </StackPanel>
     </Grid>
 </Page>

@@ -22,9 +22,21 @@ namespace YunhaiUWP.Pages
     /// </summary>
     public sealed partial class SettingsPage : Page
     {
+        public static MainPage MainPage
+        {
+            get { return (Window.Current.Content as Frame)?.Content as MainPage; }
+        }
+
+
         public SettingsPage()
         {
             this.InitializeComponent();
+            UsrName.Text = (Application.Current as App).CurrentUserInfo.UserName;
+        }
+
+        private void Logout_Click(object sender, RoutedEventArgs e)
+        {
+            MainPage.AppLogout();
         }
     }
 }

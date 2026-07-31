@@ -27,17 +27,24 @@
             </Grid>
             <Grid HorizontalAlignment="Stretch" Margin="0,0,0,12">
                 <TextBlock FontFamily="HarmonyOS Sans SC" Text="密码" VerticalAlignment="Center" HorizontalAlignment="Left"/>
-                <PasswordBox PasswordRevealMode="Peek" FontFamily="HarmonyOS Sans SC" Name="Password" HorizontalAlignment="Right" Width="240" MinWidth="240" MaxWidth="240" />
+                <PasswordBox PasswordRevealMode="Peek" FontFamily="HarmonyOS Sans SC" Name="Password" HorizontalAlignment="Right" Width="240" MinWidth="240" MaxWidth="240" KeyDown="Password_KeyDown" />
             </Grid>
-            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                <Button FontFamily="HarmonyOS Sans SC" Content="注册" Width="64" IsEnabled="True" VerticalAlignment="Top" Name="ButtonReg" HorizontalAlignment="Left" Margin="0,0,8,0" Click="ButtonReg_Click"/>
-                <Button FontFamily="HarmonyOS Sans SC" Content="登录" Width="64" IsEnabled="True" VerticalAlignment="Top" Name="ButtonLogin" HorizontalAlignment="Left" Margin="0,0,0,0" Click="ButtonLogin_Click" Style="{StaticResource AccentButtonStyle}"/>
-            </StackPanel>
+            <Grid>
+                <TextBlock HorizontalAlignment="Left" Margin="0,0,0,1" VerticalAlignment="Center" Name="LoginErrorTip" FontFamily="HarmonyOS Sans SC" Foreground="{ThemeResource SystemFillColorCriticalBrush}"/>
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                    <Button FontFamily="HarmonyOS Sans SC" Content="注册" Width="64" IsEnabled="True" VerticalAlignment="Top" Name="ButtonReg" HorizontalAlignment="Left" Margin="0,0,8,0" Click="ButtonReg_Click"/>
+                    <Button FontFamily="HarmonyOS Sans SC" Content="登录" Width="64" IsEnabled="True" VerticalAlignment="Top" Name="ButtonLogin" HorizontalAlignment="Left" Margin="0,0,0,0" Click="ButtonLogin_Click" Style="{StaticResource AccentButtonStyle}">
+                        <Button.KeyboardAccelerators>
+                            <KeyboardAccelerator Key="Enter"/>
+                        </Button.KeyboardAccelerators>
+                    </Button>
+                </StackPanel>
+            </Grid>
         </StackPanel>
         <StackPanel x:Name="RegView" MinWidth="280" MaxWidth="280" Width="280" Margin="20" Visibility="Collapsed">
 
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
-                <Button Name="Reg_Back" Click="Reg_Back_Click" Margin="-8,-14,8,0" Width="44" Height="44" Background="Transparent" BorderBrush="Transparent" HorizontalAlignment="Left" >
+                <Button Name="Reg_Back" Click="Reg_Back_Click" Margin="-8,-14,8,0" Width="44" Height="44" Background="Transparent" BorderBrush="Transparent" BorderThickness="0"  HorizontalAlignment="Left" >
                     <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE72B;" FontSize="20" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                 </Button>
                 <TextBlock FontFamily="HarmonyOS Sans SC" Text="注册 云海" FontWeight="Bold" FontSize="20" Margin="0,0,0,16"/>
@@ -52,15 +59,22 @@
             </Grid>
             <Grid HorizontalAlignment="Stretch" Margin="0,0,0,12">
                 <TextBlock FontFamily="HarmonyOS Sans SC" Text="密码" VerticalAlignment="Center" HorizontalAlignment="Left"/>
-                <PasswordBox PasswordRevealMode="Peek" FontFamily="HarmonyOS Sans SC" Name="RegPassword" HorizontalAlignment="Right" Width="240" MinWidth="240" MaxWidth="240" />
+                <PasswordBox PasswordRevealMode="Peek" FontFamily="HarmonyOS Sans SC" Name="RegPassword" HorizontalAlignment="Right" Width="240" MinWidth="240" MaxWidth="240" KeyDown="RegPassword_KeyDown" />
             </Grid>
             <Grid HorizontalAlignment="Stretch" Margin="0,0,0,12" Visibility="Collapsed">
                 <TextBlock FontFamily="HarmonyOS Sans SC" Text="密码" VerticalAlignment="Center" HorizontalAlignment="Left"/>
                 <PasswordBox PasswordRevealMode="Peek" FontFamily="HarmonyOS Sans SC" Name="RegPassword2" HorizontalAlignment="Right" Width="240" MinWidth="240" MaxWidth="240" />
             </Grid>
-            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                <Button FontFamily="HarmonyOS Sans SC" Content="注册" Width="64" IsEnabled="True" VerticalAlignment="Top" Name="ButtonReg2" HorizontalAlignment="Left" Margin="0,0,8,0" Click="ButtonReg2_Click" Style="{StaticResource AccentButtonStyle}"/>
-            </StackPanel>
+            <Grid>
+                <TextBlock HorizontalAlignment="Left" Margin="0,0,0,1" VerticalAlignment="Center" Name="RegErrorTip" FontFamily="HarmonyOS Sans SC" Foreground="{ThemeResource SystemFillColorCriticalBrush}"/>
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                    <Button FontFamily="HarmonyOS Sans SC" Content="注册" Width="64" IsEnabled="True" VerticalAlignment="Top" Name="ButtonReg2" HorizontalAlignment="Left" Margin="0,0,0,0" Click="ButtonReg2_Click" Style="{StaticResource AccentButtonStyle}">
+                        <Button.KeyboardAccelerators>
+                            <KeyboardAccelerator Key="Enter"/>
+                        </Button.KeyboardAccelerators>
+                    </Button>
+                </StackPanel>
+            </Grid>
         </StackPanel>
     </Grid>
 </Page>
