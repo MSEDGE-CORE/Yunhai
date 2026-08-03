@@ -1,18 +1,16 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Microsoft.Data.Sqlite;
 
 namespace YunhaiServer.Models;
 
 public record LoginRequest(string UserEmail, string Password);
-
 public record RegisterRequest(string UserEmail, string Password, string UserName);
-
 public record LoginResponse
 {
     public bool LoginStatus { get; init; }
@@ -23,6 +21,27 @@ public record LoginResponse
     public List<string> UserFriends { get; init; }
     public string UserImageBase64 { get; init; }
     public string UserKeyName { get; init; }
+}
+public record EditUserDetailsRequest(string UserId, string Password, string? UserEmail, string? UserName, string? UserCustomText, string? UserImageBase64);
+
+public record EditUserDetailsResult
+{
+    [JsonPropertyName("Success")]
+    public bool Success { get; init; }
+    [JsonPropertyName("EmailExists")]
+    public bool EmailExists { get; init; }
+}
+
+public record EditUserImportantRequest(string UserId, string Password, string? UserKeyName, string? UserPassword);
+
+public record EditUserImportantResult
+{
+    [JsonPropertyName("Success")]
+    public bool Success { get; init; }
+    [JsonPropertyName("KeyNameExists")]
+    public bool KeyNameExists { get; init; }
+    [JsonPropertyName("KeyNameInCoolDown")]
+    public bool KeyNameInCoolDown { get; init; }
 }
 
 public class UserRecord
@@ -37,6 +56,8 @@ public class UserRecord
     public List<string> UserFriends { get; set; } = new List<string>();
     public string UserImageBase64 { get; set; } = string.Empty;
     public string UserKeyName { get; set; } = string.Empty;
+    // store unix seconds of last keyname change
+    public long KeyNameLastChangedUnix { get; set; }
 }
 
 public static class UserStore
@@ -45,6 +66,9 @@ public static class UserStore
     private static readonly string DbDir = Path.Combine(AppContext.BaseDirectory, "Data");
     private static readonly string DbPath = Path.Combine(DbDir, "users.db");
     private static bool _initialized = false;
+
+    // cooldown in seconds for keyname change (e.g., 7 days)
+    private const long KeyNameChangeCooldownSeconds = 7 * 24 * 3600;
 
     static UserStore()
     {
@@ -58,14 +82,13 @@ public static class UserStore
             if (_initialized) return;
             if (!Directory.Exists(DbDir)) Directory.CreateDirectory(DbDir);
 
-            var needCreate = !File.Exists(DbPath);
-
             var connString = new SqliteConnectionStringBuilder { DataSource = DbPath }.ToString();
             using var conn = new SqliteConnection(connString);
             conn.Open();
 
-            using var cmd = conn.CreateCommand();
-            cmd.CommandText = @"
+            using (var cmd = conn.CreateCommand())
+            {
+                cmd.CommandText = @"
 CREATE TABLE IF NOT EXISTS Users (
   UserId TEXT PRIMARY KEY,
   Email TEXT NOT NULL UNIQUE,
@@ -76,9 +99,29 @@ CREATE TABLE IF NOT EXISTS Users (
   UserCustomText TEXT,
   UserFriends TEXT,
   UserImageBase64 TEXT,
-  UserKeyName TEXT
+  UserKeyName TEXT,
+  KeyNameLastChangedUnix INTEGER DEFAULT 0
 );";
-            cmd.ExecuteNonQuery();
+                cmd.ExecuteNonQuery();
+            }
+
+            // ensure column exists for older DBs
+            using (var cmd = conn.CreateCommand())
+            {
+                cmd.CommandText = "PRAGMA table_info(Users);";
+                using var reader = cmd.ExecuteReader();
+                var columns = new List<string>();
+                while (reader.Read())
+                {
+                    columns.Add(reader.GetString(1));
+                }
+                if (!columns.Contains("KeyNameLastChangedUnix"))
+                {
+                    using var alter = conn.CreateCommand();
+                    alter.CommandText = "ALTER TABLE Users ADD COLUMN KeyNameLastChangedUnix INTEGER DEFAULT 0;";
+                    alter.ExecuteNonQuery();
+                }
+            }
 
             _initialized = true;
         }
@@ -93,7 +136,7 @@ CREATE TABLE IF NOT EXISTS Users (
             using var conn = new SqliteConnection(connString);
             conn.Open();
             using var cmd = conn.CreateCommand();
-            cmd.CommandText = "SELECT UserId,Email,UserName,PasswordHash,Salt,Iterations,UserCustomText,UserFriends,UserImageBase64,UserKeyName FROM Users WHERE Email = @email LIMIT 1";
+            cmd.CommandText = "SELECT UserId,Email,UserName,PasswordHash,Salt,Iterations,UserCustomText,UserFriends,UserImageBase64,UserKeyName,KeyNameLastChangedUnix FROM Users WHERE Email = @email LIMIT 1";
             cmd.Parameters.AddWithValue("@email", email);
             using var reader = cmd.ExecuteReader();
             if (!reader.Read()) return null;
@@ -109,20 +152,80 @@ CREATE TABLE IF NOT EXISTS Users (
                 UserCustomText = reader.IsDBNull(6) ? string.Empty : reader.GetString(6),
                 UserFriends = reader.IsDBNull(7) ? new List<string>() : JsonSerializer.Deserialize<List<string>>(reader.GetString(7)) ?? new List<string>(),
                 UserImageBase64 = reader.IsDBNull(8) ? string.Empty : reader.GetString(8),
-                UserKeyName = reader.IsDBNull(9) ? string.Empty : reader.GetString(9)
+                UserKeyName = reader.IsDBNull(9) ? string.Empty : reader.GetString(9),
+                KeyNameLastChangedUnix = reader.IsDBNull(10) ? 0 : reader.GetInt64(10)
             };
-            Debug.WriteLine(reader.GetString(1));
 
             return user;
         }
     }
 
-    public static UserRecord AddUser(string email, string password)
+    public static UserRecord? GetById(string userId)
     {
         EnsureInitialized();
         lock (_lock)
         {
-            if (GetByEmail(email) != null)
+            var connString = new SqliteConnectionStringBuilder { DataSource = DbPath }.ToString();
+            using var conn = new SqliteConnection(connString);
+            conn.Open();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = "SELECT UserId,Email,UserName,PasswordHash,Salt,Iterations,UserCustomText,UserFriends,UserImageBase64,UserKeyName,KeyNameLastChangedUnix FROM Users WHERE UserId = @id LIMIT 1";
+            cmd.Parameters.AddWithValue("@id", userId);
+            using var reader = cmd.ExecuteReader();
+            if (!reader.Read()) return null;
+
+            var user = new UserRecord
+            {
+                UserId = reader.GetString(0),
+                Email = reader.GetString(1),
+                UserName = reader.IsDBNull(2) ? string.Empty : reader.GetString(2),
+                PasswordHash = reader.IsDBNull(3) ? Array.Empty<byte>() : (byte[])reader[3],
+                Salt = reader.IsDBNull(4) ? Array.Empty<byte>() : (byte[])reader[4],
+                Iterations = reader.IsDBNull(5) ? 0 : reader.GetInt32(5),
+                UserCustomText = reader.IsDBNull(6) ? string.Empty : reader.GetString(6),
+                UserFriends = reader.IsDBNull(7) ? new List<string>() : JsonSerializer.Deserialize<List<string>>(reader.GetString(7)) ?? new List<string>(),
+                UserImageBase64 = reader.IsDBNull(8) ? string.Empty : reader.GetString(8),
+                UserKeyName = reader.IsDBNull(9) ? string.Empty : reader.GetString(9),
+                KeyNameLastChangedUnix = reader.IsDBNull(10) ? 0 : reader.GetInt64(10)
+            };
+
+            return user;
+        }
+    }
+
+    public static UserRecord? GetByKeyName(string keyName)
+    {
+        EnsureInitialized();
+        if (string.IsNullOrEmpty(keyName)) return null;
+        lock (_lock)
+        {
+            var connString = new SqliteConnectionStringBuilder { DataSource = DbPath }.ToString();
+            using var conn = new SqliteConnection(connString);
+            conn.Open();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = "SELECT UserId FROM Users WHERE UserKeyName = @key LIMIT 1";
+            cmd.Parameters.AddWithValue("@key", keyName);
+            var id = cmd.ExecuteScalar() as string;
+            if (string.IsNullOrEmpty(id)) return null;
+            return GetById(id);
+        }
+    }
+
+    public static UserRecord? VerifyCredentialsById(string userId, string password)
+    {
+        var user = GetById(userId);
+        if (user == null) return null;
+        if (VerifyPasswordHash(password, user.Salt, user.Iterations, user.PasswordHash))
+            return user;
+        return null;
+    }
+
+    public static UserRecord AddUser(string email, string password, string userName)
+    {
+        EnsureInitialized();
+        lock (_lock)
+        {
+            if (ExistsByEmail(email))
                 throw new InvalidOperationException("用户已存在");
 
             var (hash, salt, iterations) = CreatePasswordHash(password);
@@ -132,32 +235,34 @@ CREATE TABLE IF NOT EXISTS Users (
             using var conn = new SqliteConnection(connString);
             conn.Open();
             using var cmd = conn.CreateCommand();
-            cmd.CommandText = @"INSERT INTO Users (UserId,Email,UserName,PasswordHash,Salt,Iterations,UserCustomText,UserFriends,UserImageBase64,UserKeyName)
-VALUES (@id,@email,@username,@hash,@salt,@iterations,@custom,@friends,@image,@key)";
+            cmd.CommandText = @"INSERT INTO Users (UserId,Email,UserName,PasswordHash,Salt,Iterations,UserCustomText,UserFriends,UserImageBase64,UserKeyName,KeyNameLastChangedUnix)
+VALUES (@id,@email,@username,@hash,@salt,@iterations,@custom,@friends,@image,@key,@keychanged)";
             cmd.Parameters.AddWithValue("@id", userId);
             cmd.Parameters.AddWithValue("@email", email);
-            cmd.Parameters.AddWithValue("@username", "User_" + email ?? string.Empty);
+            cmd.Parameters.AddWithValue("@username", userName ?? string.Empty);
             cmd.Parameters.AddWithValue("@hash", hash);
             cmd.Parameters.AddWithValue("@salt", salt);
             cmd.Parameters.AddWithValue("@iterations", iterations);
             cmd.Parameters.AddWithValue("@custom", string.Empty);
             cmd.Parameters.AddWithValue("@friends", JsonSerializer.Serialize(new List<string>()));
             cmd.Parameters.AddWithValue("@image", string.Empty);
-            cmd.Parameters.AddWithValue("@key", string.Empty);
+            cmd.Parameters.AddWithValue("@key", email ?? string.Empty);
+            cmd.Parameters.AddWithValue("@keychanged", 0);
             cmd.ExecuteNonQuery();
 
             return new UserRecord
             {
                 UserId = userId,
                 Email = email,
-                UserName = "User" + userId,
+                UserName = userName,
                 PasswordHash = hash,
                 Salt = salt,
                 Iterations = iterations,
                 UserCustomText = string.Empty,
                 UserFriends = new List<string>(),
                 UserImageBase64 = string.Empty,
-                UserKeyName = userId
+                UserKeyName = string.Empty,
+                KeyNameLastChangedUnix = 0
             };
         }
     }
@@ -171,7 +276,7 @@ VALUES (@id,@email,@username,@hash,@salt,@iterations,@custom,@friends,@image,@ke
         return null;
     }
 
-    public static bool ExistsByEmail(string email)
+    public static bool ExistsByEmail(string email, string? excludeUserId = null)
     {
         EnsureInitialized();
         lock (_lock)
@@ -180,10 +285,143 @@ VALUES (@id,@email,@username,@hash,@salt,@iterations,@custom,@friends,@image,@ke
             using var conn = new SqliteConnection(connString);
             conn.Open();
             using var cmd = conn.CreateCommand();
-            cmd.CommandText = "SELECT 1 FROM Users WHERE Email == @email LIMIT 1";
-            cmd.Parameters.AddWithValue("@email", email);
+            if (string.IsNullOrEmpty(excludeUserId))
+            {
+                cmd.CommandText = "SELECT 1 FROM Users WHERE Email = @email LIMIT 1";
+                cmd.Parameters.AddWithValue("@email", email);
+            }
+            else
+            {
+                cmd.CommandText = "SELECT 1 FROM Users WHERE Email = @email AND UserId <> @exclude LIMIT 1";
+                cmd.Parameters.AddWithValue("@email", email);
+                cmd.Parameters.AddWithValue("@exclude", excludeUserId);
+            }
             using var reader = cmd.ExecuteReader();
             return reader.Read();
+        }
+    }
+
+    public static bool IsKeyNameTaken(string keyName, string? excludeUserId = null)
+    {
+        EnsureInitialized();
+        if (string.IsNullOrEmpty(keyName)) return false;
+        lock (_lock)
+        {
+            var connString = new SqliteConnectionStringBuilder { DataSource = DbPath }.ToString();
+            using var conn = new SqliteConnection(connString);
+            conn.Open();
+            using var cmd = conn.CreateCommand();
+            if (string.IsNullOrEmpty(excludeUserId))
+            {
+                cmd.CommandText = "SELECT 1 FROM Users WHERE UserKeyName = @key LIMIT 1";
+                cmd.Parameters.AddWithValue("@key", keyName);
+            }
+            else
+            {
+                cmd.CommandText = "SELECT 1 FROM Users WHERE UserKeyName = @key AND UserId <> @exclude LIMIT 1";
+                cmd.Parameters.AddWithValue("@key", keyName);
+                cmd.Parameters.AddWithValue("@exclude", excludeUserId);
+            }
+            using var reader = cmd.ExecuteReader();
+            return reader.Read();
+        }
+    }
+
+    public static EditUserDetailsResult UpdateUserDetails(EditUserDetailsRequest req)
+    {
+        EnsureInitialized();
+        lock (_lock)
+        {
+            var user = GetById(req.UserId);
+            if (user == null) return new EditUserDetailsResult { Success = false, EmailExists = false };
+            // verify password
+            if (!VerifyPasswordHash(req.Password, user.Salt, user.Iterations, user.PasswordHash))
+                return new EditUserDetailsResult { Success = false, EmailExists = false };
+
+            // if email provided and different, check exists
+            if (!string.IsNullOrEmpty(req.UserEmail) && !string.Equals(req.UserEmail, user.Email, StringComparison.OrdinalIgnoreCase))
+            {
+                if (ExistsByEmail(req.UserEmail, user.UserId))
+                    return new EditUserDetailsResult { Success = false, EmailExists = true };
+            }
+
+            var connString = new SqliteConnectionStringBuilder { DataSource = DbPath }.ToString();
+            using var conn = new SqliteConnection(connString);
+            conn.Open();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = @"UPDATE Users SET Email=@email, UserName=@username, UserCustomText=@custom, UserImageBase64=@image WHERE UserId=@id";
+            cmd.Parameters.AddWithValue("@id", user.UserId);
+            cmd.Parameters.AddWithValue("@email", string.IsNullOrEmpty(req.UserEmail) ? user.Email : req.UserEmail);
+            cmd.Parameters.AddWithValue("@username", string.IsNullOrEmpty(req.UserName) ? user.UserName : req.UserName);
+            cmd.Parameters.AddWithValue("@custom", string.IsNullOrEmpty(req.UserCustomText) ? user.UserCustomText : req.UserCustomText);
+            cmd.Parameters.AddWithValue("@image", string.IsNullOrEmpty(req.UserImageBase64) ? user.UserImageBase64 : req.UserImageBase64);
+            cmd.ExecuteNonQuery();
+
+            return new EditUserDetailsResult { Success = true, EmailExists = false };
+        }
+    }
+
+    public static EditUserImportantResult UpdateUserImportantInfos(EditUserImportantRequest req)
+    {
+        EnsureInitialized();
+        lock (_lock)
+        {
+            var user = GetById(req.UserId);
+            if (user == null) return new EditUserImportantResult { Success = false, KeyNameExists = false, KeyNameInCoolDown = false };
+            // verify original password
+            if (!VerifyPasswordHash(req.Password, user.Salt, user.Iterations, user.PasswordHash))
+                return new EditUserImportantResult { Success = false, KeyNameExists = false, KeyNameInCoolDown = false };
+
+            bool keyExists = false;
+            bool keyInCooldown = false;
+
+            var nowUnix = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+
+            var connString = new SqliteConnectionStringBuilder { DataSource = DbPath }.ToString();
+            using var conn = new SqliteConnection(connString);
+            conn.Open();
+
+            // handle key name change
+            if (!string.IsNullOrEmpty(req.UserKeyName) && req.UserKeyName != user.UserKeyName)
+            {
+                if (IsKeyNameTaken(req.UserKeyName, user.UserId))
+                {
+                    keyExists = true;
+                }
+                else
+                {
+                    // check cooldown
+                    if (user.KeyNameLastChangedUnix > 0 && (nowUnix - user.KeyNameLastChangedUnix) < KeyNameChangeCooldownSeconds)
+                    {
+                        keyInCooldown = true;
+                    }
+                    else
+                    {
+                        using var cmd = conn.CreateCommand();
+                        cmd.CommandText = "UPDATE Users SET UserKeyName=@key, KeyNameLastChangedUnix=@changed WHERE UserId=@id";
+                        cmd.Parameters.AddWithValue("@key", req.UserKeyName);
+                        cmd.Parameters.AddWithValue("@changed", nowUnix);
+                        cmd.Parameters.AddWithValue("@id", user.UserId);
+                        cmd.ExecuteNonQuery();
+                    }
+                }
+            }
+
+            // handle password change
+            if (!string.IsNullOrEmpty(req.UserPassword))
+            {
+                var (hash, salt, iterations) = CreatePasswordHash(req.UserPassword);
+                using var cmd2 = conn.CreateCommand();
+                cmd2.CommandText = "UPDATE Users SET PasswordHash=@hash, Salt=@salt, Iterations=@iter WHERE UserId=@id";
+                cmd2.Parameters.AddWithValue("@hash", hash);
+                cmd2.Parameters.AddWithValue("@salt", salt);
+                cmd2.Parameters.AddWithValue("@iter", iterations);
+                cmd2.Parameters.AddWithValue("@id", user.UserId);
+                cmd2.ExecuteNonQuery();
+            }
+
+            var success = !keyExists && !keyInCooldown;
+            return new EditUserImportantResult { Success = success, KeyNameExists = keyExists, KeyNameInCoolDown = keyInCooldown };
         }
     }
 
@@ -204,4 +442,21 @@ VALUES (@id,@email,@username,@hash,@salt,@iterations,@custom,@friends,@image,@ke
         var hash = pbkdf2.GetBytes(expectedHash.Length);
         return CryptographicOperations.FixedTimeEquals(hash, expectedHash);
     }
+}
+
+// DTOs for getUserInfo
+public record GetUserInfoRequest(string UserId, string Password, string? TargetUserId, string? TargetUserEmail, string? TargetUserKeyName);
+
+public class Class_UserInfo
+{
+    public string UserId { get; set; } = string.Empty;
+    public string UserEmail { get; set; } = string.Empty;
+    public string UserKeyName { get; set; } = string.Empty;
+    public string UserName { get; set; } = string.Empty;
+    // Note: plaintext password is not stored. This field will be null unless you change storage policy.
+    public string? UserPassword { get; set; }
+    // Base64 PNG string
+    public string? UserImage { get; set; }
+    public string UserCustomText { get; set; } = string.Empty;
+    public List<string>? UserFriends { get; set; }
 }

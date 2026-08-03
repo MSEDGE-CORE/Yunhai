@@ -49,8 +49,8 @@ app.MapPost("/api/register", async (HttpContext http) =>
 
     try
     {
-        UserStore.AddUser(req.UserEmail, req.Password);
-        return Results.Json(new { Success = true, UserExists = false });
+        UserStore.AddUser(req.UserEmail, req.Password, req.UserEmail);
+        return Results.Json(new { Success = true, EmailExists = false });
     }
     catch (InvalidOperationException)
     {
@@ -62,6 +62,28 @@ app.MapPost("/api/register", async (HttpContext http) =>
         // 其他错误
         return Results.Json(new { Success = false, EmailExists = false });
     }
+});
+
+// 编辑用户信息：UID + 密码 必填，可选更新 Email/UserName/UserCustomText/UserImageBase64
+app.MapPost("/api/editUserDetails", async (HttpContext http) =>
+{
+    var req = await http.Request.ReadFromJsonAsync<EditUserDetailsRequest>();
+    if (req == null)
+        return Results.BadRequest();
+
+    var result = UserStore.UpdateUserDetails(req);
+    return Results.Json(result);
+});
+
+// 编辑用户重要信息：UID + 原密码 必填，修改 UserKeyName 或 UserPassword（可一项或两项）
+app.MapPost("/api/editUserImportantInfos", async (HttpContext http) =>
+{
+    var req = await http.Request.ReadFromJsonAsync<EditUserImportantRequest>();
+    if (req == null)
+        return Results.BadRequest();
+
+    var result = UserStore.UpdateUserImportantInfos(req);
+    return Results.Json(result);
 });
 
 // 登录路由：接收 JSON { UserEmail, Password }，返回包含 LoginStatus 和用户信息的对象
@@ -87,6 +109,51 @@ app.MapPost("/api/login", async (HttpContext http) =>
         UserKeyName = user.UserKeyName ?? string.Empty
     };
     return Results.Json(response);
+});
+
+// 获取用户信息：提交 UserId, Password, 以及 TargetUserId/TargetUserEmail/TargetUserKeyName 中的一个
+app.MapPost("/api/getUserInfo", async (HttpContext http) =>
+{
+    var req = await http.Request.ReadFromJsonAsync<GetUserInfoRequest>();
+    if (req == null)
+        return Results.BadRequest();
+
+    // 验证请求者身份（使用 UserId + Password）
+    var requester = UserStore.VerifyCredentialsById(req.UserId, req.Password);
+    if (requester == null)
+        return Results.StatusCode(401);
+
+    UserRecord? target = null;
+    if (!string.IsNullOrEmpty(req.TargetUserId)) target = UserStore.GetById(req.TargetUserId!);
+    else if (!string.IsNullOrEmpty(req.TargetUserEmail)) target = UserStore.GetByEmail(req.TargetUserEmail!);
+    else if (!string.IsNullOrEmpty(req.TargetUserKeyName)) target = UserStore.GetByKeyName(req.TargetUserKeyName!);
+
+    if (target == null)
+        return Results.NotFound();
+
+    var info = new Class_UserInfo
+    {
+        UserId = target.UserId,
+        UserEmail = target.Email,
+        UserKeyName = target.UserKeyName,
+        UserName = target.UserName,
+        UserCustomText = target.UserCustomText,
+        UserImage = string.IsNullOrEmpty(target.UserImageBase64) ? null : target.UserImageBase64
+    };
+
+    // 如果请求目标是自己，包含 Friends、
+    if (string.Equals(requester.UserId, target.UserId, StringComparison.OrdinalIgnoreCase))
+    {
+        info.UserFriends = target.UserFriends ?? new List<string>();
+        info.UserPassword = null;
+    }
+    else
+    {
+        info.UserFriends = null;
+        info.UserPassword = null;
+    }
+
+    return Results.Json(info);
 });
 
 app.Run();

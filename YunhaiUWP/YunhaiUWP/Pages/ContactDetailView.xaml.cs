@@ -26,5 +26,25 @@ namespace YunhaiUWP.Pages
         {
             this.InitializeComponent();
         }
+
+        public void LoadContact(string UserId = "")
+        {
+            if(UserId == (Application.Current as App).CurrentUserInfo.UserId)
+            {
+                UserImage.Source = (Application.Current as App).CurrentUserInfo.UserImage;
+                UserName.Text = (Application.Current as App).CurrentUserInfo.UserName;
+                UserCustomText.Text = (Application.Current as App).CurrentUserInfo.UserCustomText;
+                UserKeyName.Text = (Application.Current as App).CurrentUserInfo.UserKeyName;
+            }
+        }
+
+        private void EditButton_Click(object sender, RoutedEventArgs e)
+        {
+            var rootFrame = Window.Current.Content as Frame;
+            var mainPage = rootFrame?.Content as MainPage;
+            var mainFrame = mainPage?.FindName("MainFrame") as Frame; // 用 FindName 取得 XAML 中的 MainFrame
+            var navPage = mainFrame?.Content as Pages.NavPage;
+            navPage?.ShowSheet(typeof(EditMyDetail)); // 或 typeof(BlankPage) 作为占位
+        }
     }
 }

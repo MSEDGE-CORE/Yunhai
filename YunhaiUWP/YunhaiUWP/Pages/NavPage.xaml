@@ -81,7 +81,7 @@
                                             </MenuFlyoutItem.Icon>
                                         </MenuFlyoutItem>
                                         <MenuFlyoutSeparator/>
-                                        <MenuFlyoutItem FontFamily="HarmonyOS Sans SC" Name="Menu_MyAccount" Text="" Click="Menu_MyAccount_Click">
+                                        <MenuFlyoutItem MaxWidth="200" FontFamily="HarmonyOS Sans SC" Name="Menu_MyAccount" Text="" Click="Menu_MyAccount_Click">
 
                                         </MenuFlyoutItem>
                                         <MenuFlyoutItem FontFamily="HarmonyOS Sans SC" Text="设置" Click="Menu_Settings_Click" Name="Menu_Settings">
@@ -226,8 +226,24 @@
                     </StackPanel>
                 </Grid>
         </Grid>
-            <Grid Name="ContentOutline" HorizontalAlignment="Stretch" VerticalAlignment="Stretch">
-                <Grid Name="ContentBkg" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="{ThemeResource TextOnAccentFillColorPrimaryBrush}">
+
+        <Grid Name="NavMyDetailGrid"  Visibility="Collapsed" MaxWidth="1000" HorizontalAlignment="Left" VerticalAlignment="Stretch">
+            <Button IsEnabled="False" Background="Transparent" Width="1" Margin="-1" HorizontalAlignment="Right" VerticalAlignment="Stretch"/>
+            <Grid Opacity="0.5" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="{ThemeResource SolidBackgroundFillColorSecondaryBrush}"/>
+
+            <Frame Name="NavMyDetailFrame" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"/>
+            <Grid HorizontalAlignment="Left" VerticalAlignment="Top" Margin="8,30,0,0" >
+                <CommandBar DefaultLabelPosition="Collapsed" IsOpen="False">
+                    <AppBarButton Name="MyDetail_Back" Click="MyDetail_Back_Click" Width="44" LabelPosition="Collapsed" Background="Transparent" BorderBrush="Transparent" HorizontalAlignment="Left" >
+                        <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE72B;" FontSize="20" Margin="0,0,0,0" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </AppBarButton>
+                </CommandBar>
+            </Grid>
+        </Grid>
+        
+        
+        <Grid Name="ContentOutline" HorizontalAlignment="Stretch" VerticalAlignment="Stretch">
+                <Grid Name="ContentBkg" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Visibility="Collapsed" Background="{ThemeResource TextOnAccentFillColorPrimaryBrush}">
                     <Grid HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="{ThemeResource TextFillColorPrimaryBrush}" Opacity="0.1"/>
                 </Grid>
                 <Grid Name="ContentContainer" HorizontalAlignment="Stretch" VerticalAlignment="Stretch">
@@ -241,9 +257,19 @@
                 </Grid>
             </Grid>
 
-        <Grid Name="GridForSheet" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" MaxWidth="1000" CornerRadius="8" Visibility="Collapsed">
+        <Grid Name="GridForSheetBackground" Background="Transparent" Visibility="Collapsed">
+            
+        <Grid Background="{ThemeResource SystemControlAcrylicElementMediumHighBrush}" Name="GridForSheet" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" MaxWidth="1000" CornerRadius="8" >
+            <Button IsTabStop="False" IsEnabled="False" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" CornerRadius="8" BorderThickness="2"/>
             <Frame Name="SheetFrame"></Frame>
-            <Button Name="CloseSheetFrameButton" Content="Close" Click="CloseSheetFrameButton_Click"/>
+            
+            <CommandBar x:Name="SheetCommandBar" Height="48" ManipulationStarted="SheetCommandBar_ManipulationStarted" ManipulationMode="TranslateRailsY" Background="Transparent" HorizontalAlignment="Stretch" IsOpen="False" DefaultLabelPosition="Collapsed" VerticalAlignment="Top" Margin="0,2,0,0">
+                <AppBarButton Name="CloseSheetFrameButton"  Width="44" Click="CloseSheetFrameButton_Click" CornerRadius="8"  BorderBrush="Transparent">
+                    <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE10A;" HorizontalAlignment="Center" VerticalAlignment="Top"/>
+                </AppBarButton>
+            </CommandBar>
+
+            </Grid>
         </Grid>
     </Grid>
 </Page>

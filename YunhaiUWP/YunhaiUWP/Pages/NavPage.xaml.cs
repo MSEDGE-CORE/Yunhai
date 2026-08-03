@@ -1,11 +1,12 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.Threading;
-using System.Threading.Tasks;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices.WindowsRuntime;
+using System.Security.AccessControl;
+using System.Threading;
+using System.Threading.Tasks;
 using Windows.Foundation;
 using Windows.Foundation.Collections;
 using Windows.UI.Xaml;
@@ -73,7 +74,7 @@ namespace YunhaiUWP.Pages
                             await Dispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Normal, () =>
                             {
                                 // 占位：目前不做任何 UI 更新
-                                Debug.WriteLine("Message receive tick");
+                                //Debug.WriteLine("Message receive tick");
                             });
 
                             // 等待 1 秒，再开始下一次循环（确保上一轮完成）
@@ -109,44 +110,39 @@ namespace YunhaiUWP.Pages
             catch { }
         }
 
-        private void Page_SizeChanged(object sender, SizeChangedEventArgs e)
+        private void RefreshNavMainListGridVisibility()
         {
-            if (ActualWidth >= 700) // Wide Split
+            if(NavMyDetailGrid.Visibility == Visibility.Visible)
             {
-                NavMainListGrid.Width = 350;
-                NavigationButtons.HorizontalAlignment = HorizontalAlignment.Center;
-                NavigationButtons.VerticalAlignment = VerticalAlignment.Bottom;
-                NavigationButtons.Orientation = Orientation.Horizontal;
-                NavigationButtons.Margin = new Thickness(0, 0, 0, -2);
-
-                ContentOutline.Margin = new Thickness(350, 0, 0, 0);
-
-                if (ContentContainer.Children.Count() == 0)
+                NavMainListGrid.Visibility = Visibility.Collapsed;
+                if (ActualWidth >= 700)
                 {
-                    ContentBkg.Visibility = Visibility.Collapsed;
+
                 }
-                else
+                else if(ActualWidth > 0 && ContentContainer.Children.Count() > 0)
                 {
-                    ContentBkg.Visibility = Visibility.Collapsed;
+                    ContentContainer.Children.Clear();
+                    Content_Back_Click(null, null);
                 }
             }
-            else if (ActualWidth > 0) // Narrow List
+            else
             {
-                NavMainListGrid.Width = ActualWidth;
-                NavigationButtons.HorizontalAlignment = HorizontalAlignment.Center;
-                NavigationButtons.VerticalAlignment = VerticalAlignment.Bottom;
-                NavigationButtons.Orientation = Orientation.Horizontal;
-                NavigationButtons.Margin = new Thickness(0, 0, 0, -2);
-
-                ContentOutline.Margin = new Thickness(0, 0, 0, 0);
-
-                if (ContentContainer.Children.Count() == 0)
+                if (ActualWidth >= 700)
                 {
-                    ContentBkg.Visibility = Visibility.Collapsed;
+                    NavMainListGrid.Visibility = Visibility.Visible;
                 }
-                else
+                else if (ActualWidth > 0)
                 {
-                    ContentBkg.Visibility = Visibility.Visible;
+                    if (ContentContainer.Children.Count() == 0)
+                    {
+                        //ContentBkg.Visibility = Visibility.Collapsed;
+                        NavMainListGrid.Visibility = Visibility.Visible;
+                    }
+                    else
+                    {
+                        //ContentBkg.Visibility = Visibility.Collapsed;
+                        NavMainListGrid.Visibility = Visibility.Collapsed;
+                    }
                 }
             }
 
@@ -159,6 +155,62 @@ namespace YunhaiUWP.Pages
             {
                 Content_Back.Visibility = Visibility.Visible;
             }
+        }
+
+        private void Page_SizeChanged(object sender, SizeChangedEventArgs e)
+        {
+            if (ActualWidth >= 700) // Wide Split
+            {
+                NavMainListGrid.Width = 350;
+                NavMyDetailGrid.Width = 350;
+                NavigationButtons.HorizontalAlignment = HorizontalAlignment.Center;
+                NavigationButtons.VerticalAlignment = VerticalAlignment.Bottom;
+                NavigationButtons.Orientation = Orientation.Horizontal;
+                NavigationButtons.Margin = new Thickness(0, 0, 0, -2);
+
+                ContentOutline.Margin = new Thickness(350, 0, 0, 0);
+
+                /*if (ContentContainer.Children.Count() == 0)
+                {
+                    ContentBkg.Visibility = Visibility.Collapsed;
+                }
+                else
+                {
+                    ContentBkg.Visibility = Visibility.Collapsed;
+                }*/
+
+
+
+                //半模态弹窗 居中720 上下留空
+                GridForSheet.MaxWidth = 700;
+                GridForSheet.HorizontalAlignment = HorizontalAlignment.Stretch;
+                GridForSheet.VerticalAlignment = VerticalAlignment.Stretch;
+                GridForSheet.Margin = new Thickness(0, ActualHeight >= 600 ? ActualHeight * 0.15 : ActualHeight * 0.1, 0, ActualHeight >= 600 ? ActualHeight * 0.15 : 0);
+            }
+            else if (ActualWidth > 0) // Narrow List
+            {
+                NavMainListGrid.Width = ActualWidth;
+                NavigationButtons.HorizontalAlignment = HorizontalAlignment.Center;
+                NavigationButtons.VerticalAlignment = VerticalAlignment.Bottom;
+                NavigationButtons.Orientation = Orientation.Horizontal;
+                NavigationButtons.Margin = new Thickness(0, 0, 0, -2);
+
+
+                NavMyDetailGrid.Width = ActualWidth;
+
+                ContentOutline.Margin = new Thickness(0, 0, 0, 0);
+
+                
+
+                //半模态弹窗 底部停靠，上方留空。
+                GridForSheet.MaxWidth = 700;
+                GridForSheet.HorizontalAlignment = HorizontalAlignment.Stretch;
+                GridForSheet.VerticalAlignment = VerticalAlignment.Stretch;
+                GridForSheet.Margin = new Thickness(0, ActualHeight * 0.1 < 60 ? ActualHeight * 0.1 : 60, 0, 0);
+
+            }
+
+            RefreshNavMainListGridVisibility();
         }
 
         private void NavDynamicsTab_Click(object sender, RoutedEventArgs e)
@@ -200,9 +252,21 @@ namespace YunhaiUWP.Pages
 
         }
 
-        private void Menu_MyAccount_Click(object sender, RoutedEventArgs e)
+        private async void Menu_MyAccount_Click(object sender, RoutedEventArgs e)
         {
+            NavMyDetailGrid.Visibility = Visibility.Visible;
+            RefreshNavMainListGridVisibility();
+            var mainPage = (Window.Current.Content as Frame)?.Content as MainPage;
+            if (mainPage != null)
+            {
+                // 刷新当前用户信息
+                await mainPage.FetchAndUpdateUserInfoAsync((Application.Current as App).CurrentUserInfo.UserId, null, null);
+            }
 
+            if (NavMyDetailFrame.Content == null || NavMyDetailFrame.Content.GetType() != typeof(ContactDetailView))
+
+                NavMyDetailFrame.Navigate(typeof(ContactDetailView), null, new SuppressNavigationTransitionInfo());
+            (NavMyDetailFrame.Content as ContactDetailView).LoadContact((Application.Current as App).CurrentUserInfo.UserId);
         }
 
         private void Menu_NewChat_Click(object sender, RoutedEventArgs e)
@@ -222,8 +286,7 @@ namespace YunhaiUWP.Pages
 
         private void Menu_Settings_Click(object sender, RoutedEventArgs e)
         {
-            GridForSheet.Visibility = Visibility.Visible;
-            SheetFrame.Navigate(typeof(SettingsPage), null, new SuppressNavigationTransitionInfo());
+            ShowSheet(typeof(SettingsPage));
         }
 
         private void ListView_ItemClick(object sender, ItemClickEventArgs e)
@@ -301,7 +364,7 @@ namespace YunhaiUWP.Pages
                 if (((ContentContainer.Children[0] as Frame).Content as ChatContentView).TryGoBack() == 1)
                 {
                     ContentContainer.Children.RemoveAt(0);
-                    Page_SizeChanged(null, null);
+                    RefreshNavMainListGridVisibility();
                 }
             }
         }
@@ -344,7 +407,29 @@ namespace YunhaiUWP.Pages
             {
                 SheetFrame.GoBack();
             }
-            GridForSheet.Visibility = Visibility.Collapsed;
+            GridForSheetBackground.Visibility = Visibility.Collapsed;
+        }
+
+        public void ShowSheet(Type pageType = null)
+        {
+            GridForSheetBackground.Visibility = Visibility.Visible;
+            SheetFrame.Navigate(pageType ?? typeof(BlankPage), null, new SuppressNavigationTransitionInfo());
+        }
+
+        private void CommandBar_ManipulationStarted(object sender, ManipulationStartedRoutedEventArgs e)
+        {
+
+        }
+
+        private void SheetCommandBar_ManipulationStarted(object sender, ManipulationStartedRoutedEventArgs e)
+        {
+            //Trace.WriteLine(SheetCommandBar.ActualHeight);
+        }
+
+        private void MyDetail_Back_Click(object sender, RoutedEventArgs e)
+        {
+            NavMyDetailGrid.Visibility = Visibility.Collapsed;
+            RefreshNavMainListGridVisibility();
         }
     }
 }

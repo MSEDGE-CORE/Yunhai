@@ -9,6 +9,12 @@
     xmlns:muxc="using:Microsoft.UI.Xaml.Controls">
 
     <Grid>
-
+        <StackPanel >
+            <Image Name="UserImage" Width="100" Height="100" Stretch="UniformToFill"/>
+            <TextBlock Name="UserName"/>
+            <TextBlock Name="UserKeyName"/>
+            <TextBlock Name="UserCustomText"/>
+            <Button Name="EditButton" Content="Edit" Click="EditButton_Click" />
+        </StackPanel>
     </Grid>
 </Page>
