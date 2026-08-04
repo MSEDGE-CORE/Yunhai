@@ -185,7 +185,7 @@
             </Grid>
             
             <Grid Name="NavigationBar" CornerRadius="1">
-                    <Grid Name="BottomBar" Background="{ThemeResource SystemControlAltHighAcrylicElementBrush}" CornerRadius="0" VerticalAlignment="Bottom" HorizontalAlignment="Stretch" Height="70" Margin="-2,0,-2,-2"/>
+                    <Grid Name="BottomBar" Background="Black" CornerRadius="0" VerticalAlignment="Bottom" HorizontalAlignment="Stretch" Height="70" Margin="-2,0,-2,-2"/>
                     <Button Name="BottomBar2" Background="Transparent" IsEnabled="False" CornerRadius="0" VerticalAlignment="Bottom" HorizontalAlignment="Stretch" Height="1" Margin="-2,0,-2,68"/>
 
                     <StackPanel Name="NavigationButtons" Margin="0,0,0,0">
