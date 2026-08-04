@@ -1,30 +1,32 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Net.Http;
 using System.Runtime.InteropServices.WindowsRuntime;
+using System.Runtime.InteropServices.WindowsRuntime;
 using System.Text;
 using System.Text.Json;
 using System.Threading.Tasks;
+using Windows.ApplicationModel.Core;
 using Windows.Foundation;
 using Windows.Foundation.Collections;
+using Windows.Graphics.Imaging;
 using Windows.Security.Credentials;
+using Windows.Storage;
+using Windows.Storage.Pickers;
+using Windows.Storage.Streams;
+using Windows.UI.Core;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Controls.Primitives;
 using Windows.UI.Xaml.Data;
 using Windows.UI.Xaml.Input;
 using Windows.UI.Xaml.Media;
+using Windows.UI.Xaml.Media.Animation;
+using Windows.UI.Xaml.Media.Imaging;
 using Windows.UI.Xaml.Navigation;
-using Windows.Storage.Pickers;
-using Windows.Storage;
-using Windows.Storage.Streams;
-using Windows.ApplicationModel.Core;
-using Windows.UI.Core;
-using Windows.Graphics.Imaging;
-using System.Diagnostics;
-using System.Runtime.InteropServices.WindowsRuntime;
 
 // https://go.microsoft.com/fwlink/?LinkId=234238 上介绍了“空白页”项模板
 
@@ -35,6 +37,7 @@ namespace YunhaiUWP.Pages
     /// </summary>
     public sealed partial class EditMyDetail : Page
     {
+
         private string _selectedImageBase64 = null;
         private const string UniversalServerAddress = "https://127.0.0.1:5001";
         // 与服务端返回/请求类型对应的本地记录，用于与 MainPage 相同方式反序列化/序列化
@@ -60,7 +63,332 @@ namespace YunhaiUWP.Pages
             // no-op patch entry: retained for traceability
         }
 
-        // 新增：保存键名（使用本地存储的密码作为认证）
+        private static T FindParentOfType<T>(DependencyObject child) where T : DependencyObject
+        {
+            if (child == null) return null;
+            var parent = Windows.UI.Xaml.Media.VisualTreeHelper.GetParent(child);
+            while (parent != null)
+            {
+                if (parent is T typed) return typed;
+                parent = Windows.UI.Xaml.Media.VisualTreeHelper.GetParent(parent);
+            }
+            return null;
+        }
+
+        public async void SetErrorTip(string Text)
+        {
+            try
+            {
+                var dispatcher = CoreApplication.MainView?.CoreWindow?.Dispatcher;
+                if (dispatcher != null)
+                {
+                    await dispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Normal, () =>
+                    {
+                        try { Button_SaveChanges.IsEnabled = true; ErrorTip.Text = Text ?? string.Empty; } catch { }
+                    });
+                    await Task.Delay(5000);
+                    await dispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Normal, () =>
+                    {
+                        try { if (ErrorTip.Text == Text) ErrorTip.Text = string.Empty; } catch { }
+                    });
+                }
+                else
+                {
+                    try { Button_SaveChanges.IsEnabled = true; ErrorTip.Text = Text ?? string.Empty; } catch { }
+                    await Task.Delay(5000);
+                    try { if (ErrorTip.Text == Text) ErrorTip.Text = string.Empty; } catch { }
+                }
+            }
+            catch { }
+        }
+
+        
+
+
+        private void Button_ToEmail_Click(object sender, RoutedEventArgs e)
+        {
+            Frame.Navigate(typeof(EditPages.EditMyDetailEmail), null, new SlideNavigationTransitionInfo() { Effect = SlideNavigationTransitionEffect.FromRight });
+        }
+
+        private void Button_ToPassword_Click(object sender, RoutedEventArgs e)
+        {
+            Frame.Navigate(typeof(EditPages.EditMyDetailPassword), null, new SlideNavigationTransitionInfo() { Effect = SlideNavigationTransitionEffect.FromRight });
+        }
+
+        private void Button_ToKeyName_Click(object sender, RoutedEventArgs e)
+        {
+            Frame.Navigate(typeof(EditPages.EditMyDetailKeyName), null, new SlideNavigationTransitionInfo() { Effect = SlideNavigationTransitionEffect.FromRight });
+        }
+
+        protected override void OnNavigatedTo(NavigationEventArgs e)
+        {
+            base.OnNavigatedTo(e);
+            try
+            {
+                var app = Application.Current as App;
+                if (app?.CurrentUserInfo != null)
+                {
+                    TextBox_UserName.Text = app.CurrentUserInfo.UserName ?? string.Empty;
+                    TextBox_CustomText.Text = app.CurrentUserInfo.UserCustomText ?? string.Empty;
+                    if (app.CurrentUserInfo.UserImage != null)
+                    {
+                        Image_UserImage.Source = app.CurrentUserInfo.UserImage;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Trace.WriteLine("EditMyDetail OnNavigatedTo error: " + ex);
+            }
+        }
+
+        // 打开文件选择并将选中图片编码为 PNG 后转换为 Base64（存到 _selectedImageBase64）
+        private async void Button_EditUserImage_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                var app = Application.Current as App;
+                var picker = new FileOpenPicker();
+                picker.ViewMode = PickerViewMode.Thumbnail;
+                picker.SuggestedStartLocation = PickerLocationId.PicturesLibrary;
+                picker.FileTypeFilter.Add(".png");
+                picker.FileTypeFilter.Add(".jpg");
+                picker.FileTypeFilter.Add(".jpeg");
+                picker.FileTypeFilter.Add(".bmp");
+
+                var file = await picker.PickSingleFileAsync();
+                if (file == null)
+                {
+                    Trace.WriteLine("EditMyDetail: no file picked");
+                    return;
+                }
+
+                using (var fileStream = await file.OpenAsync(FileAccessMode.Read))
+                {
+                    var decoder = await BitmapDecoder.CreateAsync(fileStream);
+                    // 计算缩放比例，确保宽高均不超过512
+                    uint originalWidth = decoder.PixelWidth;
+                    uint originalHeight = decoder.PixelHeight;
+                    uint targetWidth = originalWidth;
+                    uint targetHeight = originalHeight;
+                    if (originalWidth > 512 || originalHeight > 512)
+                    {
+                        double scale = Math.Min(512.0 / originalWidth, 512.0 / originalHeight);
+                        targetWidth = (uint)Math.Max(1, Math.Floor(originalWidth * scale));
+                        targetHeight = (uint)Math.Max(1, Math.Floor(originalHeight * scale));
+                    }
+
+                    var softwareBitmap = await decoder.GetSoftwareBitmapAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied);
+
+                    using (var ms = new InMemoryRandomAccessStream())
+                    {
+                        var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, ms);
+                        // 如果需要缩放则设置 BitmapTransform 的目标尺寸
+                        if (targetWidth != originalWidth || targetHeight != originalHeight)
+                        {
+                            encoder.BitmapTransform.ScaledWidth = targetWidth;
+                            encoder.BitmapTransform.ScaledHeight = targetHeight;
+                            encoder.BitmapTransform.InterpolationMode = BitmapInterpolationMode.Fant;
+                        }
+                        encoder.SetSoftwareBitmap(softwareBitmap);
+                        await encoder.FlushAsync();
+                        ms.Seek(0);
+
+                        var bmp = new BitmapImage();
+                        await bmp.SetSourceAsync(ms);
+                        Image_UserImage.Source = bmp;
+                        if (app?.CurrentUserInfo != null)
+                        {
+                            app.CurrentUserInfo.UserImage = bmp;
+                        }
+
+                        ms.Seek(0);
+                        byte[] bytes;
+                        using (var outStream = ms.AsStreamForRead())
+                        {
+                            bytes = new byte[outStream.Length];
+                            await outStream.ReadAsync(bytes, 0, bytes.Length);
+                        }
+
+                        _selectedImageBase64 = Convert.ToBase64String(bytes);
+                        Trace.WriteLine("EditMyDetail: image selected and converted to Base64, length=" + (_selectedImageBase64?.Length ?? 0));
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Trace.WriteLine("EditMyDetail Button_EditUserImage_Click error: " + ex);
+            }
+        }
+
+        // 保存普通信息（api/editUserDetails）
+        private async void Button_SaveChanges_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                var app = Application.Current as App;
+                if (app?.CurrentUserInfo == null)
+                {
+                    Trace.WriteLine("EditMyDetail: no current user");
+                    return;
+                }
+
+                // 填充空白项为当前信息
+                // 邮箱已迁移到独立页面，主编辑页不再处理邮箱更新。
+                var effectiveUserName = string.IsNullOrWhiteSpace(TextBox_UserName.Text) ? (app.CurrentUserInfo.UserName ?? string.Empty) : TextBox_UserName.Text.Trim();
+                var effectiveCustomText = string.IsNullOrWhiteSpace(TextBox_CustomText.Text) ? (app.CurrentUserInfo.UserCustomText ?? string.Empty) : TextBox_CustomText.Text.Trim();
+                
+                // 优先使用本地存储的凭据（PasswordVault），与 MainPage 的做法一致
+                string storedPwd = string.Empty;
+                try
+                {
+                    if (!string.IsNullOrEmpty(app.CurrentUserInfo.UserEmail))
+                    {
+                        var vault = new PasswordVault();
+                        try
+                        {
+                            var cred = vault.Retrieve("YunhaiUWP", app.CurrentUserInfo.UserEmail);
+                            cred?.RetrievePassword();
+                            storedPwd = cred?.Password ?? string.Empty;
+                        }
+                        catch (Exception exVault)
+                        {
+                            Trace.WriteLine($"EditMyDetail: retrieve vault password error: {exVault}");
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Trace.WriteLine($"EditMyDetail: PasswordVault error: {ex}");
+                }
+
+                bool AnyHasSpace(params string[] vals)
+                {
+                    foreach (var v in vals)
+                    {
+                        if (!string.IsNullOrEmpty(v) && v.Contains(' ')) return true;
+                    }
+                    return false;
+                }
+
+                // 允许 UserName 和 UserCustomText 包含空格，邮箱已迁移到独立页面，故只检查密码字段是否含空格
+                
+
+                var reqObj = new EditUserDetailsRequest(
+                    app.CurrentUserInfo.UserId ?? string.Empty,
+                    storedPwd,
+                    // 邮箱已迁移到独立页面，主编辑页不传邮箱字段
+                    null,
+                    string.IsNullOrWhiteSpace(effectiveUserName) ? null : effectiveUserName,
+                    string.IsNullOrWhiteSpace(effectiveCustomText) ? null : effectiveCustomText,
+                    string.IsNullOrWhiteSpace(_selectedImageBase64) ? null : _selectedImageBase64
+                );
+
+                var local = ApplicationData.Current.LocalSettings;
+                var server = local.Values.ContainsKey("serverAddress") ? local.Values["serverAddress"] as string : UniversalServerAddress;
+                if (string.IsNullOrWhiteSpace(server)) server = UniversalServerAddress;
+                if (!server.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+                {
+                    Trace.WriteLine("EditMyDetail: invalid server address");
+                    return;
+                }
+
+                var handler = new HttpClientHandler();
+                handler.ServerCertificateCustomValidationCallback = HttpClientHandler.DangerousAcceptAnyServerCertificateValidator;
+                using var http = new HttpClient(handler);
+                var url = server.TrimEnd('/') + "/api/editUserDetails";
+                var json = JsonSerializer.Serialize(reqObj);
+                using var content = new StringContent(json, Encoding.UTF8, "application/json");
+                var resp = await http.PostAsync(url, content).ConfigureAwait(false);
+                if (!resp.IsSuccessStatusCode)
+                {
+                    Trace.WriteLine($"EditMyDetail: HTTP error {(int)resp.StatusCode} {resp.ReasonPhrase}");
+                    return;
+                }
+
+                var respText = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
+                Trace.WriteLine($"EditMyDetail: {respText}");
+                try
+                {
+                    var opts = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
+                    var parsed = JsonSerializer.Deserialize<EditUserDetailsResult>(respText, opts);
+                    if (parsed != null)
+                    {
+                        if (parsed.Success)
+                        {
+                            Trace.WriteLine("EditMyDetail: editUserDetails success");
+                            try
+                            {
+                                // 在 UI 线程上寻找 NavPage 并关闭 sheet
+                                var dispatcher = CoreApplication.MainView?.CoreWindow?.Dispatcher;
+                                if (dispatcher != null)
+                                {
+                                    await dispatcher.RunAsync(CoreDispatcherPriority.Normal, () =>
+                                    {
+                                        try
+                                        {
+                                            // 从当前页面查找导航页父级
+                                            var nav = FindParentOfType<Pages.NavPage>(this);
+                                            if (nav != null)
+                                            {
+                                                nav.CloseSheet();
+                                            }
+                                            else
+                                            {
+                                                // 作为回退，尝试通过 MainPage 找到 NavPage
+                                                var rootFrame = Window.Current?.Content as Frame;
+                                                var mainPage = rootFrame?.Content as MainPage;
+                                                var nav2 = mainPage?.FindName("NavPage") as Pages.NavPage;
+                                                if (nav2 != null) nav2.CloseSheet();
+                                            }
+                                        }
+                                        catch (Exception exNav)
+                                        {
+                                            Trace.WriteLine("EditMyDetail: close sheet error: " + exNav);
+                                        }
+                                    });
+                                }
+                                else
+                                {
+                                    try
+                                    {
+                                        var nav = FindParentOfType<Pages.NavPage>(this);
+                                        if (nav != null) nav.CloseSheet();
+                                    }
+                                    catch { }
+                                }
+                            }
+                            catch (Exception ex)
+                            {
+                                Trace.WriteLine("EditMyDetail: close sheet dispatch error: " + ex);
+                            }
+                        }
+                        else if (parsed.EmailExists)
+                        {
+
+                        }
+                    }
+                    else
+                    {
+
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Trace.WriteLine("EditMyDetail parse response error: " + ex + " resp=" + respText);
+                }
+            }
+            catch (Exception ex)
+            {
+                Trace.WriteLine("EditMyDetail Button_SaveChanges_Click error: " + ex);
+            }
+        }
+
+        #region 
+
+
+        /*
+         * // 新增：保存键名（使用本地存储的密码作为认证）
         private async void Button3_SaveKeyName_Click(object sender, RoutedEventArgs e)
         {
             try
@@ -73,7 +401,7 @@ namespace YunhaiUWP.Pages
                 }
 
                 // 填充空白为当前键名
-                var effectiveKeyName = string.IsNullOrWhiteSpace(TextBox_KeyName.Text) ? (app.CurrentUserInfo.UserKeyName ?? string.Empty) : TextBox_KeyName.Text.Trim();
+                var effectiveKeyName = (Application.Current as App).CurrentUserInfo.UserKeyName;
 
                 // 从 PasswordVault 中提取本地存储密码用于 KeyName 上传
                 string storedPwd = string.Empty;
@@ -116,7 +444,8 @@ namespace YunhaiUWP.Pages
 
                 if (AnyHasSpace(effectiveKeyName, storedPwd))
                 {
-                    Trace.WriteLine("格式错误");
+                    SetErrorTip("输入格式有误");
+                    Trace.WriteLine("EditMyDetail: 格式错误");
                     return;
                 }
 
@@ -184,204 +513,6 @@ namespace YunhaiUWP.Pages
                 Trace.WriteLine("EditMyDetail Button3_SaveKeyName_Click error: " + ex);
             }
         }
-
-        protected override void OnNavigatedTo(NavigationEventArgs e)
-        {
-            base.OnNavigatedTo(e);
-            try
-            {
-                var app = Application.Current as App;
-                if (app?.CurrentUserInfo != null)
-                {
-                    TextBox_Email.Text = app.CurrentUserInfo.UserEmail ?? string.Empty;
-                    TextBox_UserName.Text = app.CurrentUserInfo.UserName ?? string.Empty;
-                    TextBox_CustomText.Text = app.CurrentUserInfo.UserCustomText ?? string.Empty;
-                    TextBox_KeyName.Text = app.CurrentUserInfo.UserKeyName ?? string.Empty;
-                    if (app.CurrentUserInfo.UserImage != null)
-                    {
-                        Button_EditUserImage.Content = "已加载头像";
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                Trace.WriteLine("EditMyDetail OnNavigatedTo error: " + ex);
-            }
-        }
-
-        // 打开文件选择并将选中图片编码为 PNG 后转换为 Base64（存到 _selectedImageBase64）
-        private async void Button_EditUserImage_Click(object sender, RoutedEventArgs e)
-        {
-            try
-            {
-                var picker = new FileOpenPicker();
-                picker.ViewMode = PickerViewMode.Thumbnail;
-                picker.SuggestedStartLocation = PickerLocationId.PicturesLibrary;
-                picker.FileTypeFilter.Add(".png");
-                picker.FileTypeFilter.Add(".jpg");
-                picker.FileTypeFilter.Add(".jpeg");
-                picker.FileTypeFilter.Add(".bmp");
-
-                var file = await picker.PickSingleFileAsync();
-                if (file == null)
-                {
-                    Trace.WriteLine("EditMyDetail: no file picked");
-                    return;
-                }
-
-                using (var fileStream = await file.OpenAsync(FileAccessMode.Read))
-                {
-                    var decoder = await BitmapDecoder.CreateAsync(fileStream);
-                    var softwareBitmap = await decoder.GetSoftwareBitmapAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied);
-
-                    using (var ms = new InMemoryRandomAccessStream())
-                    {
-                        var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, ms);
-                        encoder.SetSoftwareBitmap(softwareBitmap);
-                        await encoder.FlushAsync();
-                        ms.Seek(0);
-
-                        byte[] bytes;
-                        using (var outStream = ms.AsStreamForRead())
-                        {
-                            bytes = new byte[outStream.Length];
-                            await outStream.ReadAsync(bytes, 0, bytes.Length);
-                        }
-
-                        _selectedImageBase64 = Convert.ToBase64String(bytes);
-                        Button_EditUserImage.Content = "已选择头像";
-                        Trace.WriteLine("EditMyDetail: image selected and converted to Base64, length=" + (_selectedImageBase64?.Length ?? 0));
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                Trace.WriteLine("EditMyDetail Button_EditUserImage_Click error: " + ex);
-            }
-        }
-
-        // 保存普通信息（api/editUserDetails）
-        private async void Button_SaveChanges_Click(object sender, RoutedEventArgs e)
-        {
-            try
-            {
-                var app = Application.Current as App;
-                if (app?.CurrentUserInfo == null)
-                {
-                    Trace.WriteLine("EditMyDetail: no current user");
-                    return;
-                }
-
-                // 填充空白项为当前信息
-                var effectiveEmail = string.IsNullOrWhiteSpace(TextBox_Email.Text) ? (app.CurrentUserInfo.UserEmail ?? string.Empty) : TextBox_Email.Text.Trim();
-                var effectiveUserName = string.IsNullOrWhiteSpace(TextBox_UserName.Text) ? (app.CurrentUserInfo.UserName ?? string.Empty) : TextBox_UserName.Text.Trim();
-                var effectiveCustomText = string.IsNullOrWhiteSpace(TextBox_CustomText.Text) ? (app.CurrentUserInfo.UserCustomText ?? string.Empty) : TextBox_CustomText.Text.Trim();
-                var originalPwd = PasswordBox_Original?.Password;
-                // 优先使用本地存储的凭据（PasswordVault），与 MainPage 的做法一致
-                string storedPwd = string.Empty;
-                try
-                {
-                    if (!string.IsNullOrEmpty(app.CurrentUserInfo.UserEmail))
-                    {
-                        var vault = new PasswordVault();
-                        try
-                        {
-                            var cred = vault.Retrieve("YunhaiUWP", app.CurrentUserInfo.UserEmail);
-                            cred?.RetrievePassword();
-                            storedPwd = cred?.Password ?? string.Empty;
-                        }
-                        catch (Exception exVault)
-                        {
-                            Trace.WriteLine($"EditMyDetail: retrieve vault password error: {exVault}");
-                        }
-                    }
-                }
-                catch (Exception ex)
-                {
-                    Trace.WriteLine($"EditMyDetail: PasswordVault error: {ex}");
-                }
-
-                if (string.IsNullOrEmpty(originalPwd)) originalPwd = !string.IsNullOrEmpty(storedPwd) ? storedPwd : (app.CurrentUserInfo.UserPassword ?? string.Empty);
-
-                bool AnyHasSpace(params string[] vals)
-                {
-                    foreach (var v in vals)
-                    {
-                        if (!string.IsNullOrEmpty(v) && v.Contains(' ')) return true;
-                    }
-                    return false;
-                }
-
-                if (AnyHasSpace(effectiveEmail, effectiveUserName, effectiveCustomText, originalPwd))
-                {
-                    Trace.WriteLine("格式错误");
-                    return;
-                }
-
-                var reqObj = new EditUserDetailsRequest(
-                    app.CurrentUserInfo.UserId ?? string.Empty,
-                    originalPwd,
-                    string.IsNullOrWhiteSpace(effectiveEmail) ? null : effectiveEmail,
-                    string.IsNullOrWhiteSpace(effectiveUserName) ? null : effectiveUserName,
-                    string.IsNullOrWhiteSpace(effectiveCustomText) ? null : effectiveCustomText,
-                    string.IsNullOrWhiteSpace(_selectedImageBase64) ? null : _selectedImageBase64
-                );
-
-                var local = ApplicationData.Current.LocalSettings;
-                var server = local.Values.ContainsKey("serverAddress") ? local.Values["serverAddress"] as string : UniversalServerAddress;
-                if (string.IsNullOrWhiteSpace(server)) server = UniversalServerAddress;
-                if (!server.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
-                {
-                    Trace.WriteLine("EditMyDetail: invalid server address");
-                    return;
-                }
-
-                var handler = new HttpClientHandler();
-                handler.ServerCertificateCustomValidationCallback = HttpClientHandler.DangerousAcceptAnyServerCertificateValidator;
-                using var http = new HttpClient(handler);
-                var url = server.TrimEnd('/') + "/api/editUserDetails";
-                var json = JsonSerializer.Serialize(reqObj);
-                using var content = new StringContent(json, Encoding.UTF8, "application/json");
-                var resp = await http.PostAsync(url, content).ConfigureAwait(false);
-                if (!resp.IsSuccessStatusCode)
-                {
-                    Trace.WriteLine($"EditMyDetail: HTTP error {(int)resp.StatusCode} {resp.ReasonPhrase}");
-                    return;
-                }
-
-                var respText = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
-                Trace.WriteLine($"EditMyDetail: {respText}");
-                try
-                {
-                    var opts = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
-                    var parsed = JsonSerializer.Deserialize<EditUserDetailsResult>(respText, opts);
-                    if (parsed != null)
-                    {
-                        if (parsed.Success)
-                        {
-                            
-                        }
-                        else if (parsed.EmailExists)
-                        {
-
-                        }
-                    }
-                    else
-                    {
-
-                    }
-                }
-                catch (Exception ex)
-                {
-                    Trace.WriteLine("EditMyDetail parse response error: " + ex + " resp=" + respText);
-                }
-            }
-            catch (Exception ex)
-            {
-                Trace.WriteLine("EditMyDetail Button_SaveChanges_Click error: " + ex);
-            }
-        }
-
         // 保存重要信息（api/editUserImportantInfos）
         private async void Button2_SaveChanges_Click(object sender, RoutedEventArgs e)
         {
@@ -417,7 +548,8 @@ namespace YunhaiUWP.Pages
 
                 if (AnyHasSpace(originalPwd, newPwd))
                 {
-                    Trace.WriteLine("格式错误");
+                    SetErrorTip("输入格式有误");
+                    Trace.WriteLine("EditMyDetail: 格式错误");
                     return;
                 }
 
@@ -517,6 +649,7 @@ namespace YunhaiUWP.Pages
             {
                 Trace.WriteLine("EditMyDetail Button2_SaveChanges_Click error: " + ex);
             }
-        }
+        }*/
+        #endregion
     }
 }

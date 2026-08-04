@@ -18,6 +18,8 @@ using Windows.UI.Xaml.Input;
 using Windows.UI.Xaml.Media;
 using Windows.UI.Xaml.Navigation;
 using static System.Net.Mime.MediaTypeNames;
+using Windows.ApplicationModel.Core;
+using Windows.UI.Core;
 
 // https://go.microsoft.com/fwlink/?LinkId=234238 上介绍了“空白页”项模板
 
@@ -60,23 +62,34 @@ namespace YunhaiUWP.Pages
         {
             SetErrorTip("");
             //Temporily
-            ((Frame.Parent as Grid).Parent as MainPage).AppLogin(ServerAddress.Text,UserID.Text, Password.Password);
+            ((Frame.Parent as Grid).Parent as MainPage).AppLogin(ServerAddress.Text,UserEmail.Text, Password.Password);
         }
 
         public async void SetErrorTip(string Text)
         {
-            SetButtonsEnabled(true);
-            LoginErrorTip.Text = Text;
-            RegErrorTip.Text = Text;
-            await Task.Delay(5000);
-            if(LoginErrorTip.Text == Text)
+            try
             {
-                LoginErrorTip.Text = "";
+                var dispatcher = CoreApplication.MainView?.CoreWindow?.Dispatcher;
+                if (dispatcher != null)
+                {
+                    await dispatcher.RunAsync(CoreDispatcherPriority.Normal, () =>
+                    {
+                        try { SetButtonsEnabled(true); LoginErrorTip.Text = Text ?? string.Empty; RegErrorTip.Text = Text ?? string.Empty; } catch { }
+                    });
+                    await Task.Delay(5000);
+                    await dispatcher.RunAsync(CoreDispatcherPriority.Normal, () =>
+                    {
+                        try { if (LoginErrorTip.Text == Text) LoginErrorTip.Text = string.Empty; if (RegErrorTip.Text == Text) RegErrorTip.Text = string.Empty; } catch { }
+                    });
+                }
+                else
+                {
+                    try { SetButtonsEnabled(true); LoginErrorTip.Text = Text ?? string.Empty; RegErrorTip.Text = Text ?? string.Empty; } catch { }
+                    await Task.Delay(5000);
+                    try { if (LoginErrorTip.Text == Text) LoginErrorTip.Text = string.Empty; if (RegErrorTip.Text == Text) RegErrorTip.Text = string.Empty; } catch { }
+                }
             }
-            if(RegErrorTip.Text == Text)
-            {
-                RegErrorTip.Text = "";
-            }
+            catch { }
         }
 
         private void ButtonReg_Click(object sender, RoutedEventArgs e)
@@ -115,7 +128,7 @@ namespace YunhaiUWP.Pages
                 }
                 if (!string.IsNullOrEmpty(userEmail))
                 {
-                    UserID.Text = userEmail;
+                    UserEmail.Text = userEmail;
                 }
                 if (!string.IsNullOrEmpty(password))
                 {
@@ -160,7 +173,7 @@ namespace YunhaiUWP.Pages
                 if (main != null)
                 {
                     // 使用登录表单的 ServerAddress/UserID/Password 字段进行注册
-                    main.AppRegister(RegServerAddress.Text, RegUserID.Text, RegPassword.Password);
+                    main.AppRegister(RegServerAddress.Text, RegUserEmail.Text, RegPassword.Password);
                 }
             }
             catch { }

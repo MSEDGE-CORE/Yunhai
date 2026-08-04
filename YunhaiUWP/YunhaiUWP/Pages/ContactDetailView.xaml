@@ -9,12 +9,37 @@
     xmlns:muxc="using:Microsoft.UI.Xaml.Controls">
 
     <Grid>
-        <StackPanel >
-            <Image Name="UserImage" Width="100" Height="100" Stretch="UniformToFill"/>
-            <TextBlock Name="UserName"/>
-            <TextBlock Name="UserKeyName"/>
-            <TextBlock Name="UserCustomText"/>
-            <Button Name="EditButton" Content="Edit" Click="EditButton_Click" />
-        </StackPanel>
+        <ScrollViewer CanContentRenderOutsideBounds="True" Padding="0,86,0,4" HorizontalAlignment="Stretch" VerticalScrollBarVisibility="Hidden" HorizontalScrollMode="Disabled" ZoomMode="Disabled">
+
+            <StackPanel HorizontalAlignment="Stretch">
+                <Grid  VerticalAlignment="Top" HorizontalAlignment="Center">
+                    <Grid CornerRadius="1000" Width="144" Height="144" VerticalAlignment="Top" HorizontalAlignment="Center" Margin="24,24,24,16">
+                        <Image Name="UserImage" HorizontalAlignment="Center" VerticalAlignment="Center" Stretch="UniformToFill"/>
+                    </Grid>
+                </Grid>
+                <TextBlock Name="RemarkForUser" HorizontalAlignment="Center" FontFamily="HarmonyOS Sans SC" FontSize="24" FontWeight="Bold" TextWrapping="WrapWholeWords" Margin="24,0,24,4" Visibility="Collapsed"/>
+                <TextBlock Name="UserName" HorizontalAlignment="Center"  FontFamily="HarmonyOS Sans SC"  FontSize="24" FontWeight="Bold" TextWrapping="WrapWholeWords" Margin="24,0,24,4" />
+                <TextBlock Name="UserKeyName" HorizontalAlignment="Center"  FontFamily="HarmonyOS Sans SC"  FontSize="16" FontWeight="Medium" TextWrapping="WrapWholeWords" Margin="24,0,24,4" Opacity="0.8"/>
+                <TextBlock Name="UserCustomText" HorizontalAlignment="Center"  FontFamily="HarmonyOS Sans SC"  FontSize="16" FontWeight="Medium" TextWrapping="WrapWholeWords" Margin="24,0,24,4" Opacity="0.8"/>
+            </StackPanel>
+        </ScrollViewer>
+        
+        
+        <Grid Margin="0" Height="86" Background="{ThemeResource SystemControlAltHighAcrylicElementBrush}" HorizontalAlignment="Stretch" VerticalAlignment="Top">
+
+            <Grid HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="4,0,4,4" >
+
+                <CommandBar DefaultLabelPosition="Collapsed" IsOpen="False">
+                    <AppBarButton Name="EditButtonForCurrentUser" Visibility="Collapsed" Click="EditButtonForCurrentUser_Click" Width="44" LabelPosition="Collapsed" Background="Transparent" BorderBrush="Transparent" HorizontalAlignment="Right" >
+                        <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE70F;" FontSize="20" Margin="0,0,0,0" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </AppBarButton>
+                    <AppBarButton Name="MoreButtonForAllUsers" Visibility="Collapsed" Click="MoreButtonForAllUsers_Click" Width="44" LabelPosition="Collapsed" Background="Transparent" BorderBrush="Transparent" HorizontalAlignment="Right" >
+                        <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE712;" FontSize="20" Margin="0,0,0,0" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </AppBarButton>
+                </CommandBar>
+            </Grid>
+            <Button Background="Transparent" IsEnabled="False" CornerRadius="0" VerticalAlignment="Bottom" HorizontalAlignment="Stretch" Height="1" Margin="0,0,0,0"/>
+
+        </Grid>
     </Grid>
 </Page>

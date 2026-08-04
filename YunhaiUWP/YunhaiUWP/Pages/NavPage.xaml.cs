@@ -1,4 +1,5 @@
-﻿using System;
+﻿using Microsoft.UI.Xaml.Controls;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -9,6 +10,9 @@ using System.Threading;
 using System.Threading.Tasks;
 using Windows.Foundation;
 using Windows.Foundation.Collections;
+using Windows.System;
+using Windows.UI.Core;
+using Windows.UI.ViewManagement;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Controls.Primitives;
@@ -27,6 +31,21 @@ namespace YunhaiUWP.Pages
     /// </summary>
     public sealed partial class NavPage : Page
     {
+        // Public API to close the sheet frame from child pages
+        public void CloseSheet()
+        {
+            try
+            {
+                // mirror behavior of CloseSheetFrameButton_Click
+                HideSheetKeyFrameY.Value = ActualHeight - GridForSheet.ActualOffset.Y;
+                HideSheetStory.Begin();
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("NavPage.CloseSheet error: " + ex);
+            }
+        }
+
         // Cancellation token for message receive loop
         private CancellationTokenSource _messageLoopCts;
 
@@ -41,10 +60,36 @@ namespace YunhaiUWP.Pages
             ChatList_ListView.ItemsSource = (Application.Current as App).ChatList;
             ContactList_ListView.ItemsSource = (Application.Current as App).ContactInfoList;
             SheetFrame.Navigate(typeof(BlankPage), null, new SuppressNavigationTransitionInfo());
+            SheetFrame.Navigated += SheetFrame_Navigated;
             // 启动后台消息接收占位循环（1秒一次），保证每次循环在上次完成后再执行
             StartMessageReceiveLoop();
 
             //
+            Window.Current.CoreWindow.Dispatcher.AcceleratorKeyActivated += Dispatcher_AcceleratorKeyActivated; 
+        }
+
+        private void Dispatcher_AcceleratorKeyActivated(Windows.UI.Core.CoreDispatcher sender, Windows.UI.Core.AcceleratorKeyEventArgs args)
+        {
+            if (args.EventType.ToString().Contains("KeyDown"))
+            {
+                var ctrlState = Window.Current.CoreWindow.GetKeyState(VirtualKey.Control);
+                bool isCtrlPressed = (ctrlState & CoreVirtualKeyStates.Down) == CoreVirtualKeyStates.Down;
+
+                switch (args.VirtualKey)
+                {
+                    case VirtualKey.Escape:
+                        {
+                            if(_sheetTcs?.Task != Task.CompletedTask)
+                            {
+                                CloseSheetFrameButton_Click(null, null);
+                                args.Handled = true;
+                            }
+                            break;
+                        }
+                    
+
+                }
+            }
         }
 
         protected override void OnNavigatedFrom(NavigationEventArgs e)
@@ -211,6 +256,9 @@ namespace YunhaiUWP.Pages
             }
 
             RefreshNavMainListGridVisibility();
+
+            GridForSheetGestureBackArea.Height = GridForSheet.ActualOffset.Y + 52;
+            GridForSheetGestureBackArea.MaxWidth = 500 + 96;
         }
 
         private void NavDynamicsTab_Click(object sender, RoutedEventArgs e)
@@ -256,15 +304,7 @@ namespace YunhaiUWP.Pages
         {
             NavMyDetailGrid.Visibility = Visibility.Visible;
             RefreshNavMainListGridVisibility();
-            var mainPage = (Window.Current.Content as Frame)?.Content as MainPage;
-            if (mainPage != null)
-            {
-                // 刷新当前用户信息
-                await mainPage.FetchAndUpdateUserInfoAsync((Application.Current as App).CurrentUserInfo.UserId, null, null);
-            }
-
             if (NavMyDetailFrame.Content == null || NavMyDetailFrame.Content.GetType() != typeof(ContactDetailView))
-
                 NavMyDetailFrame.Navigate(typeof(ContactDetailView), null, new SuppressNavigationTransitionInfo());
             (NavMyDetailFrame.Content as ContactDetailView).LoadContact((Application.Current as App).CurrentUserInfo.UserId);
         }
@@ -284,9 +324,9 @@ namespace YunhaiUWP.Pages
 
         }
 
-        private void Menu_Settings_Click(object sender, RoutedEventArgs e)
+        private async void Menu_Settings_Click(object sender, RoutedEventArgs e)
         {
-            ShowSheet(typeof(SettingsPage));
+            await ShowSheetAsync(typeof(SettingsPage));
         }
 
         private void ListView_ItemClick(object sender, ItemClickEventArgs e)
@@ -403,27 +443,95 @@ namespace YunhaiUWP.Pages
 
         private void CloseSheetFrameButton_Click(object sender, RoutedEventArgs e)
         {
-            while(SheetFrame.CanGoBack)
+            HideSheetKeyFrameY.Value = ActualHeight - GridForSheet.ActualOffset.Y;
+            HideSheetStory.Begin();
+        }
+        private void HideSheetStory_Completed(object sender, object e)
+        {
+            while (SheetFrame.CanGoBack)
             {
                 SheetFrame.GoBack();
             }
             GridForSheetBackground.Visibility = Visibility.Collapsed;
+            try
+            {
+                _sheetTcs?.TrySetResult(true);
+            }
+            catch { }
         }
 
-        public void ShowSheet(Type pageType = null)
+        private TaskCompletionSource<bool> _sheetTcs;
+
+        public async Task ShowSheetAsync(Type pageType = null)
         {
+            // 如果已有未完成的 sheet，先尝试取消/完成它
+            if (_sheetTcs != null && !_sheetTcs.Task.IsCompleted)
+            {
+                try { _sheetTcs.TrySetCanceled(); } catch { }
+            }
+
             GridForSheetBackground.Visibility = Visibility.Visible;
             SheetFrame.Navigate(pageType ?? typeof(BlankPage), null, new SuppressNavigationTransitionInfo());
+
+            GridForSheetTranslate.Y = ActualHeight - GridForSheet.ActualOffset.Y;
+            ShowSheetStory.Begin();
+
+            GridForSheetGestureBackArea.Height = GridForSheet.ActualOffset.Y + 52;
+            GridForSheetGestureBackArea.MaxWidth = 500 + 96;
+
+            _sheetTcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            try
+            {
+                await _sheetTcs.Task.ConfigureAwait(false);
+            }
+            catch (TaskCanceledException)
+            {
+                // ignore
+            }
         }
 
-        private void CommandBar_ManipulationStarted(object sender, ManipulationStartedRoutedEventArgs e)
-        {
-
-        }
-
+        double _sheetInitialMouseY = -1, _sheetInitialOffsetY = 0;
         private void SheetCommandBar_ManipulationStarted(object sender, ManipulationStartedRoutedEventArgs e)
         {
-            //Trace.WriteLine(SheetCommandBar.ActualHeight);
+
+            _sheetInitialMouseY = e.Position.Y;
+            _sheetInitialOffsetY = GridForSheetTranslate.Y;
+            ShowSheetStory.Begin();
+            HideSheetStory.Begin();
+        }
+        private void SheetCommandBar_ManipulationDelta(object sender, ManipulationDeltaRoutedEventArgs e)
+        {
+            ShowSheetStory.Stop();
+            HideSheetStory.Stop();
+            GridForSheetBlackBoard.Opacity = 0.4;
+            double deltaY = e.Position.Y - _sheetInitialMouseY;
+            //Trace.WriteLine(deltaY);
+            if (deltaY > 0)
+            {
+                GridForSheetTranslate.Y = _sheetInitialOffsetY + deltaY;
+            }
+            else if(deltaY < 0)
+            {
+                double a = -ActualHeight * 0.1;
+                double mY = -(a * (-1 / (Math.Abs(deltaY - 0) / a + 1) + 1)) + 0;
+                GridForSheetTranslate.Y = 0;
+            }
+        }
+        private void SheetCommandBar_ManipulationCompleted(object sender, ManipulationCompletedRoutedEventArgs e)
+        {
+            double deltaY = e.Position.Y - _sheetInitialMouseY;
+            Trace.WriteLine((e.Velocities.Linear.Y, GridForSheet.ActualOffset.Y));
+            if (e.Velocities.Linear.Y > 0 || deltaY > 0.4 * ActualHeight)
+            {
+                HideSheetKeyFrameY.Value = ActualHeight - GridForSheet.ActualOffset.Y;
+                HideSheetExponentialEase.Exponent = (e.Velocities.Linear.Y) * 4;
+                HideSheetStory.Begin();
+                HideSheetExponentialEase.Exponent = 7;
+            }
+            else
+            {
+                ShowSheetStory.Begin();
+            }
         }
 
         private void MyDetail_Back_Click(object sender, RoutedEventArgs e)
@@ -431,5 +539,26 @@ namespace YunhaiUWP.Pages
             NavMyDetailGrid.Visibility = Visibility.Collapsed;
             RefreshNavMainListGridVisibility();
         }
+
+        private void BackSheetFrameButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (SheetFrame.CanGoBack)
+            {
+                SheetFrame.GoBack();
+            }
+        }
+
+        private void SheetFrame_Navigated(object sender, NavigationEventArgs e)
+        {
+            UpdateSheetBackButtonVisibility();
+        }
+
+        private void UpdateSheetBackButtonVisibility()
+        {
+            var lastEntry = SheetFrame.BackStack.LastOrDefault();
+            var showBack = SheetFrame.CanGoBack && lastEntry?.SourcePageType != typeof(BlankPage);
+            SheetCommandBarLeft.Visibility = showBack ? Visibility.Visible : Visibility.Collapsed;
+        }
+
     }
 }
