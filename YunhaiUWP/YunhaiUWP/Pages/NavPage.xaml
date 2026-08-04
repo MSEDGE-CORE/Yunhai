@@ -232,12 +232,20 @@
             <Grid Opacity="0.5" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="{ThemeResource SolidBackgroundFillColorSecondaryBrush}"/>
 
             <Frame Name="NavMyDetailFrame" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"/>
-            <Grid HorizontalAlignment="Left" VerticalAlignment="Top" Margin="8,30,0,0" >
-                <CommandBar DefaultLabelPosition="Collapsed" IsOpen="False">
-                    <AppBarButton Name="MyDetail_Back" Click="MyDetail_Back_Click" Width="44" LabelPosition="Collapsed" Background="Transparent" BorderBrush="Transparent" HorizontalAlignment="Left" >
-                        <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE72B;" FontSize="20" Margin="0,0,0,0" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                    </AppBarButton>
-                </CommandBar>
+
+            <Grid Margin="0" Height="86" HorizontalAlignment="Left" VerticalAlignment="Top">
+
+                <Grid HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="4,0,0,4" >
+
+                    <CommandBar DefaultLabelPosition="Collapsed" IsOpen="False">
+                        <AppBarButton Name="MyDetail_Back" Click="MyDetail_Back_Click" Width="44" LabelPosition="Collapsed" Background="Transparent" BorderBrush="Transparent" HorizontalAlignment="Left" >
+                            <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE72B;" FontSize="20" Margin="0,0,0,0" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </AppBarButton>
+                    </CommandBar>
+                    
+                </Grid>
+                <Button Background="Transparent" IsEnabled="False" CornerRadius="0" VerticalAlignment="Bottom" HorizontalAlignment="Stretch" Height="1" Margin="0,0,0,0"/>
+
             </Grid>
         </Grid>
         
@@ -257,19 +265,64 @@
                 </Grid>
             </Grid>
 
-        <Grid Name="GridForSheetBackground" Background="Transparent" Visibility="Collapsed">
+        <Grid Name="GridForSheetBackground"  Visibility="Collapsed">
+            <Grid Name="GridForSheetBlackBoard" Background="Black" Opacity="0.0" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"/>
+            <Grid Background="Transparent" Name="GridForSheet" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" MaxWidth="1000" CornerRadius="8" >
+                <Grid.Resources>
+                    <Storyboard x:Name="ShowSheetStory">
+                        <DoubleAnimationUsingKeyFrames x:Name="ShowSheetDoubleAnimationY" Storyboard.TargetName="GridForSheetTranslate" Storyboard.TargetProperty="Y" Duration="0:0:0.6" EnableDependentAnimation="True">
+                            <EasingDoubleKeyFrame x:Name="ShowSheetKeyFrameY" Value="0" KeyTime="0:0:0.6">
+                                <EasingDoubleKeyFrame.EasingFunction>
+                                    <PowerEase EasingMode="EaseOut" Power="6"/>
+                                </EasingDoubleKeyFrame.EasingFunction>
+                            </EasingDoubleKeyFrame>
+                        </DoubleAnimationUsingKeyFrames>
+                        <DoubleAnimationUsingKeyFrames Storyboard.TargetName="GridForSheetBlackBoard" Storyboard.TargetProperty="Opacity" Duration="0:0:0.6" EnableDependentAnimation="True">
+                            <EasingDoubleKeyFrame Value="0.4" KeyTime="0:0:0.6">
+                                <EasingDoubleKeyFrame.EasingFunction>
+                                    <PowerEase EasingMode="EaseOut" Power="5"/>
+                                </EasingDoubleKeyFrame.EasingFunction>
+                            </EasingDoubleKeyFrame>
+                        </DoubleAnimationUsingKeyFrames>
+                    </Storyboard>
+                    <Storyboard x:Name="HideSheetStory" Completed="HideSheetStory_Completed" >
+                        <DoubleAnimationUsingKeyFrames x:Name="HideSheetDoubleAnimationY" Storyboard.TargetName="GridForSheetTranslate" Storyboard.TargetProperty="Y" Duration="0:0:0.5" EnableDependentAnimation="True">
+                            <EasingDoubleKeyFrame x:Name="HideSheetKeyFrameY" Value="0" KeyTime="0:0:0.5">
+                                <EasingDoubleKeyFrame.EasingFunction>
+                                    <ExponentialEase x:Name="HideSheetExponentialEase" EasingMode="EaseOut" Exponent="7"/>
+                                </EasingDoubleKeyFrame.EasingFunction>
+                            </EasingDoubleKeyFrame>
+                        </DoubleAnimationUsingKeyFrames>
+                        <DoubleAnimationUsingKeyFrames Storyboard.TargetName="GridForSheetBlackBoard" Storyboard.TargetProperty="Opacity" Duration="0:0:0.5" EnableDependentAnimation="True">
+                            <EasingDoubleKeyFrame Value="0" KeyTime="0:0:0.5">
+                                <EasingDoubleKeyFrame.EasingFunction>
+                                    <PowerEase EasingMode="EaseOut" Power="5"/>
+                                </EasingDoubleKeyFrame.EasingFunction>
+                            </EasingDoubleKeyFrame>
+                        </DoubleAnimationUsingKeyFrames>
+                    </Storyboard>
+                </Grid.Resources>
+                <Grid.RenderTransform>
+                    <TranslateTransform x:Name="GridForSheetTranslate" Y="0"/>
+                </Grid.RenderTransform>
+                <Grid Background="{ThemeResource LayerFillColorAltBrush}" Opacity="0.6" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"/>
+                <Grid Background="{ThemeResource SystemControlAltHighAcrylicElementBrush}" Opacity="1" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"/>
+                <Frame Name="SheetFrame"></Frame>
             
-        <Grid Background="{ThemeResource SystemControlAcrylicElementMediumHighBrush}" Name="GridForSheet" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" MaxWidth="1000" CornerRadius="8" >
-            <Button IsTabStop="False" IsEnabled="False" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" CornerRadius="8" BorderThickness="2"/>
-            <Frame Name="SheetFrame"></Frame>
-            
-            <CommandBar x:Name="SheetCommandBar" Height="48" ManipulationStarted="SheetCommandBar_ManipulationStarted" ManipulationMode="TranslateRailsY" Background="Transparent" HorizontalAlignment="Stretch" IsOpen="False" DefaultLabelPosition="Collapsed" VerticalAlignment="Top" Margin="0,2,0,0">
-                <AppBarButton Name="CloseSheetFrameButton"  Width="44" Click="CloseSheetFrameButton_Click" CornerRadius="8"  BorderBrush="Transparent">
-                    <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE10A;" HorizontalAlignment="Center" VerticalAlignment="Top"/>
-                </AppBarButton>
-            </CommandBar>
-
+                <CommandBar x:Name="SheetCommandBarRight" Height="48" Background="Transparent" HorizontalAlignment="Stretch" IsOpen="False" DefaultLabelPosition="Collapsed" VerticalAlignment="Top" Margin="0,2,0,0">
+                    <AppBarButton Name="CloseSheetFrameButton"  Width="44" Click="CloseSheetFrameButton_Click" CornerRadius="8"  BorderBrush="Transparent">
+                        <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE10A;" HorizontalAlignment="Center" VerticalAlignment="Top"/>
+                    </AppBarButton>
+                </CommandBar>
+                <CommandBar x:Name="SheetCommandBarLeft" Height="48"  Background="Transparent" HorizontalAlignment="Left" IsOpen="False" DefaultLabelPosition="Collapsed" VerticalAlignment="Top" Margin="0,2,0,0">
+                    <AppBarButton Name="BackSheetFrameButton"  Width="44" Click="BackSheetFrameButton_Click" CornerRadius="8"  BorderBrush="Transparent">
+                        <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE72B;" HorizontalAlignment="Center" VerticalAlignment="Top"/>
+                    </AppBarButton>
+                </CommandBar>
+                
             </Grid>
+            <Grid Name="GridForSheetGestureBackArea" HorizontalAlignment="Stretch" VerticalAlignment="Top" Margin="48,0,48,0" Background="Transparent" ManipulationStarted="SheetCommandBar_ManipulationStarted" ManipulationDelta="SheetCommandBar_ManipulationDelta" ManipulationCompleted="SheetCommandBar_ManipulationCompleted" ManipulationMode="TranslateY"/>
+
         </Grid>
     </Grid>
 </Page>

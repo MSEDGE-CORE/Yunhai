@@ -498,7 +498,8 @@ namespace YunhaiUWP
                                         try
                                         {
                                             await bmp.SetSourceAsync(stream);
-                                            user.UserImage = bmp;
+                                            user.UserImage = bmp; // already decoded image
+                                                                            // decode and store any textual fields were handled above
                                         }
                                         catch (Exception exInner)
                                         {
@@ -780,11 +781,11 @@ namespace YunhaiUWP
                         }
 
                         var req = new Dictionary<string, object>();
-                        req["UserId"] = app.CurrentUserInfo.UserId ?? string.Empty;
-                        req["Password"] = storedPwd ?? string.Empty;
-                        if (!string.IsNullOrWhiteSpace(targetUserId)) req["TargetUserId"] = targetUserId;
-                        if (!string.IsNullOrWhiteSpace(targetUserEmail)) req["TargetUserEmail"] = targetUserEmail;
-                        if (!string.IsNullOrWhiteSpace(targetUserKeyName)) req["TargetUserKeyName"] = targetUserKeyName;
+                                        req["UserId"] = app.CurrentUserInfo.UserId ?? string.Empty;
+                                        req["Password"] = storedPwd ?? string.Empty;
+                                        if (!string.IsNullOrWhiteSpace(targetUserId)) req["TargetUserId"] = targetUserId;
+                                        if (!string.IsNullOrWhiteSpace(targetUserEmail)) req["TargetUserEmail"] = targetUserEmail;
+                                        if (!string.IsNullOrWhiteSpace(targetUserKeyName)) req["TargetUserKeyName"] = targetUserKeyName;
                         //if(!string.IsNullOrWhiteSpace(targetUserId) && !string.IsNullOrWhiteSpace(targetUserEmail) && !string.IsNullOrWhiteSpace(targetUserKeyName))
 
                         var local = ApplicationData.Current.LocalSettings;
@@ -824,15 +825,15 @@ namespace YunhaiUWP
                             if (parsed != null)
                             {
                                 var resultUser = new Class_UserInfo
-                                {
-                                    UserId = parsed.UserId ?? string.Empty,
-                                    UserEmail = parsed.UserEmail ?? string.Empty,
-                                    UserKeyName = parsed.UserKeyName ?? string.Empty,
-                                    UserName = parsed.UserName ?? string.Empty,
-                                    UserCustomText = parsed.UserCustomText ?? string.Empty,
-                                    UserFriends = parsed.UserFriends,
-                                    UserPassword = parsed.UserPassword ?? storedPwd
-                                };
+                                                        {
+                                                            UserId = parsed.UserId ?? string.Empty,
+                                                            UserEmail = parsed.UserEmail ?? string.Empty,
+                                                            UserKeyName = parsed.UserKeyName ?? string.Empty,
+                                                            UserName = parsed.UserName ?? string.Empty,
+                                                            UserCustomText = parsed.UserCustomText ?? string.Empty,
+                                                            UserFriends = parsed.UserFriends,
+                                                            UserPassword = parsed.UserPassword ?? storedPwd
+                                                        };
 
                                 // Decode image if present and set on UI thread
                                 if (!string.IsNullOrEmpty(parsed.UserImage))
@@ -980,7 +981,7 @@ namespace YunhaiUWP
                 }
 
                 MainFrame.Navigate(typeof(LoginPage), null, new SuppressNavigationTransitionInfo());
-                if (AppIcon != null) AppIcon.Visibility = Visibility.Visible;
+                if (AppIcon != null) AppIcon.Visibility = Visibility.Collapsed;
             }
             catch (Exception exNav)
             {

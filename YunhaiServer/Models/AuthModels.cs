@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.Data.Sqlite;
@@ -127,6 +128,31 @@ CREATE TABLE IF NOT EXISTS Users (
         }
     }
 
+    private static string EncodeStr(string? s) => string.IsNullOrEmpty(s) ? string.Empty : Convert.ToBase64String(Encoding.UTF8.GetBytes(s));
+    private static string DecodeStr(string? s) => string.IsNullOrEmpty(s) ? string.Empty : Encoding.UTF8.GetString(Convert.FromBase64String(s));
+
+    private static string EncodeDbField(string? s) => EncodeStr(s);
+    private static bool IsBase64String(string? s)
+    {
+        if (string.IsNullOrEmpty(s)) return false;
+        if (s.Length % 4 != 0) return false;
+        try
+        {
+            Convert.FromBase64String(s);
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static string DecodeDbField(string? s)
+    {
+        if (string.IsNullOrEmpty(s)) return string.Empty;
+        return IsBase64String(s) ? DecodeStr(s) : s;
+    }
+
     public static UserRecord? GetByEmail(string email)
     {
         EnsureInitialized();
@@ -137,22 +163,22 @@ CREATE TABLE IF NOT EXISTS Users (
             conn.Open();
             using var cmd = conn.CreateCommand();
             cmd.CommandText = "SELECT UserId,Email,UserName,PasswordHash,Salt,Iterations,UserCustomText,UserFriends,UserImageBase64,UserKeyName,KeyNameLastChangedUnix FROM Users WHERE Email = @email LIMIT 1";
-            cmd.Parameters.AddWithValue("@email", email);
+            cmd.Parameters.AddWithValue("@email", EncodeDbField(email));
             using var reader = cmd.ExecuteReader();
             if (!reader.Read()) return null;
 
             var user = new UserRecord
             {
                 UserId = reader.GetString(0),
-                Email = reader.GetString(1),
-                UserName = reader.IsDBNull(2) ? string.Empty : reader.GetString(2),
+                Email = DecodeDbField(reader.GetString(1)),
+                UserName = reader.IsDBNull(2) ? string.Empty : DecodeDbField(reader.GetString(2)),
                 PasswordHash = reader.IsDBNull(3) ? Array.Empty<byte>() : (byte[])reader[3],
                 Salt = reader.IsDBNull(4) ? Array.Empty<byte>() : (byte[])reader[4],
                 Iterations = reader.IsDBNull(5) ? 0 : reader.GetInt32(5),
-                UserCustomText = reader.IsDBNull(6) ? string.Empty : reader.GetString(6),
+                UserCustomText = reader.IsDBNull(6) ? string.Empty : DecodeDbField(reader.GetString(6)),
                 UserFriends = reader.IsDBNull(7) ? new List<string>() : JsonSerializer.Deserialize<List<string>>(reader.GetString(7)) ?? new List<string>(),
                 UserImageBase64 = reader.IsDBNull(8) ? string.Empty : reader.GetString(8),
-                UserKeyName = reader.IsDBNull(9) ? string.Empty : reader.GetString(9),
+                UserKeyName = reader.IsDBNull(9) ? string.Empty : DecodeDbField(reader.GetString(9)),
                 KeyNameLastChangedUnix = reader.IsDBNull(10) ? 0 : reader.GetInt64(10)
             };
 
@@ -177,15 +203,15 @@ CREATE TABLE IF NOT EXISTS Users (
             var user = new UserRecord
             {
                 UserId = reader.GetString(0),
-                Email = reader.GetString(1),
-                UserName = reader.IsDBNull(2) ? string.Empty : reader.GetString(2),
+                Email = DecodeDbField(reader.GetString(1)),
+                UserName = reader.IsDBNull(2) ? string.Empty : DecodeDbField(reader.GetString(2)),
                 PasswordHash = reader.IsDBNull(3) ? Array.Empty<byte>() : (byte[])reader[3],
                 Salt = reader.IsDBNull(4) ? Array.Empty<byte>() : (byte[])reader[4],
                 Iterations = reader.IsDBNull(5) ? 0 : reader.GetInt32(5),
-                UserCustomText = reader.IsDBNull(6) ? string.Empty : reader.GetString(6),
+                UserCustomText = reader.IsDBNull(6) ? string.Empty : DecodeDbField(reader.GetString(6)),
                 UserFriends = reader.IsDBNull(7) ? new List<string>() : JsonSerializer.Deserialize<List<string>>(reader.GetString(7)) ?? new List<string>(),
                 UserImageBase64 = reader.IsDBNull(8) ? string.Empty : reader.GetString(8),
-                UserKeyName = reader.IsDBNull(9) ? string.Empty : reader.GetString(9),
+                UserKeyName = reader.IsDBNull(9) ? string.Empty : DecodeDbField(reader.GetString(9)),
                 KeyNameLastChangedUnix = reader.IsDBNull(10) ? 0 : reader.GetInt64(10)
             };
 
@@ -204,7 +230,7 @@ CREATE TABLE IF NOT EXISTS Users (
             conn.Open();
             using var cmd = conn.CreateCommand();
             cmd.CommandText = "SELECT UserId FROM Users WHERE UserKeyName = @key LIMIT 1";
-            cmd.Parameters.AddWithValue("@key", keyName);
+            cmd.Parameters.AddWithValue("@key", EncodeDbField(keyName));
             var id = cmd.ExecuteScalar() as string;
             if (string.IsNullOrEmpty(id)) return null;
             return GetById(id);
@@ -237,16 +263,19 @@ CREATE TABLE IF NOT EXISTS Users (
             using var cmd = conn.CreateCommand();
             cmd.CommandText = @"INSERT INTO Users (UserId,Email,UserName,PasswordHash,Salt,Iterations,UserCustomText,UserFriends,UserImageBase64,UserKeyName,KeyNameLastChangedUnix)
 VALUES (@id,@email,@username,@hash,@salt,@iterations,@custom,@friends,@image,@key,@keychanged)";
+            var firstBase64 = EncodeStr(userId);
+            var keyName = firstBase64.Length <= 3 ? firstBase64 : firstBase64.Substring(0, 3);
+            keyName = EncodeStr(DateTime.Now.Ticks.ToString().Substring(6)) + keyName;
             cmd.Parameters.AddWithValue("@id", userId);
-            cmd.Parameters.AddWithValue("@email", email);
-            cmd.Parameters.AddWithValue("@username", userName ?? string.Empty);
+            cmd.Parameters.AddWithValue("@email", EncodeDbField(email));
+            cmd.Parameters.AddWithValue("@username", EncodeDbField(userName ?? string.Empty));
             cmd.Parameters.AddWithValue("@hash", hash);
             cmd.Parameters.AddWithValue("@salt", salt);
             cmd.Parameters.AddWithValue("@iterations", iterations);
-            cmd.Parameters.AddWithValue("@custom", string.Empty);
+            cmd.Parameters.AddWithValue("@custom", EncodeDbField(string.Empty));
             cmd.Parameters.AddWithValue("@friends", JsonSerializer.Serialize(new List<string>()));
             cmd.Parameters.AddWithValue("@image", string.Empty);
-            cmd.Parameters.AddWithValue("@key", email ?? string.Empty);
+            cmd.Parameters.AddWithValue("@key", EncodeDbField(keyName));
             cmd.Parameters.AddWithValue("@keychanged", 0);
             cmd.ExecuteNonQuery();
 
@@ -261,7 +290,7 @@ VALUES (@id,@email,@username,@hash,@salt,@iterations,@custom,@friends,@image,@ke
                 UserCustomText = string.Empty,
                 UserFriends = new List<string>(),
                 UserImageBase64 = string.Empty,
-                UserKeyName = string.Empty,
+                UserKeyName = keyName,
                 KeyNameLastChangedUnix = 0
             };
         }
@@ -288,12 +317,12 @@ VALUES (@id,@email,@username,@hash,@salt,@iterations,@custom,@friends,@image,@ke
             if (string.IsNullOrEmpty(excludeUserId))
             {
                 cmd.CommandText = "SELECT 1 FROM Users WHERE Email = @email LIMIT 1";
-                cmd.Parameters.AddWithValue("@email", email);
+                cmd.Parameters.AddWithValue("@email", EncodeDbField(email));
             }
             else
             {
                 cmd.CommandText = "SELECT 1 FROM Users WHERE Email = @email AND UserId <> @exclude LIMIT 1";
-                cmd.Parameters.AddWithValue("@email", email);
+                cmd.Parameters.AddWithValue("@email", EncodeDbField(email));
                 cmd.Parameters.AddWithValue("@exclude", excludeUserId);
             }
             using var reader = cmd.ExecuteReader();
@@ -314,12 +343,12 @@ VALUES (@id,@email,@username,@hash,@salt,@iterations,@custom,@friends,@image,@ke
             if (string.IsNullOrEmpty(excludeUserId))
             {
                 cmd.CommandText = "SELECT 1 FROM Users WHERE UserKeyName = @key LIMIT 1";
-                cmd.Parameters.AddWithValue("@key", keyName);
+                cmd.Parameters.AddWithValue("@key", EncodeDbField(keyName));
             }
             else
             {
                 cmd.CommandText = "SELECT 1 FROM Users WHERE UserKeyName = @key AND UserId <> @exclude LIMIT 1";
-                cmd.Parameters.AddWithValue("@key", keyName);
+                cmd.Parameters.AddWithValue("@key", EncodeDbField(keyName));
                 cmd.Parameters.AddWithValue("@exclude", excludeUserId);
             }
             using var reader = cmd.ExecuteReader();
@@ -351,9 +380,9 @@ VALUES (@id,@email,@username,@hash,@salt,@iterations,@custom,@friends,@image,@ke
             using var cmd = conn.CreateCommand();
             cmd.CommandText = @"UPDATE Users SET Email=@email, UserName=@username, UserCustomText=@custom, UserImageBase64=@image WHERE UserId=@id";
             cmd.Parameters.AddWithValue("@id", user.UserId);
-            cmd.Parameters.AddWithValue("@email", string.IsNullOrEmpty(req.UserEmail) ? user.Email : req.UserEmail);
-            cmd.Parameters.AddWithValue("@username", string.IsNullOrEmpty(req.UserName) ? user.UserName : req.UserName);
-            cmd.Parameters.AddWithValue("@custom", string.IsNullOrEmpty(req.UserCustomText) ? user.UserCustomText : req.UserCustomText);
+            cmd.Parameters.AddWithValue("@email", EncodeDbField(string.IsNullOrEmpty(req.UserEmail) ? user.Email : req.UserEmail));
+            cmd.Parameters.AddWithValue("@username", EncodeDbField(string.IsNullOrEmpty(req.UserName) ? user.UserName : req.UserName));
+            cmd.Parameters.AddWithValue("@custom", EncodeDbField(string.IsNullOrEmpty(req.UserCustomText) ? user.UserCustomText : req.UserCustomText));
             cmd.Parameters.AddWithValue("@image", string.IsNullOrEmpty(req.UserImageBase64) ? user.UserImageBase64 : req.UserImageBase64);
             cmd.ExecuteNonQuery();
 
@@ -399,7 +428,7 @@ VALUES (@id,@email,@username,@hash,@salt,@iterations,@custom,@friends,@image,@ke
                     {
                         using var cmd = conn.CreateCommand();
                         cmd.CommandText = "UPDATE Users SET UserKeyName=@key, KeyNameLastChangedUnix=@changed WHERE UserId=@id";
-                        cmd.Parameters.AddWithValue("@key", req.UserKeyName);
+                        cmd.Parameters.AddWithValue("@key", EncodeDbField(req.UserKeyName));
                         cmd.Parameters.AddWithValue("@changed", nowUnix);
                         cmd.Parameters.AddWithValue("@id", user.UserId);
                         cmd.ExecuteNonQuery();
