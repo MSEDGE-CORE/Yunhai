@@ -266,7 +266,7 @@
             </Grid>
 
         <Grid Name="GridForSheetBackground"  Visibility="Collapsed">
-            <Grid Name="GridForSheetBlackBoard" Background="Black" Opacity="0.0" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"/>
+            <Grid Name="GridForSheetBlackBoard" Background="{ThemeResource TextFillColorPrimaryBrush}" Opacity="0.0" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"/>
             <Grid Background="Transparent" Name="GridForSheet" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" MaxWidth="1000" CornerRadius="8" >
                 <Grid.Resources>
                     <Storyboard x:Name="ShowSheetStory">
