@@ -104,7 +104,7 @@ app.MapPost("/api/login", async (HttpContext http) =>
         UserId = user.UserId,
         UserCustomText = user.UserCustomText ?? string.Empty,
         UserEmail = user.Email,
-        UserFriends = user.UserFriends ?? new List<string>(),
+        UserContacts = string.Empty,
         UserImageBase64 = user.UserImageBase64 ?? string.Empty,
         UserKeyName = user.UserKeyName ?? string.Empty
     };
@@ -144,16 +144,28 @@ app.MapPost("/api/getUserInfo", async (HttpContext http) =>
     // 如果请求目标是自己，包含 Friends、
     if (string.Equals(requester.UserId, target.UserId, StringComparison.OrdinalIgnoreCase))
     {
-        info.UserFriends = target.UserFriends ?? new List<string>();
+        info.UserContacts = target.UserContacts ?? string.Empty;
         info.UserPassword = null;
     }
     else
     {
-        info.UserFriends = null;
+        info.UserContacts = null;
         info.UserPassword = null;
     }
 
     return Results.Json(info);
+});
+
+// 获取 KeyName 可更改时间：提交 { UserId, Password }
+app.MapPost("/api/getUserKeyNameChangeableTick", async (HttpContext http) =>
+{
+    var req = await http.Request.ReadFromJsonAsync<GetKeyNameChangeableRequest>();
+    if (req == null)
+        return Results.BadRequest();
+
+    var tick = UserStore.GetUserKeyNameChangeableTick(req.UserId, req.Password);
+    // 返回 JSON: { Time }
+    return Results.Json(new { KeyNameCoolDownUtc = tick });
 });
 
 app.Run();

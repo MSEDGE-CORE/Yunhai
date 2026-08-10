@@ -157,21 +157,7 @@ namespace YunhaiUWP.Pages
 
         private void RefreshNavMainListGridVisibility()
         {
-            if(NavMyDetailGrid.Visibility == Visibility.Visible)
-            {
-                NavMainListGrid.Visibility = Visibility.Collapsed;
-                if (ActualWidth >= 700)
-                {
-
-                }
-                else if(ActualWidth > 0 && ContentContainer.Children.Count() > 0)
-                {
-                    ContentContainer.Children.Clear();
-                    Content_Back_Click(null, null);
-                }
-            }
-            else
-            {
+            
                 if (ActualWidth >= 700)
                 {
                     NavMainListGrid.Visibility = Visibility.Visible;
@@ -189,12 +175,12 @@ namespace YunhaiUWP.Pages
                         NavMainListGrid.Visibility = Visibility.Collapsed;
                     }
                 }
-            }
 
             if (ContentContainer.Children.Count() == 0)
             {
                 Content_Back.Visibility = Visibility.Collapsed;
                 ChatList_ListView.SelectedIndex = -1;
+                ContactList_ListView.SelectedIndex = -1;
             }
             else
             {
@@ -207,7 +193,7 @@ namespace YunhaiUWP.Pages
             if (ActualWidth >= 700) // Wide Split
             {
                 NavMainListGrid.Width = 350;
-                NavMyDetailGrid.Width = 350;
+                
                 NavigationButtons.HorizontalAlignment = HorizontalAlignment.Center;
                 NavigationButtons.VerticalAlignment = VerticalAlignment.Bottom;
                 NavigationButtons.Orientation = Orientation.Horizontal;
@@ -241,7 +227,7 @@ namespace YunhaiUWP.Pages
                 NavigationButtons.Margin = new Thickness(0, 0, 0, -2);
 
 
-                NavMyDetailGrid.Width = ActualWidth;
+                //NavMyDetailGrid.Width = ActualWidth;
 
                 ContentOutline.Margin = new Thickness(0, 0, 0, 0);
 
@@ -302,16 +288,16 @@ namespace YunhaiUWP.Pages
 
         private async void Menu_MyAccount_Click(object sender, RoutedEventArgs e)
         {
-            NavMyDetailGrid.Visibility = Visibility.Visible;
             RefreshNavMainListGridVisibility();
-            if (NavMyDetailFrame.Content == null || NavMyDetailFrame.Content.GetType() != typeof(ContactDetailView))
+            /*if (NavMyDetailFrame.Content == null || NavMyDetailFrame.Content.GetType() != typeof(ContactDetailView))
                 NavMyDetailFrame.Navigate(typeof(ContactDetailView), null, new SuppressNavigationTransitionInfo());
-            (NavMyDetailFrame.Content as ContactDetailView).LoadContact((Application.Current as App).CurrentUserInfo.UserId);
+            (NavMyDetailFrame.Content as ContactDetailView).LoadContact((Application.Current as App).CurrentUserInfo.UserId);*/
+            ContentContainerNavigator(typeof(ContactDetailView), (Application.Current as App).CurrentUserInfo.UserId);
         }
 
         private void Menu_NewChat_Click(object sender, RoutedEventArgs e)
         {
-            NewChatGroup("New "+DateTime.Now.ToString(), new List<String> { (Application.Current as App).CurrentUserInfo.UserId });
+            NewChatGroup("New "+DateTime.Now.ToString(), (Application.Current as App).CurrentUserInfo.UserId);
         }
 
         private void Menu_AddFriend_Click(object sender, RoutedEventArgs e)
@@ -337,58 +323,89 @@ namespace YunhaiUWP.Pages
         private void ChatList_ListView_ItemClick(object sender, ItemClickEventArgs e)
         {
             //点击消息
-            ContentContainerNavigator((e.ClickedItem as Class_ChatList).ChatId);
+            ContentContainerNavigator(typeof(ChatContentView), (e.ClickedItem as Class_ChatList).ChatId);
         }
 
-        private void ContentContainerNavigator(String ChatId = "")
+        private void ContentContainerNavigator(Type PageType = null, String str = "")
         {
             //此处实现后台管理。
-            if (ChatId == null || ChatId == "")
+            if (PageType == null || str == null || str == "")
             {
                 return;
             }
 
-            foreach (var OnBkgChatItem in (Application.Current as App).BkgChatList)
+            while (ContentContainer.Children.Count > 0)
             {
-                if (OnBkgChatItem.ChatId == ChatId)
+                var currentContent = ContentContainer.Children[0] as Frame;
+                if (currentContent.Content.GetType() != typeof(ChatContentView))
                 {
-                    if (ContentContainer.Children.Count() != 0 && ((ContentContainer.Children[0] as Frame).Content as ChatContentView).thisChatId != ChatId)
-                    {
-                        while (ContentContainer.Children.Count > 0)
-                        {
-                            ContentContainer.Children.RemoveAt(0);
-                        }
-                        ContentContainer.Children.Add(OnBkgChatItem.frame);
-                    }
-                    else if (ContentContainer.Children.Count() == 0)
-                    {
-                        ContentContainer.Children.Add(OnBkgChatItem.frame);
-                    }
-                    (OnBkgChatItem.frame.Content as ChatContentView).RefreshChatContent();
-                    //Trace.WriteLine((ContentContainer.Children.Count(), (Application.Current as App).BkgChatList.Count()));
-
-                    Page_SizeChanged(null, null);
-                    return; //已有Frame
+                    ContentContainer.Children.RemoveAt(0);
+                    currentContent = null;
+                }
+                else
+                {
+                    ContentContainer.Children.RemoveAt(0);
                 }
             }
 
-            while (ContentContainer.Children.Count > 0)
+            if (PageType == typeof(ChatContentView))
             {
-                ContentContainer.Children.RemoveAt(0);
+                foreach (var OnBkgChatItem in (Application.Current as App).BkgChatList)
+                {
+                    ContactList_ListView.SelectedIndex = -1;
+                    if (OnBkgChatItem.ChatId == str)
+                    {
+                        if (ContentContainer.Children.Count() != 0 && ((ContentContainer.Children[0] as Frame).Content as ChatContentView).thisChatId != str)
+                        {
+                            while (ContentContainer.Children.Count > 0)
+                            {
+                                ContentContainer.Children.RemoveAt(0);
+                            }
+                            ContentContainer.Children.Add(OnBkgChatItem.frame);
+                        }
+                        else if (ContentContainer.Children.Count() == 0)
+                        {
+                            ContentContainer.Children.Add(OnBkgChatItem.frame);
+                        }
+                        (OnBkgChatItem.frame.Content as ChatContentView).RefreshChatContent();
+                        //Trace.WriteLine((ContentContainer.Children.Count(), (Application.Current as App).BkgChatList.Count()));
+
+                        Page_SizeChanged(null, null);
+                        return; //已有Frame
+                    }
+                }
+
+                
+
+                //新增Frame
+                Class_BackgroundChatInfo ContentChatInfo = new Class_BackgroundChatInfo { ChatId = str, frame = new Frame() };
+                //Class_ChatGroupInfo ChatGroupInfo = (Application.Current as App).ChatGroupInfo.FirstOrDefault(x => x.str == str);
+
+                var ContentFrame = ContentChatInfo.frame;
+                ContentFrame.Navigate(typeof(ChatContentView));
+                (ContentFrame.Content as ChatContentView).LoadChatContent(str);
+                //ContentFrame.Transitions.Add(new PopupThemeTransition());
+
+                (Application.Current as App).BkgChatList.Add(ContentChatInfo);
+                ContentContainer.Children.Add(ContentFrame);
+                Page_SizeChanged(null, null);
+            }
+            else if(PageType == typeof(ContactDetailView))
+            {
+                ChatList_ListView.SelectedIndex = -1;
+                if(str == (Application.Current as App).CurrentUserInfo.UserId)
+                {
+                    ContactList_ListView.SelectedIndex = -1;
+                }
+
+                var ContentFrame = new Frame();
+                ContentFrame.Navigate(typeof(ContactDetailView));
+                (ContentFrame.Content as ContactDetailView).LoadContact(str);
+                ContentContainer.Children.Add(ContentFrame);
+                Page_SizeChanged(null, null);
             }
 
-            //新增Frame
-            Class_BackgroundChatInfo ContentChatInfo = new Class_BackgroundChatInfo { ChatId = ChatId, frame = new Frame() };
-            //Class_ChatGroupInfo ChatGroupInfo = (Application.Current as App).ChatGroupInfo.FirstOrDefault(x => x.ChatId == ChatId);
 
-            var ContentFrame = ContentChatInfo.frame;
-            ContentFrame.Navigate(typeof(ChatContentView));
-            (ContentFrame.Content as ChatContentView).LoadChatContent(ChatId);
-            //ContentFrame.Transitions.Add(new PopupThemeTransition());
-
-            (Application.Current as App).BkgChatList.Add(ContentChatInfo);
-            ContentContainer.Children.Add(ContentFrame);
-            Page_SizeChanged(null, null);
         }
 
         private void ChatList_ListView_Loaded(object sender, RoutedEventArgs e)
@@ -401,11 +418,20 @@ namespace YunhaiUWP.Pages
         {
             if (ContentContainer.Children.Count() != 0)
             {
-                if (((ContentContainer.Children[0] as Frame).Content as ChatContentView).TryGoBack() == 1)
+                var currentContent = (ContentContainer.Children[0] as Frame);
+                if (currentContent.Content.GetType() == typeof(ChatContentView) && (currentContent.Content as ChatContentView).TryGoBack() == 1)
                 {
                     ContentContainer.Children.RemoveAt(0);
-                    RefreshNavMainListGridVisibility();
                 }
+                else
+                {
+                    if (currentContent.GetType() != typeof(ChatContentView))
+                    {
+                        ContentContainer.Children.RemoveAt(0);
+                        currentContent = null;
+                    }
+                }
+                RefreshNavMainListGridVisibility();
             }
         }
 
@@ -420,7 +446,7 @@ namespace YunhaiUWP.Pages
             Page_SizeChanged(null, null);
         }
 
-        private void NewChatGroup(string Name, List<String> GroupMembers)
+        private void NewChatGroup(string Name, String GroupMembers)
         {
             string ChatId = "chat" + DateTime.Now.ToString();
             string ChatName = Name;
@@ -428,7 +454,7 @@ namespace YunhaiUWP.Pages
             //添加到主列表
             (Application.Current as App).ChatList.Add(new Class_ChatList { ChatId = ChatId, ChatName = ChatName, RecentTime = "Now", RecentMsg = "Hello2", ChatImage = new Windows.UI.Xaml.Media.Imaging.BitmapImage(new Uri("ms-appx:///Assets/111.png")) });
             //添加到聊天组记录
-            (Application.Current as App).ChatGroupInfo.Add(new Class_ChatGroupInfo { ChatId = ChatId, ChatName = ChatName, GroupMembers = GroupMembers, ChatImage = null });
+            (Application.Current as App).ChatGroupInfo.Add(new Class_ChatGroupInfo { ChatId = ChatId, ChatName = ChatName, GroupMembers = GroupMembers ?? string.Empty, ChatImage = null });
         }
 
         private void ContactList_ListView_ItemClick(object sender, ItemClickEventArgs e)
@@ -512,9 +538,18 @@ namespace YunhaiUWP.Pages
             }
             else if(deltaY < 0)
             {
-                double a = -ActualHeight * 0.1;
-                double mY = -(a * (-1 / (Math.Abs(deltaY - 0) / a + 1) + 1)) + 0;
-                GridForSheetTranslate.Y = 0;
+                if(ActualWidth >= 700)
+                {
+                    double a = ActualHeight * 0.1;
+                    double mY = -(a * (-1 / (Math.Abs(deltaY - 0) / a + 1) + 1)) + 0;
+                    GridForSheetTranslate.Y = mY;
+                }
+                else
+                {
+                    double a = ActualHeight * 0.01;
+                    double mY = -(a * (-1 / (Math.Abs(deltaY - 0) / a + 1) + 1)) + 0;
+                    GridForSheetTranslate.Y = mY;
+                }
             }
         }
         private void SheetCommandBar_ManipulationCompleted(object sender, ManipulationCompletedRoutedEventArgs e)
@@ -534,11 +569,11 @@ namespace YunhaiUWP.Pages
             }
         }
 
-        private void MyDetail_Back_Click(object sender, RoutedEventArgs e)
+        /*private void MyDetail_Back_Click(object sender, RoutedEventArgs e)
         {
-            NavMyDetailGrid.Visibility = Visibility.Collapsed;
+            //NavMyDetailGrid.Visibility = Visibility.Collapsed;
             RefreshNavMainListGridVisibility();
-        }
+        }*/
 
         private void BackSheetFrameButton_Click(object sender, RoutedEventArgs e)
         {

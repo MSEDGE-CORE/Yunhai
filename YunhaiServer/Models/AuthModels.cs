@@ -19,7 +19,7 @@ public record LoginResponse
     public string UserId { get; init; }
     public string UserCustomText { get; init; }
     public string UserEmail { get; init; }
-    public List<string> UserFriends { get; init; }
+    public string UserContacts { get; init; }
     public string UserImageBase64 { get; init; }
     public string UserKeyName { get; init; }
 }
@@ -35,6 +35,9 @@ public record EditUserDetailsResult
 
 public record EditUserImportantRequest(string UserId, string Password, string? UserKeyName, string? UserPassword);
 
+// 请求 DTO：获取 KeyName 可更改时间
+public record GetKeyNameChangeableRequest(string UserId, string Password);
+
 public record EditUserImportantResult
 {
     [JsonPropertyName("Success")]
@@ -43,6 +46,8 @@ public record EditUserImportantResult
     public bool KeyNameExists { get; init; }
     [JsonPropertyName("KeyNameInCoolDown")]
     public bool KeyNameInCoolDown { get; init; }
+    [JsonPropertyName("KeyNameCoolDownUtc")]
+    public string KeyNameCoolDownUtc { get; init; } = string.Empty;
 }
 
 public class UserRecord
@@ -54,7 +59,7 @@ public class UserRecord
     public byte[] Salt { get; set; } = Array.Empty<byte>();
     public int Iterations { get; set; }
     public string UserCustomText { get; set; } = string.Empty;
-    public List<string> UserFriends { get; set; } = new List<string>();
+    public string UserContacts { get; set; } = string.Empty;
     public string UserImageBase64 { get; set; } = string.Empty;
     public string UserKeyName { get; set; } = string.Empty;
     // store unix seconds of last keyname change
@@ -98,7 +103,7 @@ CREATE TABLE IF NOT EXISTS Users (
   Salt BLOB NOT NULL,
   Iterations INTEGER NOT NULL,
   UserCustomText TEXT,
-  UserFriends TEXT,
+  UserContacts TEXT,
   UserImageBase64 TEXT,
   UserKeyName TEXT,
   KeyNameLastChangedUnix INTEGER DEFAULT 0
@@ -162,7 +167,7 @@ CREATE TABLE IF NOT EXISTS Users (
             using var conn = new SqliteConnection(connString);
             conn.Open();
             using var cmd = conn.CreateCommand();
-            cmd.CommandText = "SELECT UserId,Email,UserName,PasswordHash,Salt,Iterations,UserCustomText,UserFriends,UserImageBase64,UserKeyName,KeyNameLastChangedUnix FROM Users WHERE Email = @email LIMIT 1";
+            cmd.CommandText = "SELECT UserId,Email,UserName,PasswordHash,Salt,Iterations,UserCustomText,UserContacts,UserImageBase64,UserKeyName,KeyNameLastChangedUnix FROM Users WHERE Email = @email LIMIT 1";
             cmd.Parameters.AddWithValue("@email", EncodeDbField(email));
             using var reader = cmd.ExecuteReader();
             if (!reader.Read()) return null;
@@ -176,7 +181,7 @@ CREATE TABLE IF NOT EXISTS Users (
                 Salt = reader.IsDBNull(4) ? Array.Empty<byte>() : (byte[])reader[4],
                 Iterations = reader.IsDBNull(5) ? 0 : reader.GetInt32(5),
                 UserCustomText = reader.IsDBNull(6) ? string.Empty : DecodeDbField(reader.GetString(6)),
-                UserFriends = reader.IsDBNull(7) ? new List<string>() : JsonSerializer.Deserialize<List<string>>(reader.GetString(7)) ?? new List<string>(),
+                UserContacts = reader.IsDBNull(7) ? string.Empty : reader.GetString(7) ?? string.Empty,
                 UserImageBase64 = reader.IsDBNull(8) ? string.Empty : reader.GetString(8),
                 UserKeyName = reader.IsDBNull(9) ? string.Empty : DecodeDbField(reader.GetString(9)),
                 KeyNameLastChangedUnix = reader.IsDBNull(10) ? 0 : reader.GetInt64(10)
@@ -195,7 +200,7 @@ CREATE TABLE IF NOT EXISTS Users (
             using var conn = new SqliteConnection(connString);
             conn.Open();
             using var cmd = conn.CreateCommand();
-            cmd.CommandText = "SELECT UserId,Email,UserName,PasswordHash,Salt,Iterations,UserCustomText,UserFriends,UserImageBase64,UserKeyName,KeyNameLastChangedUnix FROM Users WHERE UserId = @id LIMIT 1";
+            cmd.CommandText = "SELECT UserId,Email,UserName,PasswordHash,Salt,Iterations,UserCustomText,UserContacts,UserImageBase64,UserKeyName,KeyNameLastChangedUnix FROM Users WHERE UserId = @id LIMIT 1";
             cmd.Parameters.AddWithValue("@id", userId);
             using var reader = cmd.ExecuteReader();
             if (!reader.Read()) return null;
@@ -209,7 +214,7 @@ CREATE TABLE IF NOT EXISTS Users (
                 Salt = reader.IsDBNull(4) ? Array.Empty<byte>() : (byte[])reader[4],
                 Iterations = reader.IsDBNull(5) ? 0 : reader.GetInt32(5),
                 UserCustomText = reader.IsDBNull(6) ? string.Empty : DecodeDbField(reader.GetString(6)),
-                UserFriends = reader.IsDBNull(7) ? new List<string>() : JsonSerializer.Deserialize<List<string>>(reader.GetString(7)) ?? new List<string>(),
+                UserContacts = reader.IsDBNull(7) ? string.Empty : reader.GetString(7) ?? string.Empty,
                 UserImageBase64 = reader.IsDBNull(8) ? string.Empty : reader.GetString(8),
                 UserKeyName = reader.IsDBNull(9) ? string.Empty : DecodeDbField(reader.GetString(9)),
                 KeyNameLastChangedUnix = reader.IsDBNull(10) ? 0 : reader.GetInt64(10)
@@ -261,7 +266,7 @@ CREATE TABLE IF NOT EXISTS Users (
             using var conn = new SqliteConnection(connString);
             conn.Open();
             using var cmd = conn.CreateCommand();
-            cmd.CommandText = @"INSERT INTO Users (UserId,Email,UserName,PasswordHash,Salt,Iterations,UserCustomText,UserFriends,UserImageBase64,UserKeyName,KeyNameLastChangedUnix)
+            cmd.CommandText = @"INSERT INTO Users (UserId,Email,UserName,PasswordHash,Salt,Iterations,UserCustomText,UserContacts,UserImageBase64,UserKeyName,KeyNameLastChangedUnix)
 VALUES (@id,@email,@username,@hash,@salt,@iterations,@custom,@friends,@image,@key,@keychanged)";
             var firstBase64 = EncodeStr(userId);
             var keyName = firstBase64.Length <= 3 ? firstBase64 : firstBase64.Substring(0, 3);
@@ -288,7 +293,7 @@ VALUES (@id,@email,@username,@hash,@salt,@iterations,@custom,@friends,@image,@ke
                 Salt = salt,
                 Iterations = iterations,
                 UserCustomText = string.Empty,
-                UserFriends = new List<string>(),
+                UserContacts = string.Empty,
                 UserImageBase64 = string.Empty,
                 UserKeyName = keyName,
                 KeyNameLastChangedUnix = 0
@@ -411,6 +416,7 @@ VALUES (@id,@email,@username,@hash,@salt,@iterations,@custom,@friends,@image,@ke
             conn.Open();
 
             // handle key name change
+            long cooldownEndUnix = 0;
             if (!string.IsNullOrEmpty(req.UserKeyName) && req.UserKeyName != user.UserKeyName)
             {
                 if (IsKeyNameTaken(req.UserKeyName, user.UserId))
@@ -423,6 +429,7 @@ VALUES (@id,@email,@username,@hash,@salt,@iterations,@custom,@friends,@image,@ke
                     if (user.KeyNameLastChangedUnix > 0 && (nowUnix - user.KeyNameLastChangedUnix) < KeyNameChangeCooldownSeconds)
                     {
                         keyInCooldown = true;
+                        cooldownEndUnix = user.KeyNameLastChangedUnix + KeyNameChangeCooldownSeconds;
                     }
                     else
                     {
@@ -432,6 +439,7 @@ VALUES (@id,@email,@username,@hash,@salt,@iterations,@custom,@friends,@image,@ke
                         cmd.Parameters.AddWithValue("@changed", nowUnix);
                         cmd.Parameters.AddWithValue("@id", user.UserId);
                         cmd.ExecuteNonQuery();
+                        cooldownEndUnix = nowUnix + KeyNameChangeCooldownSeconds;
                     }
                 }
             }
@@ -450,7 +458,8 @@ VALUES (@id,@email,@username,@hash,@salt,@iterations,@custom,@friends,@image,@ke
             }
 
             var success = !keyExists && !keyInCooldown;
-            return new EditUserImportantResult { Success = success, KeyNameExists = keyExists, KeyNameInCoolDown = keyInCooldown };
+            var cooldownUtc = cooldownEndUnix > 0 ? DateTimeOffset.FromUnixTimeSeconds(cooldownEndUnix).UtcDateTime.ToString("o") : string.Empty;
+            return new EditUserImportantResult { Success = success, KeyNameExists = keyExists, KeyNameInCoolDown = keyInCooldown, KeyNameCoolDownUtc = cooldownUtc };
         }
     }
 
@@ -463,6 +472,37 @@ VALUES (@id,@email,@username,@hash,@salt,@iterations,@custom,@friends,@image,@ke
         using var pbkdf2 = new Rfc2898DeriveBytes(password, salt, iterations, HashAlgorithmName.SHA256);
         var hash = pbkdf2.GetBytes(32);
         return (hash, salt, iterations);
+    }
+
+    // 返回可更改 KeyName 的 UTC Unix 秒时间戳（权限校验：需提供用户ID与密码）
+    // 如果用户不存在或密码校验失败，返回 0
+    public static long GetUserKeyNameChangeableTick(string userId, string password)
+    {
+        EnsureInitialized();
+        lock (_lock)
+        {
+            var connString = new SqliteConnectionStringBuilder { DataSource = DbPath }.ToString();
+            using var conn = new SqliteConnection(connString);
+            conn.Open();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = "SELECT PasswordHash, Salt, Iterations, KeyNameLastChangedUnix FROM Users WHERE UserId = @id LIMIT 1";
+            cmd.Parameters.AddWithValue("@id", userId);
+            using var reader = cmd.ExecuteReader();
+            if (!reader.Read()) return 0;
+
+            var storedHash = reader.IsDBNull(0) ? Array.Empty<byte>() : (byte[])reader[0];
+            var storedSalt = reader.IsDBNull(1) ? Array.Empty<byte>() : (byte[])reader[1];
+            var iterations = reader.IsDBNull(2) ? 0 : reader.GetInt32(2);
+            var lastChanged = reader.IsDBNull(3) ? 0L : Convert.ToInt64(reader.GetValue(3));
+
+            if (!VerifyPasswordHash(password, storedSalt, iterations, storedHash))
+                return 0;
+
+            if (lastChanged <= 0) // 从未更改过：立即可更改，返回当前 UTC 时间
+                return DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+
+            return lastChanged + KeyNameChangeCooldownSeconds;
+        }
     }
 
     private static bool VerifyPasswordHash(string password, byte[] salt, int iterations, byte[] expectedHash)
@@ -487,5 +527,5 @@ public class Class_UserInfo
     // Base64 PNG string
     public string? UserImage { get; set; }
     public string UserCustomText { get; set; } = string.Empty;
-    public List<string>? UserFriends { get; set; }
+    public string? UserContacts { get; set; }
 }

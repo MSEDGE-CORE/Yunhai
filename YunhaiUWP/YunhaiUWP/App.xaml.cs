@@ -42,13 +42,14 @@ namespace YunhaiUWP
         public String UserPassword { get; set; }
         public BitmapImage UserImage {  get; set; }
         public String UserCustomText { get; set; } // 个性签名
-        public List<String> UserFriends { get; set; }
+        public String UserContacts { get; set; } //json
     }
 
     public class Class_ContactInfo //联系人
     {
         public String ContactId { get; set; }
         public String ContactKeyName { get; set; }
+        public String RemarkForContact { get; set; }
         public String ContactName { get; set; }
         public BitmapImage ContactImage { get; set; }
         public String ContactCustomText { get; set; } // 个性签名
@@ -59,7 +60,7 @@ namespace YunhaiUWP
         public String ChatId { get; set; }
         public String ChatName { get; set; }
         public BitmapImage ChatImage { get; set; }
-        public List<String> GroupMembers { get; set; }
+        public String GroupMembers { get; set; }
     }
 
     public class Class_BackgroundChatInfo
@@ -68,12 +69,18 @@ namespace YunhaiUWP
         public Frame frame { get; set; }
     }
 
+    public class Class_ContactJson 
+    {
+        public string UserId { get; set; }
+        public string RemarkForUser {  get; set; }
+    }
+
     /// <summary>
     /// Provides application-specific behavior to supplement the default <see cref="Application"/> class.
     /// </summary>
     public sealed partial class App : Application
     {
-        public Class_UserInfo CurrentUserInfo { get; set; } = null;//用户信息 = new Class_UserInfo() { UserName = "MacBook Pro M5", UserId = "1", UserCustomText = "", UserEmail = "", UserFriends = null, UserImage = null, UserKeyName = "", UserPassword = "" }; 
+        public Class_UserInfo CurrentUserInfo { get; set; } = null;//用户信息 = new Class_UserInfo() { UserName = "MacBook Pro M5", UserId = "1", UserCustomText = "", UserEmail = "", UserContacts = null, UserImage = null, UserKeyName = "", UserPassword = "" }; 
         public ObservableCollection<Class_ChatList> ChatList { get; set; } = null;// = new ObservableCollection<Class_ChatList>(); //本地聊天列表
         public ObservableCollection<Class_ContactInfo> ContactInfoList { get; set; } = null;// = new ObservableCollection<Class_ContactInfo>(); //联系人
         public ObservableCollection<Class_BackgroundChatInfo> BkgChatList { get; set; } = new ObservableCollection<Class_BackgroundChatInfo>(); //后台

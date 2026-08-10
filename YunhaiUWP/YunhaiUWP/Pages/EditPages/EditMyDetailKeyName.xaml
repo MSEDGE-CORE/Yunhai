@@ -19,7 +19,7 @@
                     <TextBlock FontFamily="HarmonyOS Sans SC" Text="标识名" VerticalAlignment="Center" HorizontalAlignment="Left"/>
                     <TextBox FontFamily="HarmonyOS Sans SC" Name="TextBox_NewKeyName" HorizontalAlignment="Right" Width="240" MinWidth="240" MaxWidth="240" />
                 </Grid>
-                <TextBlock FontFamily="HarmonyOS Sans SC" Text="* 标识名 7天内仅可更改1次" Margin="0,8,0,-8" VerticalAlignment="Center" HorizontalAlignment="Left"/>
+                <TextBlock FontFamily="HarmonyOS Sans SC" Text="* 标识名 7天内仅可更改1次" Margin="0,12,0,-12" VerticalAlignment="Center" HorizontalAlignment="Left"/>
 
                 <Grid>
                     <TextBlock HorizontalAlignment="Left" Margin="0,12,0,1" VerticalAlignment="Center" Name="ErrorTip" FontFamily="HarmonyOS Sans SC" Foreground="{ThemeResource SystemFillColorCriticalBrush}"/>

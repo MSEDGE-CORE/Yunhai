@@ -13,8 +13,7 @@
         <Grid Opacity="0.1" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="{ThemeResource SolidBackgroundFillColorSecondaryBrush}"/>
 
         <Grid Name="NavMainListGrid" MaxWidth="1000" HorizontalAlignment="Left" VerticalAlignment="Stretch">
-            <Button IsEnabled="False" Background="Transparent" Width="1" Margin="-1" HorizontalAlignment="Right" VerticalAlignment="Stretch"/>
-
+            
 
             <Grid VerticalAlignment="Stretch" HorizontalAlignment="Stretch" CornerRadius="1">
                 <Grid Opacity="0.5" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="{ThemeResource SolidBackgroundFillColorSecondaryBrush}"/>
@@ -225,29 +224,34 @@
                         </ToggleButton>
                     </StackPanel>
                 </Grid>
+
+            <Button IsEnabled="False" Background="Transparent" Width="1" Margin="0" HorizontalAlignment="Right" VerticalAlignment="Stretch"/>
+
         </Grid>
 
-        <Grid Name="NavMyDetailGrid"  Visibility="Collapsed" MaxWidth="1000" HorizontalAlignment="Left" VerticalAlignment="Stretch">
-            <Button IsEnabled="False" Background="Transparent" Width="1" Margin="-1" HorizontalAlignment="Right" VerticalAlignment="Stretch"/>
-            <Grid Opacity="0.5" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="{ThemeResource SolidBackgroundFillColorSecondaryBrush}"/>
+         <!--
+<Grid Name="NavMyDetailGrid" Visibility="Collapsed" MaxWidth="1000" HorizontalAlignment="Left" VerticalAlignment="Stretch">
+    <Button IsEnabled="False" Background="Transparent" Width="1" Margin="-1" HorizontalAlignment="Right" VerticalAlignment="Stretch"/>
+    <Grid Opacity="0.5" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="{ThemeResource SolidBackgroundFillColorSecondaryBrush}"/>
 
-            <Frame Name="NavMyDetailFrame" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"/>
+    <Frame Name="NavMyDetailFrame" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"/>
 
-            <Grid Margin="0" Height="86" HorizontalAlignment="Left" VerticalAlignment="Top">
+    <Grid Margin="0" Height="86" HorizontalAlignment="Left" VerticalAlignment="Top">
 
-                <Grid HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="4,0,0,4" >
+        <Grid HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="4,0,0,4" >
 
-                    <CommandBar DefaultLabelPosition="Collapsed" IsOpen="False">
-                        <AppBarButton Name="MyDetail_Back" Click="MyDetail_Back_Click" Width="44" LabelPosition="Collapsed" Background="Transparent" BorderBrush="Transparent" HorizontalAlignment="Left" >
-                            <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE72B;" FontSize="20" Margin="0,0,0,0" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                        </AppBarButton>
-                    </CommandBar>
-                    
-                </Grid>
-                <Button Background="Transparent" IsEnabled="False" CornerRadius="0" VerticalAlignment="Bottom" HorizontalAlignment="Stretch" Height="1" Margin="0,0,0,0"/>
-
-            </Grid>
+            <CommandBar DefaultLabelPosition="Collapsed" IsOpen="False">
+                <AppBarButton Name="MyDetail_Back" Click="MyDetail_Back_Click" Width="44" LabelPosition="Collapsed" Background="Transparent" BorderBrush="Transparent" HorizontalAlignment="Left" >
+                    <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE72B;" FontSize="20" Margin="0,0,0,0" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                </AppBarButton>
+            </CommandBar>
+            
         </Grid>
+        <Button Background="Transparent" IsEnabled="False" CornerRadius="0" VerticalAlignment="Bottom" HorizontalAlignment="Stretch" Height="1" Margin="0,0,0,0"/>
+
+    </Grid>
+</Grid>
+-->
         
         
         <Grid Name="ContentOutline" HorizontalAlignment="Stretch" VerticalAlignment="Stretch">

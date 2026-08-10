@@ -38,6 +38,7 @@ namespace YunhaiUWP.Pages.EditPages
             public bool Success { get; init; }
             public bool KeyNameExists { get; init; }
             public bool KeyNameInCoolDown { get; init; }
+            public DateTimeOffset KeyNameCoolDownUtc { get; init; }
         }
 
         public EditMyDetailKeyName()
@@ -45,7 +46,106 @@ namespace YunhaiUWP.Pages.EditPages
             this.InitializeComponent();
         }
 
-        public async void SetErrorTip(string Text)
+        protected override void OnNavigatedTo(NavigationEventArgs e)
+        {
+            base.OnNavigatedTo(e);
+            _ = CheckKeyNameChangeableAsync();
+        }
+
+        private async Task CheckKeyNameChangeableAsync()
+        {
+            try
+            {
+                var app = Application.Current as App;
+                if (app?.CurrentUserInfo == null)
+                {
+                    return;
+                }
+
+                // 获取本地存储密码（PasswordVault 优先）
+                string storedPwd = string.Empty;
+                try
+                {
+                    if (!string.IsNullOrEmpty(app.CurrentUserInfo.UserEmail))
+                    {
+                        var vault = new PasswordVault();
+                        try
+                        {
+                            var cred = vault.Retrieve("YunhaiUWP", app.CurrentUserInfo.UserEmail);
+                            cred?.RetrievePassword();
+                            storedPwd = cred?.Password ?? string.Empty;
+                        }
+                        catch { }
+                    }
+                }
+                catch { }
+
+                if (string.IsNullOrEmpty(storedPwd)) storedPwd = app.CurrentUserInfo.UserPassword ?? string.Empty;
+
+                var local = ApplicationData.Current.LocalSettings;
+                var server = local.Values.ContainsKey("serverAddress") ? local.Values["serverAddress"] as string : UniversalServerAddress;
+                if (string.IsNullOrWhiteSpace(server)) server = UniversalServerAddress;
+                if (!server.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+                {
+                    return;
+                }
+
+                var handler = new HttpClientHandler();
+                handler.ServerCertificateCustomValidationCallback = HttpClientHandler.DangerousAcceptAnyServerCertificateValidator;
+                using var http = new HttpClient(handler);
+                var url = server.TrimEnd('/') + "/api/getUserKeyNameChangeableTick";
+                var req = new { UserId = app.CurrentUserInfo.UserId ?? string.Empty, Password = storedPwd };
+                var json = JsonSerializer.Serialize(req);
+                using var content = new StringContent(json, Encoding.UTF8, "application/json");
+                var resp = await http.PostAsync(url, content).ConfigureAwait(false);
+                if (!resp.IsSuccessStatusCode)
+                {
+                    return;
+                }
+
+                var respText = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
+                Trace.WriteLine(respText);
+
+                try
+                {
+                    using var doc = JsonDocument.Parse(respText);
+                    var root = doc.RootElement;
+                    if (root.ValueKind == JsonValueKind.Object && root.TryGetProperty("keyNameCoolDownUtc", out var prop))
+                    {
+                        long ticks;
+                        if ((prop.ValueKind == JsonValueKind.Number && prop.TryGetInt64(out ticks)) || (prop.ValueKind == JsonValueKind.String && long.TryParse(prop.GetString(), out ticks)))
+                        {
+                            // 服务端返回的是 Unix 时间（秒）
+                            try
+                            {
+                                var changeUtc = DateTimeOffset.FromUnixTimeSeconds(ticks).UtcDateTime;
+                                Trace.WriteLine(changeUtc);
+                                if (changeUtc > DateTime.UtcNow)
+                                {
+                                    var coolDownLocal = changeUtc.ToLocalTime();
+                                    SetErrorTip($"* {coolDownLocal:yyyy/M/d H:mm}", 0);
+                                }
+                            }
+                            catch (Exception exConv)
+                            {
+                                Trace.WriteLine("CheckKeyNameChangeableAsync time conversion error: " + exConv + " ticks=" + ticks);
+                            }
+                        }
+
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Trace.WriteLine("CheckKeyNameChangeableAsync parse error: " + ex + " resp=" + respText);
+                }
+            }
+            catch (Exception ex)
+            {
+                Trace.WriteLine("CheckKeyNameChangeableAsync error: " + ex);
+            }
+        }
+
+        public async void SetErrorTip(string Text, int DurationTime = 5)
         {
             try
             {
@@ -56,17 +156,23 @@ namespace YunhaiUWP.Pages.EditPages
                     {
                         try { Button_SaveChanges.IsEnabled = true; ErrorTip.Text = Text ?? string.Empty; } catch { }
                     });
-                    await Task.Delay(5000);
-                    await dispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Normal, () =>
+                    if(DurationTime!=0)
                     {
-                        try { if (ErrorTip.Text == Text) ErrorTip.Text = string.Empty; } catch { }
-                    });
+                        await Task.Delay(5000);
+                        await dispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Normal, () =>
+                        {
+                            try { if (ErrorTip.Text == Text) ErrorTip.Text = string.Empty; } catch { }
+                        });
+                    }
                 }
                 else
                 {
                     try { Button_SaveChanges.IsEnabled = true; ErrorTip.Text = Text ?? string.Empty; } catch { }
-                    await Task.Delay(5000);
-                    try { if (ErrorTip.Text == Text) ErrorTip.Text = string.Empty; } catch { }
+                    if(DurationTime != 0)
+                    {
+                        await Task.Delay(DurationTime * 1000);
+                        try { if (ErrorTip.Text == Text) ErrorTip.Text = string.Empty; } catch { }
+                    }
                 }
             }
             catch { }
@@ -203,7 +309,15 @@ namespace YunhaiUWP.Pages.EditPages
                         }
                         if (parsed.KeyNameInCoolDown)
                         {
-                            SetErrorTip("标识名处于冷却期");
+                            try
+                            {
+                                var coolDownLocal = parsed.KeyNameCoolDownUtc.ToLocalTime();
+                                SetErrorTip($"* {coolDownLocal:yyyy/M/d H:mm}", 0);
+                            }
+                            catch
+                            {
+                                SetErrorTip("* 标识名处于冷却期");
+                            }
                             Trace.WriteLine("EditMyDetailKeyName: KeyNameInCoolDown");
                         }
                     }

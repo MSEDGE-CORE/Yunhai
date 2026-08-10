@@ -69,7 +69,7 @@ namespace YunhaiUWP
             public string UserPassword { get; set; }
             public string UserImage { get; set; }
             public string UserCustomText { get; set; }
-            public System.Collections.Generic.List<string> UserFriends { get; set; }
+            public string UserContacts { get; set; }
         }
 
         public async void AppRegister(string ServerAddress, string UserID, string Password)
@@ -344,7 +344,7 @@ namespace YunhaiUWP
                         UserId = user.UserId ?? string.Empty,
                         UserCustomText = user.UserCustomText ?? string.Empty,
                         UserEmail = user.UserEmail ?? string.Empty,
-                        UserFriends = user.UserFriends ?? new System.Collections.Generic.List<string>(),
+                        UserContacts = user.UserContacts ?? string.Empty,
                         UserKeyName = user.UserKeyName ?? string.Empty
                     };
 
@@ -455,7 +455,7 @@ namespace YunhaiUWP
                 var opts = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
 
                 // 服务器返回结构示例:
-                // { LoginStatus:bool, UserName:string, UserId:string, UserCustomText:string, UserEmail:string, UserFriends:[], UserImageBase64:string, UserKeyName:string }
+                // { LoginStatus:bool, UserName:string, UserId:string, UserCustomText:string, UserEmail:string, UserContacts:[], UserImageBase64:string, UserKeyName:string }
                 var loginResp = JsonSerializer.Deserialize<LoginResponse>(respText, opts);
                 if (loginResp == null || !loginResp.LoginStatus)
                 {
@@ -471,7 +471,7 @@ namespace YunhaiUWP
                     UserId = loginResp.UserId ?? string.Empty,
                     UserCustomText = loginResp.UserCustomText ?? string.Empty,
                     UserEmail = loginResp.UserEmail ?? string.Empty,
-                    UserFriends = loginResp.UserFriends ?? new System.Collections.Generic.List<string>(),
+                    UserContacts = loginResp.UserContacts ?? string.Empty,
                     UserKeyName = loginResp.UserKeyName ?? string.Empty,
                     UserPassword = Password ?? string.Empty
                 };
@@ -735,7 +735,7 @@ namespace YunhaiUWP
             public string UserId { get; set; }
             public string UserCustomText { get; set; }
             public string UserEmail { get; set; }
-            public System.Collections.Generic.List<string> UserFriends { get; set; }
+            public string UserContacts { get; set; }
             public string UserImageBase64 { get; set; }
             public string UserKeyName { get; set; }
         }
@@ -831,7 +831,7 @@ namespace YunhaiUWP
                                                             UserKeyName = parsed.UserKeyName ?? string.Empty,
                                                             UserName = parsed.UserName ?? string.Empty,
                                                             UserCustomText = parsed.UserCustomText ?? string.Empty,
-                                                            UserFriends = parsed.UserFriends,
+                                                            UserContacts = parsed.UserContacts,
                                                             UserPassword = parsed.UserPassword ?? storedPwd
                                                         };
 
