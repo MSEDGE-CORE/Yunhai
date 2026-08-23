@@ -40,6 +40,9 @@ namespace YunhaiUWP
         private const string UniversalServerAddress = "https://127.0.0.1:5001";
         public int isLogined = 0;
 
+        // JSON serialization options to convert property names to lowerCamelCase
+        private static readonly JsonSerializerOptions _camelCaseOptions = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
+
         public MainPage()
         {
             this.InitializeComponent();
@@ -70,6 +73,7 @@ namespace YunhaiUWP
             public string UserImage { get; set; }
             public string UserCustomText { get; set; }
             public string UserContacts { get; set; }
+            public string RemarkForContact { get; set; }
         }
 
         public async void AppRegister(string ServerAddress, string UserID, string Password)
@@ -89,78 +93,78 @@ namespace YunhaiUWP
             bool startedAutoLogin = false;
 
             // 如果未提供服务器地址则使用通用默认地址（UniversalServerAddress）
-                if (string.IsNullOrWhiteSpace(ServerAddress))
-                {
-                    ServerAddress = UniversalServerAddress;
-                }
+            if (string.IsNullOrWhiteSpace(ServerAddress))
+            {
+                ServerAddress = UniversalServerAddress;
+            }
 
-                if (!ServerAddress.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+            if (!ServerAddress.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+            {
+                Trace.WriteLine($"AppRegister: invalid ServerAddress: '{ServerAddress}'");
+                await SetLoginPageError("输入格式有误");
+                return;
+            }
+
+            // 校验邮箱和密码不能为空
+            if (string.IsNullOrWhiteSpace(UserID) || string.IsNullOrWhiteSpace(Password))
+            {
+                Trace.WriteLine("AppRegister: empty email or password");
+                await SetLoginPageError("输入格式有误");
+                return;
+            }
+
+            // 检测注册输入中不能出现空格
+            if ((ServerAddress ?? string.Empty).Contains(' ') || UserID.Contains(' ') || Password.Contains(' '))
+            {
+                Trace.WriteLine("AppRegister: input contains spaces");
+                await SetLoginPageError("输入格式有误");
+                return;
+            }
+
+            var req = new { UserEmail = UserID ?? string.Empty, Password = Password ?? string.Empty };
+
+            try
+            {
+                var handler = new HttpClientHandler();
+                handler.ServerCertificateCustomValidationCallback = HttpClientHandler.DangerousAcceptAnyServerCertificateValidator;
+                using var http = new HttpClient(handler);
+                var url = ServerAddress.TrimEnd('/') + "/api/register";
+                var json = JsonSerializer.Serialize(req, _camelCaseOptions);
+                using var content = new StringContent(json, Encoding.UTF8, "application/json");
+                var resp = await http.PostAsync(url, content).ConfigureAwait(false);
+                if (!resp.IsSuccessStatusCode)
                 {
-                    Trace.WriteLine($"AppRegister: invalid ServerAddress: '{ServerAddress}'");
-                    await SetLoginPageError("输入格式有误");
+                    Trace.WriteLine($"AppRegister: HTTP error {(int)resp.StatusCode} {resp.ReasonPhrase}");
+                    if (resp.StatusCode == System.Net.HttpStatusCode.BadRequest)
+                        await SetLoginPageError("输入格式有误");
+                    else
+                        await SetLoginPageError("注册失败");
                     return;
                 }
 
-                // 校验邮箱和密码不能为空
-                if (string.IsNullOrWhiteSpace(UserID) || string.IsNullOrWhiteSpace(Password))
-                {
-                    Trace.WriteLine("AppRegister: empty email or password");
-                    await SetLoginPageError("输入格式有误");
-                    return;
-                }
-
-                // 检测注册输入中不能出现空格
-                if ((ServerAddress ?? string.Empty).Contains(' ') || UserID.Contains(' ') || Password.Contains(' '))
-                {
-                    Trace.WriteLine("AppRegister: input contains spaces");
-                    await SetLoginPageError("输入格式有误");
-                    return;
-                }
-
-                var req = new { UserEmail = UserID ?? string.Empty, Password = Password ?? string.Empty };
-
+                var respText = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
                 try
                 {
-                    var handler = new HttpClientHandler();
-                    handler.ServerCertificateCustomValidationCallback = HttpClientHandler.DangerousAcceptAnyServerCertificateValidator;
-                    using var http = new HttpClient(handler);
-                    var url = ServerAddress.TrimEnd('/') + "/api/register";
-                    var json = JsonSerializer.Serialize(req);
-                    using var content = new StringContent(json, Encoding.UTF8, "application/json");
-                    var resp = await http.PostAsync(url, content).ConfigureAwait(false);
-                    if (!resp.IsSuccessStatusCode)
+                    var opts = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
+                    var regResp = JsonSerializer.Deserialize<RegisterResponse>(respText, opts);
+                    if (regResp == null)
                     {
-                        Trace.WriteLine($"AppRegister: HTTP error {(int)resp.StatusCode} {resp.ReasonPhrase}");
-                        if (resp.StatusCode == System.Net.HttpStatusCode.BadRequest)
-                            await SetLoginPageError("输入格式有误");
-                        else
-                            await SetLoginPageError("注册失败");
+                        Trace.WriteLine($"AppRegister: empty parse response. Resp: {respText}");
+                        await SetLoginPageError("注册失败");
                         return;
                     }
 
-                    var respText = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
-                    try
+                    if (regResp.EmailExists)
                     {
-                        var opts = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
-                        var regResp = JsonSerializer.Deserialize<RegisterResponse>(respText, opts);
-                        if (regResp == null)
-                        {
-                            Trace.WriteLine($"AppRegister: empty parse response. Resp: {respText}");
-                            await SetLoginPageError("注册失败");
-                            return;
-                        }
-
-                        if (regResp.EmailExists)
-                        {
-                            Trace.WriteLine("AppRegister: email already exists");
-                            await SetLoginPageError("邮箱已注册");
-                            return;
-                        }
+                        Trace.WriteLine("AppRegister: email already exists");
+                        await SetLoginPageError("邮箱已注册");
+                        return;
+                    }
 
                     if (regResp.Success)
-                        {
-                            // 注册成功，自动执行登录
-                            Trace.WriteLine("AppRegister: registration succeeded, proceeding to login");
+                    {
+                        // 注册成功，自动执行登录
+                        Trace.WriteLine("AppRegister: registration succeeded, proceeding to login");
                         // 标记已启动自动登录，避免在本方法 finally 中恢复按钮
                         startedAutoLogin = true;
                         var uiDispatcher = CoreApplication.MainView?.CoreWindow?.Dispatcher;
@@ -175,46 +179,46 @@ namespace YunhaiUWP
                         {
                             AppLogin(ServerAddress, UserID, Password);
                         }
-                        }
-                        else
-                        {
-                            Trace.WriteLine($"AppRegister: registration returned success=false. Resp: {respText}");
-                            await SetLoginPageError("注册失败");
-                        }
                     }
-                    catch (Exception exParse)
+                    else
                     {
-                        Trace.WriteLine($"AppRegister parse response error: {exParse}");
+                        Trace.WriteLine($"AppRegister: registration returned success=false. Resp: {respText}");
                         await SetLoginPageError("注册失败");
                     }
                 }
-                catch (Exception ex)
+                catch (Exception exParse)
                 {
-                    Trace.WriteLine($"AppRegister exception: {ex}");
-                    await SetLoginPageError("无法连接服务");
+                    Trace.WriteLine($"AppRegister parse response error: {exParse}");
+                    await SetLoginPageError("注册失败");
                 }
-                finally
+            }
+            catch (Exception ex)
+            {
+                Trace.WriteLine($"AppRegister exception: {ex}");
+                await SetLoginPageError("无法连接服务");
+            }
+            finally
+            {
+                // 恢复按钮状态
+                try
                 {
-                    // 恢复按钮状态
-                    try
+                    if (!startedAutoLogin)
                     {
-                        if (!startedAutoLogin)
+                        if (dispatcherForRegister != null)
                         {
-                            if (dispatcherForRegister != null)
-                            {
-                                await dispatcherForRegister.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Normal, () => lpForRegister?.SetButtonsEnabled(true));
-                            }
-                            else
-                            {
-                                lpForRegister?.SetButtonsEnabled(true);
-                            }
+                            await dispatcherForRegister.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Normal, () => lpForRegister?.SetButtonsEnabled(true));
+                        }
+                        else
+                        {
+                            lpForRegister?.SetButtonsEnabled(true);
                         }
                     }
-                    catch (Exception exBtn)
-                    {
-                        Trace.WriteLine($"AppRegister restore buttons error: {exBtn}");
-                    }
                 }
+                catch (Exception exBtn)
+                {
+                    Trace.WriteLine($"AppRegister restore buttons error: {exBtn}");
+                }
+            }
         }
 
 
@@ -348,7 +352,7 @@ namespace YunhaiUWP
                         UserKeyName = user.UserKeyName ?? string.Empty
                     };
 
-                    var json = JsonSerializer.Serialize(dto);
+                    var json = JsonSerializer.Serialize(dto, _camelCaseOptions);
                     var folder = ApplicationData.Current.LocalFolder;
                     var file = await folder.CreateFileAsync("user.json", CreationCollisionOption.ReplaceExisting);
                     await FileIO.WriteTextAsync(file, json);
@@ -392,32 +396,32 @@ namespace YunhaiUWP
 
             try
             {
-            // 简单校验地址必须以 https:// 开头（用户输入应包含端口，例如 https://server:5001）
-            if (string.IsNullOrWhiteSpace(ServerAddress) || !ServerAddress.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
-            {
-                Trace.WriteLine($"AppLogin: invalid ServerAddress: '{ServerAddress}'");
-                await SetLoginPageError("输入格式有误");
-                return;
-            }
+                // 简单校验地址必须以 https:// 开头（用户输入应包含端口，例如 https://server:5001）
+                if (string.IsNullOrWhiteSpace(ServerAddress) || !ServerAddress.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+                {
+                    Trace.WriteLine($"AppLogin: invalid ServerAddress: '{ServerAddress}'");
+                    await SetLoginPageError("输入格式有误");
+                    return;
+                }
 
-            // 校验邮箱和密码不能为空
-            if (string.IsNullOrWhiteSpace(UserID) || string.IsNullOrWhiteSpace(Password))
-            {
-                Trace.WriteLine("AppLogin: empty email or password");
-                await SetLoginPageError("输入格式有误");
-                return;
-            }
+                // 校验邮箱和密码不能为空
+                if (string.IsNullOrWhiteSpace(UserID) || string.IsNullOrWhiteSpace(Password))
+                {
+                    Trace.WriteLine("AppLogin: empty email or password");
+                    await SetLoginPageError("输入格式有误");
+                    return;
+                }
 
-            // 检测登录输入中不能出现空格
-            if ((ServerAddress ?? string.Empty).Contains(' ') || UserID.Contains(' ') || Password.Contains(' '))
-            {
-                Trace.WriteLine("AppLogin: input contains spaces");
-                await SetLoginPageError("输入格式有误");
-                return;
-            }
+                // 检测登录输入中不能出现空格
+                if ((ServerAddress ?? string.Empty).Contains(' ') || UserID.Contains(' ') || Password.Contains(' '))
+                {
+                    Trace.WriteLine("AppLogin: input contains spaces");
+                    await SetLoginPageError("输入格式有误");
+                    return;
+                }
 
-            // 构造请求 DTO
-            var loginReq = new { UserEmail = UserID ?? string.Empty, Password = Password ?? string.Empty };
+                // 构造请求 DTO
+                var loginReq = new { UserEmail = UserID ?? string.Empty, Password = Password ?? string.Empty };
 
                 // 忽略证书错误（仅用于调试/测试环境）
                 var handler = new HttpClientHandler();
@@ -427,7 +431,7 @@ namespace YunhaiUWP
                 var baseAddr = ServerAddress.TrimEnd('/');
                 var url = baseAddr + "/api/login";
 
-                var json = JsonSerializer.Serialize(loginReq);
+                var json = JsonSerializer.Serialize(loginReq, _camelCaseOptions);
                 using var content = new StringContent(json, Encoding.UTF8, "application/json");
                 var resp = await http.PostAsync(url, content).ConfigureAwait(false);
 
@@ -499,7 +503,7 @@ namespace YunhaiUWP
                                         {
                                             await bmp.SetSourceAsync(stream);
                                             user.UserImage = bmp; // already decoded image
-                                                                            // decode and store any textual fields were handled above
+                                                                  // decode and store any textual fields were handled above
                                         }
                                         catch (Exception exInner)
                                         {
@@ -531,7 +535,7 @@ namespace YunhaiUWP
                     }
                 }
 
-                
+
                 // 登录成功后保存登录标志和服务器/用户到本地设置
                 try
                 {
@@ -559,26 +563,26 @@ namespace YunhaiUWP
 
                 try
                 {
-                        if (dispatcher != null)
+                    if (dispatcher != null)
+                    {
+                        await dispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Normal, () =>
                         {
-                            await dispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Normal, () =>
-                            {
-                                // 在登录成功后初始化应用级 ObservableCollection
-                                (Application.Current as App).ChatList = new ObservableCollection<Class_ChatList>();
-                                (Application.Current as App).ContactInfoList = new ObservableCollection<Class_ContactInfo>();
-                                (Application.Current as App).ChatGroupInfo = new ObservableCollection<Class_ChatGroupInfo>();
+                            // 在登录成功后初始化应用级 ObservableCollection
+                            (Application.Current as App).ChatList = new ObservableCollection<Class_ChatList>();
+                            (Application.Current as App).ContactInfoList = new ObservableCollection<Class_ContactInfo>();
+                            (Application.Current as App).ChatGroupInfo = new ObservableCollection<Class_ChatGroupInfo>();
 
-                                (Application.Current as App).CurrentUserInfo = user;
-                                if (MainFrame != null)
-                                {
-                                    MainFrame.Navigate(typeof(NavPage), null, new SuppressNavigationTransitionInfo());
-                                }
-                                if (AppIcon != null)
-                                {
-                                    AppIcon.Visibility = Visibility.Collapsed;
-                                }
-                            });
-                        }
+                            (Application.Current as App).CurrentUserInfo = user;
+                            if (MainFrame != null)
+                            {
+                                MainFrame.Navigate(typeof(NavPage), null, new SuppressNavigationTransitionInfo());
+                            }
+                            if (AppIcon != null)
+                            {
+                                AppIcon.Visibility = Visibility.Collapsed;
+                            }
+                        });
+                    }
                     else
                     {
                         Trace.WriteLine("AppLogin: Dispatcher is null when navigating UI (final)");
@@ -619,26 +623,26 @@ namespace YunhaiUWP
 
                     if (dispatcher != null)
                     {
-                            await dispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Normal, () =>
+                        await dispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Normal, () =>
+                        {
+                            try
                             {
-                                try
+                                if (MainFrame.Content == null || MainFrame.Content.GetType() != typeof(LoginPage))
                                 {
-                                    if (MainFrame.Content == null || MainFrame.Content.GetType() != typeof(LoginPage))
-                                    {
-                                        MainFrame.Navigate(typeof(LoginPage), null, new SuppressNavigationTransitionInfo());
-                                    }
+                                    MainFrame.Navigate(typeof(LoginPage), null, new SuppressNavigationTransitionInfo());
                                 }
-                                catch (Exception exNav)
-                                {
-                                    Trace.WriteLine($"AppLogin navigate to LoginPage error: {exNav}");
-                                }
-                            });
+                            }
+                            catch (Exception exNav)
+                            {
+                                Trace.WriteLine($"AppLogin navigate to LoginPage error: {exNav}");
+                            }
+                        });
                     }
                     else
                     {
                         try
                         {
-                            if(MainFrame.Content == null || MainFrame.Content.GetType() != typeof(LoginPage))
+                            if (MainFrame.Content == null || MainFrame.Content.GetType() != typeof(LoginPage))
                             {
                                 MainFrame.Navigate(typeof(LoginPage), null, new SuppressNavigationTransitionInfo());
                             }
@@ -741,206 +745,206 @@ namespace YunhaiUWP
         }
 
         public async Task FetchAndUpdateUserInfoAsync(string targetUserId = null, string targetUserEmail = null, string targetUserKeyName = null)
+        {
+            try
+            {
+                var app = Application.Current as App;
+                if (app?.CurrentUserInfo == null)
                 {
-                    try
-                    {
-                        var app = Application.Current as App;
-                        if (app?.CurrentUserInfo == null)
-                        {
-                            Trace.WriteLine("FetchUserInfo: no current user");
-                            return;
-                        }
-
-                        // 获取凭据（PasswordVault）
-                        string storedPwd = string.Empty;
-                        try
-                        {
-                            if (!string.IsNullOrEmpty(app.CurrentUserInfo.UserEmail))
-                            {
-                                var vault = new PasswordVault();
-                                try
-                                {
-                                    var cred = vault.Retrieve("YunhaiUWP", app.CurrentUserInfo.UserEmail);
-                                    cred?.RetrievePassword();
-                                    storedPwd = cred?.Password ?? string.Empty;
-                                }
-                                catch (Exception exVault)
-                                {
-                                    Trace.WriteLine($"FetchUserInfo: retrieve vault password error: {exVault}");
-                                }
-                            }
-                        }
-                        catch (Exception ex)
-                        {
-                            Trace.WriteLine($"FetchUserInfo: PasswordVault error: {ex}");
-                        }
-
-                        if (string.IsNullOrEmpty(storedPwd))
-                        {
-                            storedPwd = app.CurrentUserInfo.UserPassword ?? string.Empty;
-                        }
-
-                        var req = new Dictionary<string, object>();
-                                        req["UserId"] = app.CurrentUserInfo.UserId ?? string.Empty;
-                                        req["Password"] = storedPwd ?? string.Empty;
-                                        if (!string.IsNullOrWhiteSpace(targetUserId)) req["TargetUserId"] = targetUserId;
-                                        if (!string.IsNullOrWhiteSpace(targetUserEmail)) req["TargetUserEmail"] = targetUserEmail;
-                                        if (!string.IsNullOrWhiteSpace(targetUserKeyName)) req["TargetUserKeyName"] = targetUserKeyName;
-                        //if(!string.IsNullOrWhiteSpace(targetUserId) && !string.IsNullOrWhiteSpace(targetUserEmail) && !string.IsNullOrWhiteSpace(targetUserKeyName))
-
-                        var local = ApplicationData.Current.LocalSettings;
-                        var server = local.Values.ContainsKey("serverAddress") ? local.Values["serverAddress"] as string : "https://127.0.0.1:5001";
-                        if (string.IsNullOrWhiteSpace(server)) server = "https://127.0.0.1:5001";
-                        if (!server.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
-                        {
-                            Trace.WriteLine("FetchUserInfo: invalid server address");
-                            return;
-                        }
-
-                        var handler = new HttpClientHandler();
-                        handler.ServerCertificateCustomValidationCallback = HttpClientHandler.DangerousAcceptAnyServerCertificateValidator;
-                        using var http = new HttpClient(handler);
-                        var url = server.TrimEnd('/') + "/api/getUserInfo";
-                        var json = JsonSerializer.Serialize(req);
-                        using var content = new StringContent(json, Encoding.UTF8, "application/json");
-                        //Trace.WriteLine(json);
-                        var resp = await http.PostAsync(url, content).ConfigureAwait(false);
-                        if (resp.StatusCode == System.Net.HttpStatusCode.Unauthorized)
-                        {
-                            Trace.WriteLine("FetchUserInfo: unauthorized (401)");
-                            return;
-                        }
-                        if (resp.StatusCode == System.Net.HttpStatusCode.NotFound)
-                        {
-                            Trace.WriteLine("FetchUserInfo: target not found (404)");
-                            return;
-                        }
-
-                        resp.EnsureSuccessStatusCode();
-                        var respText = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
-                        var opts = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
-                        try
-                        {
-                            var parsed = JsonSerializer.Deserialize<Class_UserInfoDto>(respText, opts);
-                            if (parsed != null)
-                            {
-                                var resultUser = new Class_UserInfo
-                                                        {
-                                                            UserId = parsed.UserId ?? string.Empty,
-                                                            UserEmail = parsed.UserEmail ?? string.Empty,
-                                                            UserKeyName = parsed.UserKeyName ?? string.Empty,
-                                                            UserName = parsed.UserName ?? string.Empty,
-                                                            UserCustomText = parsed.UserCustomText ?? string.Empty,
-                                                            UserContacts = parsed.UserContacts,
-                                                            UserPassword = parsed.UserPassword ?? storedPwd
-                                                        };
-
-                                // Decode image if present and set on UI thread
-                                if (!string.IsNullOrEmpty(parsed.UserImage))
-                                {
-                                    try
-                                    {
-                                        var bytes = Convert.FromBase64String(parsed.UserImage);
-                                        var stream = new InMemoryRandomAccessStream();
-                                        await stream.WriteAsync(bytes.AsBuffer()).AsTask().ConfigureAwait(false);
-                                        stream.Seek(0);
-                                        var dispatcher = CoreApplication.MainView?.CoreWindow?.Dispatcher;
-                                        if (dispatcher != null)
-                                        {
-                                            await dispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Normal, async () =>
-                                            {
-                                                try
-                                                {
-                                                    var bmp = new BitmapImage();
-                                                    try
-                                                    {
-                                                        await bmp.SetSourceAsync(stream);
-                                                        resultUser.UserImage = bmp;
-                                                    }
-                                                    catch (Exception exInner)
-                                                    {
-                                                        Trace.WriteLine($"FetchUserInfo bmp.SetSourceAsync error: {exInner}");
-                                                        resultUser.UserImage = null;
-                                                    }
-                                                }
-                                                catch (Exception exInner2)
-                                                {
-                                                    Trace.WriteLine($"FetchUserInfo create BitmapImage error: {exInner2}");
-                                                }
-                                            });
-                                        }
-                                        else
-                                        {
-                                            Trace.WriteLine("FetchUserInfo: Dispatcher null when setting image");
-                                        }
-                                    }
-                                    catch (Exception exImg)
-                                    {
-                                        Trace.WriteLine($"FetchUserInfo image decode error: {exImg}");
-                                        resultUser.UserImage = null;
-                                    }
-                                }
-
-                                // If requested target is current user, save locally and update in-memory current user
-                                bool isTargetSelf = string.IsNullOrEmpty(targetUserId) && string.IsNullOrEmpty(targetUserEmail) && string.IsNullOrEmpty(targetUserKeyName);
-                                if (!isTargetSelf)
-                                {
-                                    // if any target equals current user's id/email/keyname
-                                    if (!string.IsNullOrWhiteSpace(targetUserId) && targetUserId == app.CurrentUserInfo.UserId) isTargetSelf = true;
-                                    if (!string.IsNullOrWhiteSpace(targetUserEmail) && targetUserEmail == app.CurrentUserInfo.UserEmail) isTargetSelf = true;
-                                    if (!string.IsNullOrWhiteSpace(targetUserKeyName) && targetUserKeyName == app.CurrentUserInfo.UserKeyName) isTargetSelf = true;
-                                }
-
-                                if (isTargetSelf)
-                                {
-                                    // update in-memory and save locally (reuse SaveUserLocallyAsync)
-                                    try
-                                    {
-                                        resultUser.UserPassword = storedPwd; // ensure credential saved
-                                        (Application.Current as App).CurrentUserInfo = resultUser;
-                                        await SaveUserLocallyAsync(resultUser).ConfigureAwait(false);
-                                    }
-                                    catch (Exception exSave)
-                                    {
-                                        Trace.WriteLine($"FetchUserInfo save local error: {exSave}");
-                                    }
-                                }
-
-                                // Ensure app-level contact / chat structures exist
-
-                                // Create local folders for data management
-                                try
-                                {
-                                    var folder = ApplicationData.Current.LocalFolder;
-                                    await folder.CreateFolderAsync("YunhaiData", CreationCollisionOption.OpenIfExists);
-                                    var d = await folder.GetFolderAsync("YunhaiData");
-                                    await d.CreateFolderAsync("users", CreationCollisionOption.OpenIfExists);
-                                    await d.CreateFolderAsync("friends", CreationCollisionOption.OpenIfExists);
-                                    await d.CreateFolderAsync("chats", CreationCollisionOption.OpenIfExists);
-                                    await d.CreateFolderAsync("chatlists", CreationCollisionOption.OpenIfExists);
-                                }
-                                catch (Exception exFolders)
-                                {
-                                    Trace.WriteLine($"FetchUserInfo create folders error: {exFolders}");
-                                }
-                            }
-                            else
-                            {
-                                Trace.WriteLine("FetchUserInfo: empty parse response");
-                            }
-                        }
-                        catch (Exception ex)
-                        {
-                            Trace.WriteLine($"FetchUserInfo parse error: {ex} resp={respText}");
-                        }
-                    }
-                    catch (Exception ex)
-                    {
-                        Trace.WriteLine($"FetchUserInfo unexpected error: {ex}");
-                    }
+                    Trace.WriteLine("FetchUserInfo: no current user");
+                    return;
                 }
 
-                public void AppLogout()
+                // 获取凭据（PasswordVault）
+                string storedPwd = string.Empty;
+                try
+                {
+                    if (!string.IsNullOrEmpty(app.CurrentUserInfo.UserEmail))
+                    {
+                        var vault = new PasswordVault();
+                        try
+                        {
+                            var cred = vault.Retrieve("YunhaiUWP", app.CurrentUserInfo.UserEmail);
+                            cred?.RetrievePassword();
+                            storedPwd = cred?.Password ?? string.Empty;
+                        }
+                        catch (Exception exVault)
+                        {
+                            Trace.WriteLine($"FetchUserInfo: retrieve vault password error: {exVault}");
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Trace.WriteLine($"FetchUserInfo: PasswordVault error: {ex}");
+                }
+
+                if (string.IsNullOrEmpty(storedPwd))
+                {
+                    storedPwd = app.CurrentUserInfo.UserPassword ?? string.Empty;
+                }
+
+                var req = new Dictionary<string, object>();
+                req["UserId"] = app.CurrentUserInfo.UserId ?? string.Empty;
+                req["Password"] = storedPwd ?? string.Empty;
+                if (!string.IsNullOrWhiteSpace(targetUserId)) req["TargetUserId"] = targetUserId;
+                if (!string.IsNullOrWhiteSpace(targetUserEmail)) req["TargetUserEmail"] = targetUserEmail;
+                if (!string.IsNullOrWhiteSpace(targetUserKeyName)) req["TargetUserKeyName"] = targetUserKeyName;
+                //if(!string.IsNullOrWhiteSpace(targetUserId) && !string.IsNullOrWhiteSpace(targetUserEmail) && !string.IsNullOrWhiteSpace(targetUserKeyName))
+
+                var local = ApplicationData.Current.LocalSettings;
+                var server = local.Values.ContainsKey("serverAddress") ? local.Values["serverAddress"] as string : "https://127.0.0.1:5001";
+                if (string.IsNullOrWhiteSpace(server)) server = "https://127.0.0.1:5001";
+                if (!server.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+                {
+                    Trace.WriteLine("FetchUserInfo: invalid server address");
+                    return;
+                }
+
+                var handler = new HttpClientHandler();
+                handler.ServerCertificateCustomValidationCallback = HttpClientHandler.DangerousAcceptAnyServerCertificateValidator;
+                using var http = new HttpClient(handler);
+                var url = server.TrimEnd('/') + "/api/getUserInfo";
+                var json = JsonSerializer.Serialize(req, _camelCaseOptions);
+                using var content = new StringContent(json, Encoding.UTF8, "application/json");
+                //Trace.WriteLine(json);
+                var resp = await http.PostAsync(url, content).ConfigureAwait(false);
+                if (resp.StatusCode == System.Net.HttpStatusCode.Unauthorized)
+                {
+                    Trace.WriteLine("FetchUserInfo: unauthorized (401)");
+                    return;
+                }
+                if (resp.StatusCode == System.Net.HttpStatusCode.NotFound)
+                {
+                    Trace.WriteLine("FetchUserInfo: target not found (404)");
+                    return;
+                }
+
+                resp.EnsureSuccessStatusCode();
+                var respText = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
+                var opts = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
+                try
+                {
+                    var parsed = JsonSerializer.Deserialize<Class_UserInfoDto>(respText, opts);
+                    if (parsed != null)
+                    {
+                        var resultUser = new Class_UserInfo
+                        {
+                            UserId = parsed.UserId ?? string.Empty,
+                            UserEmail = parsed.UserEmail ?? string.Empty,
+                            UserKeyName = parsed.UserKeyName ?? string.Empty,
+                            UserName = parsed.UserName ?? string.Empty,
+                            UserCustomText = parsed.UserCustomText ?? string.Empty,
+                            UserContacts = parsed.UserContacts,
+                            UserPassword = parsed.UserPassword ?? storedPwd
+                        };
+
+                        // Decode image if present and set on UI thread
+                        if (!string.IsNullOrEmpty(parsed.UserImage))
+                        {
+                            try
+                            {
+                                var bytes = Convert.FromBase64String(parsed.UserImage);
+                                var stream = new InMemoryRandomAccessStream();
+                                await stream.WriteAsync(bytes.AsBuffer()).AsTask().ConfigureAwait(false);
+                                stream.Seek(0);
+                                var dispatcher = CoreApplication.MainView?.CoreWindow?.Dispatcher;
+                                if (dispatcher != null)
+                                {
+                                    await dispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Normal, async () =>
+                                    {
+                                        try
+                                        {
+                                            var bmp = new BitmapImage();
+                                            try
+                                            {
+                                                await bmp.SetSourceAsync(stream);
+                                                resultUser.UserImage = bmp;
+                                            }
+                                            catch (Exception exInner)
+                                            {
+                                                Trace.WriteLine($"FetchUserInfo bmp.SetSourceAsync error: {exInner}");
+                                                resultUser.UserImage = null;
+                                            }
+                                        }
+                                        catch (Exception exInner2)
+                                        {
+                                            Trace.WriteLine($"FetchUserInfo create BitmapImage error: {exInner2}");
+                                        }
+                                    });
+                                }
+                                else
+                                {
+                                    Trace.WriteLine("FetchUserInfo: Dispatcher null when setting image");
+                                }
+                            }
+                            catch (Exception exImg)
+                            {
+                                Trace.WriteLine($"FetchUserInfo image decode error: {exImg}");
+                                resultUser.UserImage = null;
+                            }
+                        }
+
+                        // If requested target is current user, save locally and update in-memory current user
+                        bool isTargetSelf = string.IsNullOrEmpty(targetUserId) && string.IsNullOrEmpty(targetUserEmail) && string.IsNullOrEmpty(targetUserKeyName);
+                        if (!isTargetSelf)
+                        {
+                            // if any target equals current user's id/email/keyname
+                            if (!string.IsNullOrWhiteSpace(targetUserId) && targetUserId == app.CurrentUserInfo.UserId) isTargetSelf = true;
+                            if (!string.IsNullOrWhiteSpace(targetUserEmail) && targetUserEmail == app.CurrentUserInfo.UserEmail) isTargetSelf = true;
+                            if (!string.IsNullOrWhiteSpace(targetUserKeyName) && targetUserKeyName == app.CurrentUserInfo.UserKeyName) isTargetSelf = true;
+                        }
+
+                        if (isTargetSelf)
+                        {
+                            // update in-memory and save locally (reuse SaveUserLocallyAsync)
+                            try
+                            {
+                                resultUser.UserPassword = storedPwd; // ensure credential saved
+                                (Application.Current as App).CurrentUserInfo = resultUser;
+                                await SaveUserLocallyAsync(resultUser).ConfigureAwait(false);
+                            }
+                            catch (Exception exSave)
+                            {
+                                Trace.WriteLine($"FetchUserInfo save local error: {exSave}");
+                            }
+                        }
+
+                        // Ensure app-level contact / chat structures exist
+
+                        // Create local folders for data management
+                        try
+                        {
+                            var folder = ApplicationData.Current.LocalFolder;
+                            await folder.CreateFolderAsync("YunhaiData", CreationCollisionOption.OpenIfExists);
+                            var d = await folder.GetFolderAsync("YunhaiData");
+                            await d.CreateFolderAsync("users", CreationCollisionOption.OpenIfExists);
+                            await d.CreateFolderAsync("friends", CreationCollisionOption.OpenIfExists);
+                            await d.CreateFolderAsync("chats", CreationCollisionOption.OpenIfExists);
+                            await d.CreateFolderAsync("chatlists", CreationCollisionOption.OpenIfExists);
+                        }
+                        catch (Exception exFolders)
+                        {
+                            Trace.WriteLine($"FetchUserInfo create folders error: {exFolders}");
+                        }
+                    }
+                    else
+                    {
+                        Trace.WriteLine("FetchUserInfo: empty parse response");
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Trace.WriteLine($"FetchUserInfo parse error: {ex} resp={respText}");
+                }
+            }
+            catch (Exception ex)
+            {
+                Trace.WriteLine($"FetchUserInfo unexpected error: {ex}");
+            }
+        }
+
+        public void AppLogout()
         {
             //上报
             //首先本地要留着。

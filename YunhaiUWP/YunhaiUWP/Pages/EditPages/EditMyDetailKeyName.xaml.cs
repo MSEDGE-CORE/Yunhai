@@ -110,7 +110,7 @@ namespace YunhaiUWP.Pages.EditPages
                 {
                     using var doc = JsonDocument.Parse(respText);
                     var root = doc.RootElement;
-                    if (root.ValueKind == JsonValueKind.Object && root.TryGetProperty("keyNameCoolDownUtc", out var prop))
+                    if (root.ValueKind == JsonValueKind.Object && root.TryGetProperty("KeyNameCoolDownUtc", out var prop))
                     {
                         long ticks;
                         if ((prop.ValueKind == JsonValueKind.Number && prop.TryGetInt64(out ticks)) || (prop.ValueKind == JsonValueKind.String && long.TryParse(prop.GetString(), out ticks)))

@@ -21,13 +21,39 @@
                 <TextBlock Name="UserName" HorizontalAlignment="Center"  FontFamily="HarmonyOS Sans SC"  FontSize="24" FontWeight="Bold" TextWrapping="WrapWholeWords" Margin="24,0,24,4" />
                 <TextBlock Name="UserKeyName" HorizontalAlignment="Center"  FontFamily="HarmonyOS Sans SC"  FontSize="16" FontWeight="Medium" TextWrapping="WrapWholeWords" Margin="24,0,24,4" Opacity="0.8"/>
                 <TextBlock Name="UserCustomText" HorizontalAlignment="Center"  FontFamily="HarmonyOS Sans SC"  FontSize="16" FontWeight="Medium" TextWrapping="WrapWholeWords" Margin="24,0,24,4" Opacity="0.8"/>
+                <StackPanel Name="Grid_ActionForContact" Orientation="Horizontal" HorizontalAlignment="Center" Margin="24,16,24,4" >
+                    <Button Margin="2,0,2,0" Height="48" CornerRadius="24" Name="Button_GoToChat" Click="Button_GoToChat_Click"  Visibility="Collapsed">
+                        <StackPanel Orientation="Horizontal">
+                            <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE8F2;" Margin="4,4,8,4" VerticalAlignment="Center" />
+                            <TextBlock FontFamily="HarmonyOS Sans SC" Text="聊天" Margin="4" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
+                    <Button Margin="2,0,2,0" Height="48" CornerRadius="24"  Name="Button_GoToCall" Click="Button_GoToCall_Click" Visibility="Collapsed">
+                        <StackPanel Orientation="Horizontal">
+                            <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE7F2;" Margin="4,4,8,4" VerticalAlignment="Center" />
+                            <TextBlock FontFamily="HarmonyOS Sans SC" Text="电话" Margin="4" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
+                    <Button Margin="2,0,2,0" Height="48" CornerRadius="24"  Name="Button_GoToDynamic" Click="Button_GoToDynamic_Click" Visibility="Collapsed">
+                        <StackPanel Orientation="Horizontal">
+                            <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE722;" Margin="4,4,8,4" VerticalAlignment="Center" />
+                            <TextBlock FontFamily="HarmonyOS Sans SC" Text="动态" Margin="4" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
+                    <Button Margin="2,0,2,0" Height="48" CornerRadius="24"  Name="Button_GoToAddContact" Click="Button_GoToAddContact_Click" Visibility="Collapsed">
+                        <StackPanel Orientation="Horizontal">
+                            <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE1E2;" Margin="4,4,8,4" VerticalAlignment="Center" />
+                            <TextBlock FontFamily="HarmonyOS Sans SC" Text="添加" Margin="4" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
             </StackPanel>
         </ScrollViewer>
         
         
         <Grid Margin="0" Height="86" Background="{ThemeResource SystemControlAltHighAcrylicElementBrush}" HorizontalAlignment="Stretch" VerticalAlignment="Top">
 
-            <Grid HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="4,0,4,4" >
+            <Grid HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="4,0,4,6" >
 
                 <CommandBar DefaultLabelPosition="Collapsed" IsOpen="False">
                     <AppBarButton Name="EditButtonForCurrentUser" Visibility="Collapsed" Click="EditButtonForCurrentUser_Click" Width="44" LabelPosition="Collapsed" Background="Transparent" BorderBrush="Transparent" HorizontalAlignment="Right" >

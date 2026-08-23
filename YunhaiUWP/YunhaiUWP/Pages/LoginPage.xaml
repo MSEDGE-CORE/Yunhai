@@ -59,11 +59,11 @@
             </Grid>
             <Grid HorizontalAlignment="Stretch" Margin="0,0,0,12">
                 <TextBlock FontFamily="HarmonyOS Sans SC" Text="密码" VerticalAlignment="Center" HorizontalAlignment="Left"/>
-                <PasswordBox PasswordRevealMode="Peek" FontFamily="HarmonyOS Sans SC" Name="RegPassword" HorizontalAlignment="Right" Width="240" MinWidth="240" MaxWidth="240" KeyDown="RegPassword_KeyDown" />
+                <PasswordBox PasswordRevealMode="Peek" FontFamily="HarmonyOS Sans SC" Name="RegPassword" HorizontalAlignment="Right" Width="240" MinWidth="240" MaxWidth="240" />
             </Grid>
-            <Grid HorizontalAlignment="Stretch" Margin="0,0,0,12" Visibility="Collapsed">
+            <Grid HorizontalAlignment="Stretch" Margin="0,0,0,12" Visibility="Visible">
                 <TextBlock FontFamily="HarmonyOS Sans SC" Text="密码" VerticalAlignment="Center" HorizontalAlignment="Left"/>
-                <PasswordBox PasswordRevealMode="Peek" FontFamily="HarmonyOS Sans SC" Name="RegPassword2" HorizontalAlignment="Right" Width="240" MinWidth="240" MaxWidth="240" />
+                <PasswordBox PasswordRevealMode="Peek" FontFamily="HarmonyOS Sans SC" Name="RegPassword2" HorizontalAlignment="Right" Width="240" MinWidth="240" MaxWidth="240" KeyDown="RegPassword_KeyDown"/>
             </Grid>
             <Grid>
                 <TextBlock HorizontalAlignment="Left" Margin="0,0,0,1" VerticalAlignment="Center" Name="RegErrorTip" FontFamily="HarmonyOS Sans SC" Foreground="{ThemeResource SystemFillColorCriticalBrush}"/>

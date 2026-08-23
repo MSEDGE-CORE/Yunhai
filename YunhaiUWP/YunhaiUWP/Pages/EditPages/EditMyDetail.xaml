@@ -14,36 +14,38 @@
 
     <Grid>
         <ScrollViewer CanContentRenderOutsideBounds="True" Padding="0,52,0,0" HorizontalAlignment="Stretch" VerticalScrollBarVisibility="Hidden" HorizontalScrollMode="Disabled" ZoomMode="Disabled">
-            <StackPanel Margin="20,12,20,12" Spacing="4">
-                <Grid>
+            <StackPanel Margin="20,12,20,12">
+                <Grid Margin="0,2">
                     <controls:SettingsCard IsClickEnabled="False" VerticalAlignment="Stretch" VerticalContentAlignment="Stretch" HorizontalAlignment="Stretch" />
                     <Grid Height="80" Margin="18,0,48,0">
                         <TextBlock Text="头像" FontFamily="HarmonyOS Sans SC" HorizontalAlignment="Left" VerticalAlignment="Center"/>
-                        <Image Name="Image_UserImage" Width="48" Height="48" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                        <Grid Width="48" Height="48" HorizontalAlignment="Right" VerticalAlignment="Center" CornerRadius="24">
+                            <Image Name="Image_UserImage" Width="48" Height="48" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                        </Grid>
                     </Grid>
                     <controls:SettingsCard IsClickEnabled="True" Opacity="0.5" Click="Button_EditUserImage_Click" Background="Transparent" BorderBrush="Transparent" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"/>
                 </Grid>
-                <Grid>
+                <Grid Margin="0,2">
                     <controls:SettingsCard IsClickEnabled="False" VerticalAlignment="Stretch" VerticalContentAlignment="Stretch" HorizontalAlignment="Stretch" />
                     <Grid Height="64" Margin="18,0,18,0">
                         <TextBlock Text="用户名" FontFamily="HarmonyOS Sans SC" HorizontalAlignment="Left" VerticalAlignment="Center"/>
                         <TextBox Name="TextBox_UserName" Width="160" FontFamily="HarmonyOS Sans SC" HorizontalAlignment="Right" VerticalAlignment="Center"/>
                     </Grid>
                 </Grid>
-                <Grid>
+                <Grid Margin="0,2">
                     <controls:SettingsCard IsClickEnabled="False" VerticalAlignment="Stretch" VerticalContentAlignment="Stretch" HorizontalAlignment="Stretch" />
                     <Grid Height="64" Margin="18,0,18,0">
                         <TextBlock Text="个性签名" FontFamily="HarmonyOS Sans SC" HorizontalAlignment="Left" VerticalAlignment="Center"/>
                         <TextBox Name="TextBox_CustomText" MinWidth="160" Margin="100,0,0,0" FontFamily="HarmonyOS Sans SC" HorizontalAlignment="Right" VerticalAlignment="Center"/>
                     </Grid>
                 </Grid>
-                <controls:SettingsCard FontFamily="HarmonyOS Sans SC"  Name="Button_ToEmail" IsClickEnabled="True" Header="邮箱" Click="Button_ToEmail_Click" />
+                <controls:SettingsCard  Margin="0,2" FontFamily="HarmonyOS Sans SC"  Name="Button_ToEmail" IsClickEnabled="True" Header="邮箱" Click="Button_ToEmail_Click" />
                 <Grid Height="4"/>
-                <controls:SettingsCard FontFamily="HarmonyOS Sans SC"  Name="Button_ToKeyName" IsClickEnabled="True" Header="标识名" Click="Button_ToKeyName_Click" />
-                <controls:SettingsCard FontFamily="HarmonyOS Sans SC"  Name="Button_ToPassword" IsClickEnabled="True" Header="密码" Click="Button_ToPassword_Click" />
+                <controls:SettingsCard  Margin="0,2" FontFamily="HarmonyOS Sans SC"  Name="Button_ToKeyName" IsClickEnabled="True" Header="标识名" Click="Button_ToKeyName_Click" />
+                <controls:SettingsCard Margin="0,2" FontFamily="HarmonyOS Sans SC"  Name="Button_ToPassword" IsClickEnabled="True" Header="密码" Click="Button_ToPassword_Click" />
                 <Grid Height="4"/>
-                <Button Name="Button_SaveChanges" Content="保存" FontSize="16" HorizontalAlignment="Stretch" Click="Button_SaveChanges_Click" Style="{StaticResource AccentButtonStyle}" FontFamily="HarmonyOS Sans SC" />
-                <Grid>
+                <Button Margin="0,2" Name="Button_SaveChanges" Content="保存" FontSize="16" HorizontalAlignment="Stretch" Click="Button_SaveChanges_Click" Style="{StaticResource AccentButtonStyle}" FontFamily="HarmonyOS Sans SC" />
+                <Grid Margin="0,2">
                     <TextBlock HorizontalAlignment="Left" Margin="0,0,0,1" VerticalAlignment="Center" Name="ErrorTip" FontFamily="HarmonyOS Sans SC" Foreground="{ThemeResource SystemFillColorCriticalBrush}"/>
                 </Grid>
             </StackPanel>

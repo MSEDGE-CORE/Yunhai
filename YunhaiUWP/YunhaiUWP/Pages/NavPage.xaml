@@ -8,7 +8,9 @@
     xmlns:muxc="using:Microsoft.UI.Xaml.Controls" 
     xmlns:local="using:YunhaiUWP"
     SizeChanged="Page_SizeChanged">
-
+    <Page.Resources>
+        <CollectionViewSource x:Name="ContactGroupedView" IsSourceGrouped="True" />
+    </Page.Resources>
     <Grid HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Margin="0,0,0,0">
         <Grid Opacity="0.1" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="{ThemeResource SolidBackgroundFillColorSecondaryBrush}"/>
 
@@ -109,7 +111,7 @@
                     <Grid Margin="0,0,0,0">
 
 
-                        <ListView Padding="0,90,0,72" Name="ContactList_ListView" ScrollViewer.VerticalScrollBarVisibility="Hidden" Margin="0,0,0,0" SelectionMode="Single" IsItemClickEnabled="True" ItemClick="ContactList_ListView_ItemClick_1" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" ScrollViewer.CanContentRenderOutsideBounds="True" >
+                        <ListView Padding="0,90,0,72" Name="ContactList_ListView" ScrollViewer.VerticalScrollBarVisibility="Hidden" Margin="0,0,0,0" SelectionMode="Single" IsItemClickEnabled="True" ItemClick="ContactList_ListView_ItemClick" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" ScrollViewer.CanContentRenderOutsideBounds="True">
                             <ListView.Transitions>
                                 <TransitionCollection>
                                 </TransitionCollection>
@@ -119,11 +121,40 @@
                                     <RepositionThemeTransition IsStaggeringEnabled="True"/>
                                 </TransitionCollection>
                             </ListView.ItemContainerTransitions>
+                            <ListView.Header>
+                                <StackPanel>
+                                    <Grid Height="48" Margin="18,4,4,4">
+                                        <Grid Width="28" Height="28" CornerRadius="14" HorizontalAlignment="Left" VerticalAlignment="Center">
+                                            <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xEA8C;" Width="28" Height="28" HorizontalAlignment="Left" VerticalAlignment="Center" />
+                                            
+                                        </Grid>
+
+                                        <TextBlock Text="新联系人" FontFamily="HarmonyOS Sans SC" FontSize="16" HorizontalAlignment="Left" FontWeight="Medium" VerticalAlignment="Center" Margin="40,0,0,2"/>
+                                        <muxc:InfoBadge x:Name="NewContactRequestsCountBadge" Visibility="Collapsed" Style="{StaticResource AttentionValueInfoBadgeStyle}" Value="10" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,16,0" FontFamily="HarmonyOS Sans SC" />
+
+                                        <Button Opacity="0.5" Margin="-14,0,0,0" Name="Button_GoToNewContactRequests" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="Transparent" BorderBrush="Transparent" Click="Button_GoToNewContactRequests_Click"/>
+                                    </Grid>
+                                    
+                                </StackPanel>
+                                
+
+                            </ListView.Header>
+                            <ListView.GroupStyle>
+                                <GroupStyle>
+                                    <GroupStyle.HeaderTemplate>
+                                        <DataTemplate x:DataType="local:GroupInfoList">
+                                            <TextBlock Text="{x:Bind Key}" FontFamily="HarmonyOS Sans SC" FontSize="12" FontWeight="Bold" Margin="16,8,0,4" Opacity="0.6"/>
+                                        </DataTemplate>
+                                    </GroupStyle.HeaderTemplate>
+                                </GroupStyle>
+                            </ListView.GroupStyle>
                             <ListView.ItemTemplate>
                                 <DataTemplate x:DataType="local:Class_ContactInfo">
                                     <Grid Height="48">
-                                        <Image Source="{Binding ContactImage}" Width="28" Height="28" Stretch="Uniform" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="0,0,0,0"/>
-                                        <TextBlock Text="{Binding ContactName}" FontFamily="HarmonyOS Sans SC" FontSize="16" HorizontalAlignment="Left" FontWeight="Bold" VerticalAlignment="Center" Margin="40,0,0,2"/>
+                                        <Grid Width="28" Height="28" CornerRadius="14" HorizontalAlignment="Left" VerticalAlignment="Center">
+                                            <Image Source="{Binding ContactImage}" Width="28" Height="28" Stretch="Uniform" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="0,0,0,0"/>
+                                        </Grid>
+                                        <TextBlock Text="{Binding DisplayName}" FontFamily="HarmonyOS Sans SC" FontSize="16" HorizontalAlignment="Left" FontWeight="Bold" VerticalAlignment="Center" Margin="40,0,0,2"/>
 
                                     </Grid>
                                 </DataTemplate>

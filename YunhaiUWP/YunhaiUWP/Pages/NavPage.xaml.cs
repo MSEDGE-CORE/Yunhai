@@ -1,6 +1,7 @@
 ﻿using Microsoft.UI.Xaml.Controls;
 using System;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -20,7 +21,9 @@ using Windows.UI.Xaml.Data;
 using Windows.UI.Xaml.Input;
 using Windows.UI.Xaml.Media;
 using Windows.UI.Xaml.Media.Animation;
+using Windows.UI.Xaml.Media.Imaging;
 using Windows.UI.Xaml.Navigation;
+using Windows.Globalization.Collation;
 
 // https://go.microsoft.com/fwlink/?LinkId=234238 上介绍了“空白页”项模板
 
@@ -49,23 +52,452 @@ namespace YunhaiUWP.Pages
         // Cancellation token for message receive loop
         private CancellationTokenSource _messageLoopCts;
 
+        // 保存上一次获取的联系人 ID 集合，用于对比差异
+        private HashSet<string> _knownContactIds = new HashSet<string>();
+        private ObservableCollection<GroupInfoList> _contactGroups = new ObservableCollection<GroupInfoList>();
+        private static CharacterGroupings _groupings = new CharacterGroupings();
+
+        public static ObservableCollection<GroupInfoList> GetContactsGrouped(ObservableCollection<Class_ContactInfo> contacts)
+        {
+            foreach (var c in contacts)
+            {
+                var name = c.DisplayName;
+                if (string.IsNullOrEmpty(name)) name = "#";
+                c.GroupName = _groupings.Lookup(name.Substring(0, 1).ToUpper()) ?? "#";
+                if (string.IsNullOrEmpty(c.GroupName) || c.GroupName == "\uFFFD") c.GroupName = "#";
+            }
+
+            var query = from item in contacts
+                        orderby item.DisplayName
+                        group item by item.GroupName into g
+                        orderby g.Key
+                        select new GroupInfoList(g) { Key = g.Key };
+
+            return new ObservableCollection<GroupInfoList>(query);
+        }
+
+        private async void RefreshContactGroups()
+        {
+            var app = Application.Current as App;
+            if (app?.ContactInfoList == null) return;
+            _contactGroups = GetContactsGrouped(app.ContactInfoList);
+            ContactGroupedView.Source = _contactGroups;
+            ContactList_ListView.ItemsSource = ContactGroupedView.View;
+            Task.Delay(1);
+            ContactList_ListView.SelectedIndex = -1;
+        }
+
+        // Refresh the contact list UI by fetching latest contacts from server and updating the global ObservableCollection.
+        // This method mirrors the logic used in the background message loop, allowing immediate UI update after actions such as accepting a friend request.
+        private async Task RefreshContactListAsync()
+        {
+            try
+            {
+                var contactJson = await FetchContactListJsonAsync().ConfigureAwait(false);
+                if (string.IsNullOrEmpty(contactJson)) return;
+                Trace.WriteLine(contactJson);
+
+                List<ContactJsonDto> list = null;
+                try
+                {
+                    list = System.Text.Json.JsonSerializer.Deserialize<List<ContactJsonDto>>(contactJson);
+                }
+                catch (Exception exParse)
+                {
+                    Debug.WriteLine($"RefreshContactListAsync parse error: {exParse} json={contactJson}");
+                    return;
+                }
+
+                if (list == null) return;
+
+                var app = Application.Current as App;
+                if (app == null) return;
+
+                var fetched = new List<(string Id, string Name, string KeyName, string Remark, string CustomText, byte[] ImageBytes)>();
+                foreach (var c in list)
+                {
+                    var contactId = c.UserId ?? string.Empty;
+                    string displayName = contactId;
+                    string keyName = string.Empty;
+                    string remark = string.Empty;
+                    string customText = string.Empty;
+                    byte[] imageBytes = null;
+
+                    try
+                    {
+                        var detailJson = await FetchUserInfoAsync(targetUserId: contactId).ConfigureAwait(false);
+                        if (!string.IsNullOrEmpty(detailJson))
+                        {
+                            var opts = new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true };
+                            var parsed = System.Text.Json.JsonSerializer.Deserialize<Class_UserInfoDto>(detailJson, opts);
+                            if (parsed != null)
+                            {
+                                displayName = parsed.UserName ?? contactId;
+                                keyName = parsed.UserKeyName ?? string.Empty;
+                                remark = parsed.RemarkForContact ?? string.Empty;
+                                customText = parsed.UserCustomText ?? string.Empty;
+                                if (!string.IsNullOrEmpty(parsed.UserImage))
+                                {
+                                    try { imageBytes = Convert.FromBase64String(parsed.UserImage); } catch { }
+                                }
+                            }
+                        }
+                    }
+                    catch { }
+
+                    fetched.Add((contactId, displayName, keyName, remark, customText, imageBytes));
+                }
+
+                await Dispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Normal, async () =>
+                {
+                    app.ContactInfoList.Clear();
+                    foreach (var f in fetched)
+                    {
+                        BitmapImage bmp = null;
+                        if (f.ImageBytes != null)
+                        {
+                            try
+                            {
+                                var stream = new Windows.Storage.Streams.InMemoryRandomAccessStream();
+                                await stream.WriteAsync(f.ImageBytes.AsBuffer()).AsTask().ConfigureAwait(true);
+                                stream.Seek(0);
+                                bmp = new BitmapImage();
+                                await bmp.SetSourceAsync(stream);
+                            }
+                            catch { }
+                        }
+                        app.ContactInfoList.Add(new Class_ContactInfo
+                        {
+                            ContactId = f.Id,
+                            ContactKeyName = f.KeyName,
+                            RemarkForContact = f.Remark,
+                            ContactName = f.Name,
+                            ContactImage = bmp,
+                            ContactCustomText = f.CustomText,
+                            DisplayName = !string.IsNullOrEmpty(f.Remark) ? f.Remark : f.Name
+                        });
+                    }
+                    RefreshContactGroups();
+
+                });
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"RefreshContactListAsync error: {ex}");
+            }
+        }
+
+        // Compare newly fetched contact list with previous one, handle additions and removals.
+        // For added contacts, fetch detailed user info via GetUserInfo and add to the ObservableCollection.
+        // For removed contacts, remove them from the collection.
+        private async Task ProcessContactDiffAsync(List<ContactJsonDto> currentList)
+        {
+            try
+            {
+                var currentIds = new HashSet<string>(currentList.Select(c => c.UserId ?? string.Empty));
+                var added = currentIds.Except(_knownContactIds).ToList();
+                var removed = _knownContactIds.Except(currentIds).ToList();
+
+                // Update known set for next comparison
+                _knownContactIds = currentIds;
+
+                var app = Application.Current as App;
+                if (app == null) return;
+
+                bool changed = false;
+
+                // Remove contacts that no longer exist
+                if (removed.Count > 0)
+                {
+                    await Dispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Normal, () =>
+                    {
+                        foreach (var remId in removed)
+                        {
+                            var toRemove = app.ContactInfoList.FirstOrDefault(c => c.ContactId == remId);
+                            if (toRemove != null)
+                            {
+                                app.ContactInfoList.Remove(toRemove);
+                            }
+                        }
+                    });
+                    changed = true;
+                }
+
+                // Add new contacts with detailed info
+                var newContacts = new List<(string id, string display, string key, string remark, string custom, byte[] bytes)>();
+                foreach (var addId in added)
+                {
+                    string displayName = addId;
+                    string keyName = string.Empty;
+                    string remark = string.Empty;
+                    string customText = string.Empty;
+                    byte[] imageBytes = null;
+
+                    try
+                    {
+                        string detailJson = await FetchUserInfoAsync(targetUserId: addId).ConfigureAwait(false);
+                        if (!string.IsNullOrEmpty(detailJson))
+                        {
+                            var opts = new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true };
+                            var parsed = System.Text.Json.JsonSerializer.Deserialize<Class_UserInfoDto>(detailJson, opts);
+                            if (parsed != null)
+                            {
+                                displayName = parsed.UserName ?? addId;
+                                keyName = parsed.UserKeyName ?? string.Empty;
+                                remark = parsed.RemarkForContact ?? string.Empty;
+                                customText = parsed.UserCustomText ?? string.Empty;
+                                if (!string.IsNullOrEmpty(parsed.UserImage))
+                                {
+                                    try { imageBytes = Convert.FromBase64String(parsed.UserImage); } catch { }
+                                }
+                            }
+                        }
+                    }
+                    catch { }
+
+                    newContacts.Add((addId, displayName, keyName, remark, customText, imageBytes));
+                    changed = true;
+                }
+
+                if (newContacts.Count > 0)
+                {
+                    await Dispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Normal, async () =>
+                    {
+                        foreach (var c in newContacts)
+                        {
+                            BitmapImage bmp = null;
+                            if (c.bytes != null)
+                            {
+                                try
+                                {
+                                    var stream = new Windows.Storage.Streams.InMemoryRandomAccessStream();
+                                    await stream.WriteAsync(c.bytes.AsBuffer()).AsTask().ConfigureAwait(true);
+                                    stream.Seek(0);
+                                    bmp = new BitmapImage();
+                                    await bmp.SetSourceAsync(stream);
+                                }
+                                catch { }
+                            }
+                            app.ContactInfoList.Add(new Class_ContactInfo
+                            {
+                                ContactId = c.id,
+                                ContactKeyName = c.key,
+                                RemarkForContact = c.remark,
+                                ContactName = c.display,
+                                ContactImage = bmp,
+                                ContactCustomText = c.custom,
+                                DisplayName = !string.IsNullOrEmpty(c.remark) ? c.remark : c.display
+                            });
+                        }
+                    });
+                }
+
+                if (changed)
+                {
+                    await Dispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Normal, () =>
+                    {
+                        RefreshContactGroups();
+                    });
+                }
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"ProcessContactDiffAsync error: {ex}");
+            }
+        }
+
+        public record ContactJsonDto { public string UserId { get; set; } } // ContactJson contains array of {UserId}
+
+        private class Class_UserInfoDto
+        {
+            public string UserId { get; set; }
+            public string UserEmail { get; set; }
+            public string UserKeyName { get; set; }
+            public string UserName { get; set; }
+            public string UserPassword { get; set; }
+            public string UserImage { get; set; }
+            public string UserCustomText { get; set; }
+            public string UserContacts { get; set; }
+            public string RemarkForContact { get; set; }
+        }
+
+        private async Task<string> FetchContactListJsonAsync()
+        {
+            try
+            {
+                var app = Application.Current as App;
+                if (app?.CurrentUserInfo == null) return string.Empty;
+
+                // retrieve stored password from PasswordVault if available
+                string storedPwd = string.Empty;
+                try
+                {
+                    if (!string.IsNullOrEmpty(app.CurrentUserInfo.UserEmail))
+                    {
+                        var vault = new Windows.Security.Credentials.PasswordVault();
+                        try { var cred = vault.Retrieve("YunhaiUWP", app.CurrentUserInfo.UserEmail); cred?.RetrievePassword(); storedPwd = cred?.Password ?? string.Empty; }
+                        catch { }
+                    }
+                }
+                catch { }
+                if (string.IsNullOrEmpty(storedPwd)) storedPwd = app.CurrentUserInfo.UserPassword ?? string.Empty;
+
+                var local = Windows.Storage.ApplicationData.Current.LocalSettings;
+                var server = local.Values.ContainsKey("serverAddress") ? local.Values["serverAddress"] as string : "https://127.0.0.1:5001";
+                if (string.IsNullOrWhiteSpace(server)) server = "https://127.0.0.1:5001";
+                if (!server.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) return string.Empty;
+
+                var handler = new System.Net.Http.HttpClientHandler();
+                handler.ServerCertificateCustomValidationCallback = System.Net.Http.HttpClientHandler.DangerousAcceptAnyServerCertificateValidator;
+                using var http = new System.Net.Http.HttpClient(handler);
+                var url = server.TrimEnd('/') + "/api/getContactListJson";
+                var req = new { UserId = app.CurrentUserInfo.UserId ?? string.Empty, Password = storedPwd };
+                var json = System.Text.Json.JsonSerializer.Serialize(req, new System.Text.Json.JsonSerializerOptions { PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase });
+                using var content = new System.Net.Http.StringContent(json, System.Text.Encoding.UTF8, "application/json");
+                var resp = await http.PostAsync(url, content).ConfigureAwait(false);
+                if (!resp.IsSuccessStatusCode) return string.Empty;
+                var respText = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
+                try
+                {
+                    using var doc = System.Text.Json.JsonDocument.Parse(respText);
+                    var root = doc.RootElement;
+                    if (root.ValueKind == System.Text.Json.JsonValueKind.Object && root.TryGetProperty("ContactJson", out var prop))
+                    {
+                        return prop.GetString() ?? string.Empty;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Debug.WriteLine("FetchContactListJsonAsync parse error: " + ex + " resp=" + respText);
+                }
+                return string.Empty;
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("FetchContactListJsonAsync error: " + ex);
+                return string.Empty;
+            }
+        }
+
+        private record ContactRequestDto { public string RequestId { get; set; } public string FromUser { get; set; } public string FirstMessage { get; set; } public long RequestUtc { get; set; } public int HandledStatus { get; set; } }
+
+        internal static string FormatRequestTime(long requestUtc, int handledStatus = 0)
+        {
+            try
+            {
+                var dt = DateTimeOffset.FromUnixTimeSeconds(requestUtc).ToLocalTime().DateTime;
+                var now = DateTime.Now;
+                var diff = now - dt;
+                string time;
+                if (diff.TotalMinutes < 1) time = "刚刚";
+                else if (diff.TotalMinutes <= 10) time = $"{(int)diff.TotalMinutes}分钟前";
+                else if (diff.TotalDays < 1) time = dt.ToString("H:mm");
+                else
+                {
+                    var days = (int)(now.Date - dt.Date).TotalDays;
+                    time = days <= 5 ? $"{days}天前" : dt.ToString("yyyy/M/d");
+                }
+
+                if (handledStatus == 1) time += "  已接受";
+                else if (handledStatus == -1) time += "  已拒绝";
+                return time;
+            }
+            catch { return string.Empty; }
+        }
+
+        private async Task<string> FetchUserInfoAsync(string targetUserId = null, string targetKeyName = null, string targetEmail = null, string targetQRCodeId = null)
+        {
+            try
+            {
+                var app = Application.Current as App;
+                if (app?.CurrentUserInfo == null) return string.Empty;
+                string storedPwd = string.Empty;
+                try { if (!string.IsNullOrEmpty(app.CurrentUserInfo.UserEmail)) { var vault = new Windows.Security.Credentials.PasswordVault(); try { var cred = vault.Retrieve("YunhaiUWP", app.CurrentUserInfo.UserEmail); cred?.RetrievePassword(); storedPwd = cred?.Password ?? string.Empty; } catch { } } }
+                catch { }
+                if (string.IsNullOrEmpty(storedPwd)) storedPwd = app.CurrentUserInfo.UserPassword ?? string.Empty;
+
+                var local = Windows.Storage.ApplicationData.Current.LocalSettings;
+                var server = local.Values.ContainsKey("serverAddress") ? local.Values["serverAddress"] as string : "https://127.0.0.1:5001";
+                if (string.IsNullOrWhiteSpace(server)) server = "https://127.0.0.1:5001";
+                if (!server.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) return string.Empty;
+
+                var handler = new System.Net.Http.HttpClientHandler();
+                handler.ServerCertificateCustomValidationCallback = System.Net.Http.HttpClientHandler.DangerousAcceptAnyServerCertificateValidator;
+                using var http = new System.Net.Http.HttpClient(handler);
+                var url = server.TrimEnd('/') + "/api/getUserInfo";
+                var req = new { UserId = app.CurrentUserInfo.UserId ?? string.Empty, Password = storedPwd, TargetUserId = targetUserId, TargetUserKeyName = targetKeyName, TargetUserEmail = targetEmail, TargetQRCodeId = targetQRCodeId };
+                var json = System.Text.Json.JsonSerializer.Serialize(req, new System.Text.Json.JsonSerializerOptions { PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase });
+                using var content = new System.Net.Http.StringContent(json, System.Text.Encoding.UTF8, "application/json");
+                var resp = await http.PostAsync(url, content).ConfigureAwait(false);
+                if (!resp.IsSuccessStatusCode) return string.Empty;
+                var respText = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
+                return respText;
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("FetchUserInfoAsync error: " + ex);
+                return string.Empty;
+            }
+        }
+
+        private async Task<List<ContactRequestDto>> FetchContactRequestsAsync(long lastUtc, long currentUtc)
+        {
+            try
+            {
+                var app = Application.Current as App;
+                if (app?.CurrentUserInfo == null) return new List<ContactRequestDto>();
+                string storedPwd = string.Empty;
+                try { if (!string.IsNullOrEmpty(app.CurrentUserInfo.UserEmail)) { var vault = new Windows.Security.Credentials.PasswordVault(); try { var cred = vault.Retrieve("YunhaiUWP", app.CurrentUserInfo.UserEmail); cred?.RetrievePassword(); storedPwd = cred?.Password ?? string.Empty; } catch { } } }
+                catch { }
+                if (string.IsNullOrEmpty(storedPwd)) storedPwd = app.CurrentUserInfo.UserPassword ?? string.Empty;
+
+                var local = Windows.Storage.ApplicationData.Current.LocalSettings;
+                var server = local.Values.ContainsKey("serverAddress") ? local.Values["serverAddress"] as string : "https://127.0.0.1:5001";
+                if (string.IsNullOrWhiteSpace(server)) server = "https://127.0.0.1:5001";
+                if (!server.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) return new List<ContactRequestDto>();
+
+                var handler = new System.Net.Http.HttpClientHandler();
+                handler.ServerCertificateCustomValidationCallback = System.Net.Http.HttpClientHandler.DangerousAcceptAnyServerCertificateValidator;
+                using var http = new System.Net.Http.HttpClient(handler);
+                var url = server.TrimEnd('/') + "/api/getContactRequests";
+                var req = new { UserId = app.CurrentUserInfo.UserId ?? string.Empty, Password = storedPwd, LastUtc = lastUtc, CurrentUtc = currentUtc };
+                var json = System.Text.Json.JsonSerializer.Serialize(req, new System.Text.Json.JsonSerializerOptions { PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase });
+                using var content = new System.Net.Http.StringContent(json, System.Text.Encoding.UTF8, "application/json");
+                var resp = await http.PostAsync(url, content).ConfigureAwait(false);
+                if (!resp.IsSuccessStatusCode) return new List<ContactRequestDto>();
+                var respText = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
+                try { return System.Text.Json.JsonSerializer.Deserialize<List<ContactRequestDto>>(respText) ?? new List<ContactRequestDto>(); }
+                catch (Exception ex) { Debug.WriteLine("FetchContactRequestsAsync parse error: " + ex + " resp=" + respText); return new List<ContactRequestDto>(); }
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("FetchContactRequestsAsync error: " + ex);
+                return new List<ContactRequestDto>();
+            }
+        }
+
+        public void Menu_AddFriend_Click(object sender, RoutedEventArgs e)
+        {
+            ContentContainerNavigator(typeof(NewContactPages.SearchForUser), "");
+        }
+
         public NavPage()
         {
             this.InitializeComponent();
+            this.NavigationCacheMode = NavigationCacheMode.Disabled;
 
             NavDynamicsTab.IsChecked = false;
             NavContactsTab.IsChecked = false;
             NavChatTab.IsChecked = true;
 
             ChatList_ListView.ItemsSource = (Application.Current as App).ChatList;
-            ContactList_ListView.ItemsSource = (Application.Current as App).ContactInfoList;
             SheetFrame.Navigate(typeof(BlankPage), null, new SuppressNavigationTransitionInfo());
             SheetFrame.Navigated += SheetFrame_Navigated;
             // 启动后台消息接收占位循环（1秒一次），保证每次循环在上次完成后再执行
             StartMessageReceiveLoop();
 
             //
-            Window.Current.CoreWindow.Dispatcher.AcceleratorKeyActivated += Dispatcher_AcceleratorKeyActivated; 
+            Window.Current.CoreWindow.Dispatcher.AcceleratorKeyActivated += Dispatcher_AcceleratorKeyActivated;
         }
 
         private void Dispatcher_AcceleratorKeyActivated(Windows.UI.Core.CoreDispatcher sender, Windows.UI.Core.AcceleratorKeyEventArgs args)
@@ -79,14 +511,14 @@ namespace YunhaiUWP.Pages
                 {
                     case VirtualKey.Escape:
                         {
-                            if(_sheetTcs?.Task != Task.CompletedTask)
+                            if (_sheetTcs?.Task != Task.CompletedTask)
                             {
                                 CloseSheetFrameButton_Click(null, null);
                                 args.Handled = true;
                             }
                             break;
                         }
-                    
+
 
                 }
             }
@@ -114,11 +546,135 @@ namespace YunhaiUWP.Pages
                     {
                         try
                         {
-                            // 在这里放置接收消息的异步逻辑（占位）
-                            // 使用 Dispatcher 更新 UI 或 ObservableCollection
+                            // 每秒拉取联系人列表并使用差异处理逻辑，同时输出 JSON 到 Trace
+                            try
+                            {
+                                var contactJson = await FetchContactListJsonAsync().ConfigureAwait(false);
+                                //Trace.WriteLine($"Contact list JSON (fetched): {contactJson}");
+                                if (!string.IsNullOrEmpty(contactJson))
+                                {
+                                    var list = System.Text.Json.JsonSerializer.Deserialize<List<ContactJsonDto>>(contactJson);
+                                    if (list != null)
+                                    {
+                                        await ProcessContactDiffAsync(list);
+                                    }
+                                }
+                            }
+                            catch (Exception exFetch)
+                            {
+                                Debug.WriteLine("Fetch contact list error: " + exFetch);
+                            }
+
+                            // 拉取所有好友申请 → 更新列表和Badge
+                            try
+                            {
+                                var recentUtc = DateTimeOffset.UtcNow.AddDays(-30).ToUnixTimeSeconds();
+                                var allRequests = await FetchContactRequestsAsync(recentUtc, DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+                                var pending = allRequests.Where(r => r.HandledStatus == 0).ToList();
+                                var allItems = allRequests.ToList();
+
+                                var app = Application.Current as App;
+                                if (app == null) goto SkipBadgeUpdate;
+
+                                var existingIds = new HashSet<string>(app.NewContactRequestInfoList.Select(x => x.RequestId));
+                                var newIds = new HashSet<string>(allItems.Select(r => r.RequestId));
+
+                                var newEntries = new List<Class_NewContactRequestInfo>();
+                                var imageBase64Map = new Dictionary<string, string>();
+                                foreach (var req in allItems)
+                                {
+                                    if (existingIds.Contains(req.RequestId)) continue;
+
+                                    var info = new Class_NewContactRequestInfo
+                                    {
+                                        ContactId = req.FromUser,
+                                        RequestId = req.RequestId,
+                                        FirstMessage = req.FirstMessage,
+                                        RequestUtc = req.RequestUtc,
+                                        RequestTime = FormatRequestTime(req.RequestUtc, req.HandledStatus),
+                                        HandledStatus = req.HandledStatus
+                                    };
+
+                                    var userInfoJson = await FetchUserInfoAsync(targetUserId: req.FromUser);
+                                    if (!string.IsNullOrEmpty(userInfoJson))
+                                    {
+                                        try
+                                        {
+                                            using var doc = System.Text.Json.JsonDocument.Parse(userInfoJson);
+                                            var root = doc.RootElement;
+                                            if (root.TryGetProperty("UserName", out var nameProp))
+                                                info.ContactName = nameProp.GetString() ?? req.FromUser;
+                                            if (root.TryGetProperty("UserKeyName", out var keyProp))
+                                                info.ContactKeyName = keyProp.GetString() ?? string.Empty;
+                                            if (root.TryGetProperty("UserCustomText", out var customProp))
+                                                info.ContactCustomText = customProp.GetString() ?? string.Empty;
+                                            if (root.TryGetProperty("UserImage", out var imgProp))
+                                            {
+                                                var b64 = imgProp.GetString();
+                                                if (!string.IsNullOrEmpty(b64))
+                                                    imageBase64Map[req.RequestId] = b64;
+                                            }
+                                        }
+                                        catch (Exception exParse)
+                                        {
+                                            Debug.WriteLine("Parse userInfo for request error: " + exParse);
+                                        }
+                                    }
+
+                                    info.DisplayName = !string.IsNullOrEmpty(info.RemarkForContact) ? info.RemarkForContact : (info.ContactName ?? info.ContactId);
+                                    newEntries.Add(info);
+                                }
+
+                                await Dispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Normal, async () =>
+                                {
+                                    if (pending.Count > 0)
+                                    {
+                                        NewContactRequestsCountBadge.Value = pending.Count;
+                                        NewContactRequestsCountBadge.Visibility = Visibility.Visible;
+                                    }
+                                    else
+                                    {
+                                        NewContactRequestsCountBadge.Value = 0;
+                                        NewContactRequestsCountBadge.Visibility = Visibility.Collapsed;
+                                    }
+
+                                    for (int i = app.NewContactRequestInfoList.Count - 1; i >= 0; i--)
+                                    {
+                                        if (!newIds.Contains(app.NewContactRequestInfoList[i].RequestId))
+                                            app.NewContactRequestInfoList.RemoveAt(i);
+                                    }
+
+                                    foreach (var entry in newEntries)
+                                    {
+                                        if (imageBase64Map.TryGetValue(entry.RequestId, out var b64))
+                                        {
+                                            try
+                                            {
+                                                var bytes = Convert.FromBase64String(b64);
+                                                var stream = new Windows.Storage.Streams.InMemoryRandomAccessStream();
+                                                await stream.WriteAsync(bytes.AsBuffer());
+                                                stream.Seek(0);
+                                                var bmp = new BitmapImage();
+                                                await bmp.SetSourceAsync(stream);
+                                                entry.ContactImage = bmp;
+                                            }
+                                            catch { }
+                                        }
+                                        app.NewContactRequestInfoList.Add(entry);
+                                    }
+                                });
+
+                                SkipBadgeUpdate:;
+                            }
+                            catch (Exception exBadge)
+                            {
+                                Debug.WriteLine("Update contact requests badge error: " + exBadge);
+                            }
+
+                            // 使用 Dispatcher 更新 UI 或 ObservableCollection（其他逻辑）
                             await Dispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Normal, () =>
                             {
-                                // 占位：目前不做任何 UI 更新
+                                // 占位：目前不做任何其它 UI 更新
                                 //Debug.WriteLine("Message receive tick");
                             });
 
@@ -157,24 +713,24 @@ namespace YunhaiUWP.Pages
 
         private void RefreshNavMainListGridVisibility()
         {
-            
-                if (ActualWidth >= 700)
+
+            if (ActualWidth >= 700)
+            {
+                NavMainListGrid.Visibility = Visibility.Visible;
+            }
+            else if (ActualWidth > 0)
+            {
+                if (ContentContainer.Children.Count() == 0)
                 {
+                    //ContentBkg.Visibility = Visibility.Collapsed;
                     NavMainListGrid.Visibility = Visibility.Visible;
                 }
-                else if (ActualWidth > 0)
+                else
                 {
-                    if (ContentContainer.Children.Count() == 0)
-                    {
-                        //ContentBkg.Visibility = Visibility.Collapsed;
-                        NavMainListGrid.Visibility = Visibility.Visible;
-                    }
-                    else
-                    {
-                        //ContentBkg.Visibility = Visibility.Collapsed;
-                        NavMainListGrid.Visibility = Visibility.Collapsed;
-                    }
+                    //ContentBkg.Visibility = Visibility.Collapsed;
+                    NavMainListGrid.Visibility = Visibility.Collapsed;
                 }
+            }
 
             if (ContentContainer.Children.Count() == 0)
             {
@@ -193,7 +749,7 @@ namespace YunhaiUWP.Pages
             if (ActualWidth >= 700) // Wide Split
             {
                 NavMainListGrid.Width = 350;
-                
+
                 NavigationButtons.HorizontalAlignment = HorizontalAlignment.Center;
                 NavigationButtons.VerticalAlignment = VerticalAlignment.Bottom;
                 NavigationButtons.Orientation = Orientation.Horizontal;
@@ -231,7 +787,7 @@ namespace YunhaiUWP.Pages
 
                 ContentOutline.Margin = new Thickness(0, 0, 0, 0);
 
-                
+
 
                 //半模态弹窗 底部停靠，上方留空。
                 GridForSheet.MaxWidth = 700;
@@ -297,12 +853,7 @@ namespace YunhaiUWP.Pages
 
         private void Menu_NewChat_Click(object sender, RoutedEventArgs e)
         {
-            NewChatGroup("New "+DateTime.Now.ToString(), (Application.Current as App).CurrentUserInfo.UserId);
-        }
-
-        private void Menu_AddFriend_Click(object sender, RoutedEventArgs e)
-        {
-            (Application.Current as App).ContactInfoList.Add(new Class_ContactInfo() { ContactId = DateTime.Now.ToString() + " User", ContactName = DateTime.Now.Ticks.ToString(), ContactImage = new Windows.UI.Xaml.Media.Imaging.BitmapImage(new Uri("ms-appx:///Assets/111.png")) });
+            NewChatGroup("New " + DateTime.Now.ToString(), (Application.Current as App).CurrentUserInfo.UserId);
         }
 
         private void Menu_ScanQRCode_Click(object sender, RoutedEventArgs e)
@@ -329,7 +880,7 @@ namespace YunhaiUWP.Pages
         private void ContentContainerNavigator(Type PageType = null, String str = "")
         {
             //此处实现后台管理。
-            if (PageType == null || str == null || str == "")
+            if (PageType == null || ((PageType == typeof(ChatContentView) || PageType == typeof(ContactDetailView)) && (str == "" || str == null)))
             {
                 return;
             }
@@ -375,13 +926,14 @@ namespace YunhaiUWP.Pages
                     }
                 }
 
-                
+
 
                 //新增Frame
                 Class_BackgroundChatInfo ContentChatInfo = new Class_BackgroundChatInfo { ChatId = str, frame = new Frame() };
                 //Class_ChatGroupInfo ChatGroupInfo = (Application.Current as App).ChatGroupInfo.FirstOrDefault(x => x.str == str);
 
                 var ContentFrame = ContentChatInfo.frame;
+                ContentFrame.CornerRadius = new CornerRadius(1);
                 ContentFrame.Navigate(typeof(ChatContentView));
                 (ContentFrame.Content as ChatContentView).LoadChatContent(str);
                 //ContentFrame.Transitions.Add(new PopupThemeTransition());
@@ -390,21 +942,32 @@ namespace YunhaiUWP.Pages
                 ContentContainer.Children.Add(ContentFrame);
                 Page_SizeChanged(null, null);
             }
-            else if(PageType == typeof(ContactDetailView))
+            else if (PageType == typeof(ContactDetailView))
             {
                 ChatList_ListView.SelectedIndex = -1;
-                if(str == (Application.Current as App).CurrentUserInfo.UserId)
+                if (str == (Application.Current as App).CurrentUserInfo.UserId)
                 {
                     ContactList_ListView.SelectedIndex = -1;
                 }
 
                 var ContentFrame = new Frame();
+                ContentFrame.CornerRadius = new CornerRadius(1);
                 ContentFrame.Navigate(typeof(ContactDetailView));
                 (ContentFrame.Content as ContactDetailView).LoadContact(str);
                 ContentContainer.Children.Add(ContentFrame);
                 Page_SizeChanged(null, null);
             }
+            else
+            {
+                ChatList_ListView.SelectedIndex = -1;
+                ContactList_ListView.SelectedIndex = -1;
 
+                var ContentFrame = new Frame();
+                ContentFrame.CornerRadius = new CornerRadius(1);
+                ContentFrame.Navigate(PageType);
+                ContentContainer.Children.Add(ContentFrame);
+                Page_SizeChanged(null, null);
+            }
 
         }
 
@@ -419,7 +982,11 @@ namespace YunhaiUWP.Pages
             if (ContentContainer.Children.Count() != 0)
             {
                 var currentContent = (ContentContainer.Children[0] as Frame);
-                if (currentContent.Content.GetType() == typeof(ChatContentView) && (currentContent.Content as ChatContentView).TryGoBack() == 1)
+                if(currentContent.CanGoBack)
+                {
+                    currentContent.GoBack();
+                }
+                else if (currentContent.Content.GetType() == typeof(ChatContentView) && (currentContent.Content as ChatContentView).TryGoBack() == 1)
                 {
                     ContentContainer.Children.RemoveAt(0);
                 }
@@ -459,12 +1026,8 @@ namespace YunhaiUWP.Pages
 
         private void ContactList_ListView_ItemClick(object sender, ItemClickEventArgs e)
         {
-
-        }
-
-        private void ContactList_ListView_ItemClick_1(object sender, ItemClickEventArgs e)
-        {
-
+            ContentContainerNavigator(typeof(ContactDetailView), (e.ClickedItem as Class_ContactInfo).ContactId);
+            //Trace.WriteLine(((e.ClickedItem as Class_ContactInfo).ContactId, (e.ClickedItem as Class_ContactInfo).ContactName));
         }
 
         private void CloseSheetFrameButton_Click(object sender, RoutedEventArgs e)
@@ -488,7 +1051,7 @@ namespace YunhaiUWP.Pages
 
         private TaskCompletionSource<bool> _sheetTcs;
 
-        public async Task ShowSheetAsync(Type pageType = null)
+        public async Task ShowSheetAsync(Type pageType = null, object target = null)
         {
             // 如果已有未完成的 sheet，先尝试取消/完成它
             if (_sheetTcs != null && !_sheetTcs.Task.IsCompleted)
@@ -497,7 +1060,7 @@ namespace YunhaiUWP.Pages
             }
 
             GridForSheetBackground.Visibility = Visibility.Visible;
-            SheetFrame.Navigate(pageType ?? typeof(BlankPage), null, new SuppressNavigationTransitionInfo());
+            SheetFrame.Navigate(pageType ?? typeof(BlankPage), target, new SuppressNavigationTransitionInfo());
 
             GridForSheetTranslate.Y = ActualHeight - GridForSheet.ActualOffset.Y;
             ShowSheetStory.Begin();
@@ -536,9 +1099,9 @@ namespace YunhaiUWP.Pages
             {
                 GridForSheetTranslate.Y = _sheetInitialOffsetY + deltaY;
             }
-            else if(deltaY < 0)
+            else if (deltaY < 0)
             {
-                if(ActualWidth >= 700)
+                if (ActualWidth >= 700)
                 {
                     double a = ActualHeight * 0.1;
                     double mY = -(a * (-1 / (Math.Abs(deltaY - 0) / a + 1) + 1)) + 0;
@@ -555,8 +1118,8 @@ namespace YunhaiUWP.Pages
         private void SheetCommandBar_ManipulationCompleted(object sender, ManipulationCompletedRoutedEventArgs e)
         {
             double deltaY = e.Position.Y - _sheetInitialMouseY;
-            Trace.WriteLine((e.Velocities.Linear.Y, GridForSheet.ActualOffset.Y));
-            if (e.Velocities.Linear.Y > 0 || deltaY > 0.4 * ActualHeight)
+            //Trace.WriteLine((e.Velocities.Linear.Y, GridForSheet.ActualOffset.Y));
+            if (e.Velocities.Linear.Y > 1 || deltaY > 0.4 * ActualHeight)
             {
                 HideSheetKeyFrameY.Value = ActualHeight - GridForSheet.ActualOffset.Y;
                 HideSheetExponentialEase.Exponent = (e.Velocities.Linear.Y) * 4;
@@ -567,6 +1130,11 @@ namespace YunhaiUWP.Pages
             {
                 ShowSheetStory.Begin();
             }
+        }
+
+        private void Button_GoToNewContactRequests_Click(object sender, RoutedEventArgs e)
+        {
+            ContentContainerNavigator(typeof(NewContactPages.NewContactRequests), "");
         }
 
         /*private void MyDetail_Back_Click(object sender, RoutedEventArgs e)

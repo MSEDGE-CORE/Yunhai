@@ -13,6 +13,12 @@ var builder = WebApplication.CreateBuilder(args);
 // Add services to the container.
 
 builder.Services.AddControllers();
+// Configure JSON options to accept camelCase payloads from the client and be case‑insensitive
+builder.Services.ConfigureHttpJsonOptions(options =>
+{
+    options.SerializerOptions.PropertyNamingPolicy = null;
+    options.SerializerOptions.PropertyNameCaseInsensitive = true;
+});
 // Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
 builder.Services.AddOpenApi();
 
@@ -144,13 +150,15 @@ app.MapPost("/api/getUserInfo", async (HttpContext http) =>
     // 如果请求目标是自己，包含 Friends、
     if (string.Equals(requester.UserId, target.UserId, StringComparison.OrdinalIgnoreCase))
     {
-        info.UserContacts = target.UserContacts ?? string.Empty;
+        info.UserContacts = string.Empty;
         info.UserPassword = null;
+        info.RemarkForContact = string.Empty;
     }
     else
     {
         info.UserContacts = null;
         info.UserPassword = null;
+        info.RemarkForContact = UserStore.GetRemark(requester.UserId, target.UserId);
     }
 
     return Results.Json(info);
@@ -166,6 +174,106 @@ app.MapPost("/api/getUserKeyNameChangeableTick", async (HttpContext http) =>
     var tick = UserStore.GetUserKeyNameChangeableTick(req.UserId, req.Password);
     // 返回 JSON: { Time }
     return Results.Json(new { KeyNameCoolDownUtc = tick });
+});
+
+// 获取联系人列表 JSON：{ UserId, Password } -> { ContactJson }
+app.MapPost("/api/getContactListJson", async (HttpContext http) =>
+{
+    var req = await http.Request.ReadFromJsonAsync<GetContactJsonRequest>();
+    if (req == null)
+        return Results.BadRequest();
+
+    var json = UserStore.GetContactListJson(req.UserId, req.Password);
+    return Results.Json(new { ContactJson = json });
+});
+
+// 搜索用户：精确搜索 Email 再 KeyName，返回匹配的用户列表
+app.MapPost("/api/searchUsers", async (HttpContext http) =>
+{
+    var req = await http.Request.ReadFromJsonAsync<SearchUsersRequest>();
+    if (req == null)
+        return Results.BadRequest();
+
+    var list = UserStore.SearchUsers(req.UserId, req.Password, req.TargetSearch);
+    return Results.Json(list);
+});
+
+// 发送好友申请：{UserId, Password, TargetKeyName/TargetEmail/TargetQRCodeId, FirstMessage} -> { RequestId }
+app.MapPost("/api/sendContactRequest", async (HttpContext http) =>
+{
+    var req = await http.Request.ReadFromJsonAsync<SendContactRequestRequest>();
+    if (req == null)
+        return Results.BadRequest();
+
+    var requestId = UserStore.AddContactRequestEntry(req.UserId, req.Password, req.TargetKeyName, req.TargetEmail, req.TargetQRCodeId, req.FirstMessage);
+    if (string.IsNullOrEmpty(requestId))
+        return Results.BadRequest();
+    if (requestId == "already_contact")
+        return Results.Json(new { RequestId = requestId, AlreadyContact = true });
+    return Results.Json(new { RequestId = requestId });
+});
+
+// 拉取好友申请：{userId,password,currentUtc,lastUtc} -> [{RequestId, FromUser, FirstMessage, RequestUtc}]
+app.MapPost("/api/getContactRequests", async (HttpContext http) =>
+{
+    var req = await http.Request.ReadFromJsonAsync<GetContactRequestsRequest>();
+    if (req == null)
+        return Results.BadRequest();
+
+    var list = UserStore.GetContactRequestsFor(req.UserId, req.Password, req.LastUtc, req.CurrentUtc);
+    return Results.Json(list);
+});
+
+// 处理好友申请：{userId,password,requestId,requestResponse} -> { Success }
+app.MapPost("/api/handleContactRequests", async (HttpContext http) =>
+{
+    var req = await http.Request.ReadFromJsonAsync<HandleContactRequestRequest>();
+    if (req == null)
+        return Results.BadRequest();
+
+    var ok = UserStore.HandleContactRequest(req.UserId, req.Password, req.RequestId, req.RequestResponse);
+    return Results.Json(new { Success = ok });
+});
+
+// 设置备注：{UserId, Password, TargetUserId, TargetUserRemark} -> { Success }
+app.MapPost("/api/setRemarkForUser", async (HttpContext http) =>
+{
+    var req = await http.Request.ReadFromJsonAsync<SetRemarkForUserRequest>();
+    if (req == null)
+        return Results.BadRequest();
+
+    var ok = UserStore.SetRemark(req.UserId, req.Password, req.TargetUserId, req.TargetUserRemark);
+    return Results.Json(new { Success = ok });
+});
+
+// 删除联系人：{UserId, Password, TargetUserId} -> { Success }
+app.MapPost("/api/deleteContact", async (HttpContext http) =>
+{
+    var req = await http.Request.ReadFromJsonAsync<DeleteContactRequest>();
+    if (req == null)
+        return Results.BadRequest();
+
+    var ok = UserStore.DeleteContact(req.UserId, req.Password, req.TargetUserId);
+    return Results.Json(new { Success = ok });
+});
+
+// 创建本人二维码（占位）：{userID,password,withValidPeriod} -> { QRcodeBase64, QRCodeValidUtc }
+app.MapPost("/api/createUserQRCode", async (HttpContext http) =>
+{
+    var req = await http.Request.ReadFromJsonAsync<CreateUserQRCodeRequest>();
+    if (req == null)
+        return Results.BadRequest();
+
+    var user = UserStore.VerifyCredentialsById(req.UserId, req.Password);
+    if (user == null)
+        return Results.StatusCode(401);
+
+    string qrBase64 = string.Empty;
+    string validUtc = string.Empty;
+    if (req.WithValidPeriod)
+        validUtc = DateTimeOffset.UtcNow.AddDays(7).UtcDateTime.ToString("o");
+
+    return Results.Json(new { QRcodeBase64 = qrBase64, QRCodeValidUtc = validUtc });
 });
 
 app.Run();

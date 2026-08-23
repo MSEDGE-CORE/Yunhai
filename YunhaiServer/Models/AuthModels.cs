@@ -27,9 +27,7 @@ public record EditUserDetailsRequest(string UserId, string Password, string? Use
 
 public record EditUserDetailsResult
 {
-    [JsonPropertyName("Success")]
     public bool Success { get; init; }
-    [JsonPropertyName("EmailExists")]
     public bool EmailExists { get; init; }
 }
 
@@ -38,15 +36,20 @@ public record EditUserImportantRequest(string UserId, string Password, string? U
 // 请求 DTO：获取 KeyName 可更改时间
 public record GetKeyNameChangeableRequest(string UserId, string Password);
 
+public record GetContactJsonRequest(string UserId, string Password);
+public record SearchUsersRequest(string UserId, string Password, string? TargetSearch);
+public record SendContactRequestRequest(string UserId, string Password, string? TargetKeyName, string? TargetEmail, string? TargetQRCodeId, string FirstMessage);
+public record GetContactRequestsRequest(string UserId, string Password, long CurrentUtc, long LastUtc);
+public record HandleContactRequestRequest(string UserId, string Password, string RequestId, bool RequestResponse);
+public record SetRemarkForUserRequest(string UserId, string Password, string TargetUserId, string? TargetUserRemark);
+public record DeleteContactRequest(string UserId, string Password, string TargetUserId);
+public record CreateUserQRCodeRequest(string UserId, string Password, bool WithValidPeriod);
+
 public record EditUserImportantResult
 {
-    [JsonPropertyName("Success")]
     public bool Success { get; init; }
-    [JsonPropertyName("KeyNameExists")]
     public bool KeyNameExists { get; init; }
-    [JsonPropertyName("KeyNameInCoolDown")]
     public bool KeyNameInCoolDown { get; init; }
-    [JsonPropertyName("KeyNameCoolDownUtc")]
     public string KeyNameCoolDownUtc { get; init; } = string.Empty;
 }
 
@@ -111,6 +114,78 @@ CREATE TABLE IF NOT EXISTS Users (
                 cmd.ExecuteNonQuery();
             }
 
+            // ensure ContactRequests table exists
+            using (var cmd = conn.CreateCommand())
+            {
+                cmd.CommandText = @"
+CREATE TABLE IF NOT EXISTS ContactRequests (
+  RequestId TEXT PRIMARY KEY,
+  FromUserId TEXT NOT NULL,
+  ToUserId TEXT NOT NULL,
+  FirstMessage TEXT,
+  RequestUnix INTEGER NOT NULL,
+  Handled INTEGER DEFAULT 0,
+  Response INTEGER DEFAULT 0
+);";
+                cmd.ExecuteNonQuery();
+            }
+
+            // ensure Remarks table exists
+            using (var cmd = conn.CreateCommand())
+            {
+                cmd.CommandText = @"
+CREATE TABLE IF NOT EXISTS Remarks (
+  UserId TEXT NOT NULL,
+  TargetUserId TEXT NOT NULL,
+  Remark TEXT,
+  PRIMARY KEY (UserId, TargetUserId)
+);";
+                cmd.ExecuteNonQuery();
+            }
+
+            // ensure ContactList table exists
+            using (var cmd = conn.CreateCommand())
+            {
+                cmd.CommandText = @"
+CREATE TABLE IF NOT EXISTS ContactList (
+  UserId TEXT NOT NULL,
+  FriendId TEXT NOT NULL,
+  PRIMARY KEY (UserId, FriendId)
+);";
+                cmd.ExecuteNonQuery();
+            }
+
+            // migrate existing UserContacts JSON into ContactList table
+            using (var cmd = conn.CreateCommand())
+            {
+                cmd.CommandText = "SELECT UserId, UserContacts FROM Users WHERE UserContacts IS NOT NULL AND UserContacts != '' AND UserContacts != '" + EncodeDbField("[]") + "'";
+                using var reader = cmd.ExecuteReader();
+                while (reader.Read())
+                {
+                    var uid = reader.GetString(0);
+                    var raw = reader.IsDBNull(1) ? string.Empty : reader.GetString(1);
+                    var json = DecodeDbField(raw);
+                    if (string.IsNullOrEmpty(json)) continue;
+                    List<Class_ContactJson> list;
+                    try { list = JsonSerializer.Deserialize<List<Class_ContactJson>>(json) ?? new List<Class_ContactJson>(); }
+                    catch { continue; }
+                    foreach (var c in list)
+                    {
+                        if (string.IsNullOrEmpty(c.UserId)) continue;
+                        using var ins = conn.CreateCommand();
+                        ins.CommandText = "INSERT OR IGNORE INTO ContactList (UserId, FriendId) VALUES (@uid, @fid)";
+                        ins.Parameters.AddWithValue("@uid", uid);
+                        ins.Parameters.AddWithValue("@fid", c.UserId);
+                        ins.ExecuteNonQuery();
+                    }
+                    // clear the old JSON field
+                    using var clr = conn.CreateCommand();
+                    clr.CommandText = "UPDATE Users SET UserContacts = '' WHERE UserId = @uid";
+                    clr.Parameters.AddWithValue("@uid", uid);
+                    clr.ExecuteNonQuery();
+                }
+            }
+
             // ensure column exists for older DBs
             using (var cmd = conn.CreateCommand())
             {
@@ -120,6 +195,24 @@ CREATE TABLE IF NOT EXISTS Users (
                 while (reader.Read())
                 {
                     columns.Add(reader.GetString(1));
+                }
+                if (!columns.Contains("UserContacts"))
+                {
+                    using var alter = conn.CreateCommand();
+                    alter.CommandText = "ALTER TABLE Users ADD COLUMN UserContacts TEXT DEFAULT '';";
+                    alter.ExecuteNonQuery();
+                }
+                if (!columns.Contains("UserImageBase64"))
+                {
+                    using var alter = conn.CreateCommand();
+                    alter.CommandText = "ALTER TABLE Users ADD COLUMN UserImageBase64 TEXT DEFAULT '';";
+                    alter.ExecuteNonQuery();
+                }
+                if (!columns.Contains("UserKeyName"))
+                {
+                    using var alter = conn.CreateCommand();
+                    alter.CommandText = "ALTER TABLE Users ADD COLUMN UserKeyName TEXT DEFAULT '';";
+                    alter.ExecuteNonQuery();
                 }
                 if (!columns.Contains("KeyNameLastChangedUnix"))
                 {
@@ -278,7 +371,7 @@ VALUES (@id,@email,@username,@hash,@salt,@iterations,@custom,@friends,@image,@ke
             cmd.Parameters.AddWithValue("@salt", salt);
             cmd.Parameters.AddWithValue("@iterations", iterations);
             cmd.Parameters.AddWithValue("@custom", EncodeDbField(string.Empty));
-            cmd.Parameters.AddWithValue("@friends", JsonSerializer.Serialize(new List<string>()));
+            cmd.Parameters.AddWithValue("@friends", EncodeDbField(string.Empty));
             cmd.Parameters.AddWithValue("@image", string.Empty);
             cmd.Parameters.AddWithValue("@key", EncodeDbField(keyName));
             cmd.Parameters.AddWithValue("@keychanged", 0);
@@ -511,6 +604,296 @@ VALUES (@id,@email,@username,@hash,@salt,@iterations,@custom,@friends,@image,@ke
         var hash = pbkdf2.GetBytes(expectedHash.Length);
         return CryptographicOperations.FixedTimeEquals(hash, expectedHash);
     }
+
+    // Contacts and requests handling
+    public class Class_ContactJson
+    {
+        public string UserId { get; set; } = string.Empty;
+    }
+
+    // DTO for contact info with remark
+    public class ContactInfoDto
+    {
+        public string UserId { get; set; } = string.Empty;
+    }
+
+    // Returns JSON string of contacts from ContactList table (empty if none)
+    public static string GetContactListJson(string userId, string password)
+    {
+        EnsureInitialized();
+        lock (_lock)
+        {
+            var user = VerifyCredentialsById(userId, password);
+            if (user == null) return string.Empty;
+
+            var result = new List<object>();
+            var connString = new SqliteConnectionStringBuilder { DataSource = DbPath }.ToString();
+            using var conn = new SqliteConnection(connString);
+            conn.Open();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = "SELECT FriendId FROM ContactList WHERE UserId=@uid";
+            cmd.Parameters.AddWithValue("@uid", user.UserId);
+            using var reader = cmd.ExecuteReader();
+            while (reader.Read())
+            {
+                result.Add(new { UserId = reader.GetString(0) });
+            }
+            return JsonSerializer.Serialize(result);
+        }
+    }
+
+    public static List<Class_UserInfo> SearchUsers(string userId, string password, string? targetSearch)
+    {
+        EnsureInitialized();
+        lock (_lock)
+        {
+            var user = VerifyCredentialsById(userId, password);
+            if (user == null) return new List<Class_UserInfo>();
+
+            var results = new List<Class_UserInfo>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (!string.IsNullOrEmpty(targetSearch))
+            {
+                var foundByEmail = GetByEmail(targetSearch!);
+                if (foundByEmail != null && seen.Add(foundByEmail.UserId))
+                    results.Add(RecordToUserInfo(foundByEmail));
+                var foundByKeyName = GetByKeyName(targetSearch!);
+                if (foundByKeyName != null && seen.Add(foundByKeyName.UserId))
+                    results.Add(RecordToUserInfo(foundByKeyName));
+            }
+            return results;
+        }
+    }
+
+    private static Class_UserInfo RecordToUserInfo(UserRecord r)
+    {
+        return new Class_UserInfo
+        {
+            UserId = r.UserId,
+            UserEmail = r.Email,
+            UserKeyName = r.UserKeyName,
+            UserName = r.UserName,
+            UserCustomText = r.UserCustomText,
+            UserImage = string.IsNullOrEmpty(r.UserImageBase64) ? null : r.UserImageBase64
+        };
+    }
+
+    // Get remark text that userId set for targetUserId, empty if none
+    public static string GetRemark(string userId, string targetUserId)
+    {
+        EnsureInitialized();
+        if (string.IsNullOrEmpty(userId) || string.IsNullOrEmpty(targetUserId)) return string.Empty;
+        var connString = new SqliteConnectionStringBuilder { DataSource = DbPath }.ToString();
+        using var conn = new SqliteConnection(connString);
+        conn.Open();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT Remark FROM Remarks WHERE UserId=@uid AND TargetUserId=@tid LIMIT 1";
+        cmd.Parameters.AddWithValue("@uid", userId);
+        cmd.Parameters.AddWithValue("@tid", targetUserId);
+        using var reader = cmd.ExecuteReader();
+        if (reader.Read())
+        {
+            return reader.IsDBNull(0) ? string.Empty : reader.GetString(0);
+        }
+        return string.Empty;
+    }
+
+    public static bool SetRemark(string userId, string password, string targetUserId, string? remark)
+    {
+        EnsureInitialized();
+        lock (_lock)
+        {
+            var user = VerifyCredentialsById(userId, password);
+            if (user == null) return false;
+            if (string.IsNullOrEmpty(targetUserId)) return false;
+
+            var connString = new SqliteConnectionStringBuilder { DataSource = DbPath }.ToString();
+            using var conn = new SqliteConnection(connString);
+            conn.Open();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = @"INSERT INTO Remarks (UserId, TargetUserId, Remark) VALUES (@uid, @tid, @remark)
+                                ON CONFLICT(UserId, TargetUserId) DO UPDATE SET Remark = @remark";
+            cmd.Parameters.AddWithValue("@uid", userId);
+            cmd.Parameters.AddWithValue("@tid", targetUserId);
+            cmd.Parameters.AddWithValue("@remark", string.IsNullOrEmpty(remark) ? (object)DBNull.Value : remark);
+            cmd.ExecuteNonQuery();
+            return true;
+        }
+    }
+
+    public static bool DeleteContact(string userId, string password, string targetUserId)
+    {
+        EnsureInitialized();
+        lock (_lock)
+        {
+            var user = VerifyCredentialsById(userId, password);
+            if (user == null) return false;
+            if (string.IsNullOrEmpty(targetUserId)) return false;
+
+            var connString = new SqliteConnectionStringBuilder { DataSource = DbPath }.ToString();
+            using var conn = new SqliteConnection(connString);
+            conn.Open();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = "DELETE FROM ContactList WHERE UserId=@uid AND FriendId=@fid";
+            cmd.Parameters.AddWithValue("@uid", userId);
+            cmd.Parameters.AddWithValue("@fid", targetUserId);
+            cmd.ExecuteNonQuery();
+
+            using var cmd2 = conn.CreateCommand();
+            cmd2.CommandText = "DELETE FROM ContactList WHERE UserId=@fid AND FriendId=@uid";
+            cmd2.Parameters.AddWithValue("@fid", targetUserId);
+            cmd2.Parameters.AddWithValue("@uid", userId);
+            cmd2.ExecuteNonQuery();
+
+            return true;
+        }
+    }
+
+    public static string AddContactRequestEntry(string userId, string password, string? targetKeyName, string? targetEmail, string? targetQRCodeId, string firstMessage)
+    {
+        EnsureInitialized();
+        lock (_lock)
+        {
+            var requester = VerifyCredentialsById(userId, password);
+            if (requester == null) return string.Empty;
+
+            UserRecord? target = null;
+            if (!string.IsNullOrEmpty(targetKeyName)) target = GetByKeyName(targetKeyName!);
+            else if (!string.IsNullOrEmpty(targetEmail)) target = GetByEmail(targetEmail!);
+            // QRCode handling placeholder
+            if (target == null) return string.Empty;
+
+            if (string.Equals(requester.UserId, target.UserId, StringComparison.OrdinalIgnoreCase)) return "already_contact";
+            if (IsAlreadyFriend(requester.UserId, target.UserId)) return "already_contact";
+
+            var requestId = Guid.NewGuid().ToString();
+            var nowUnix = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+
+            var connString = new SqliteConnectionStringBuilder { DataSource = DbPath }.ToString();
+            using var conn = new SqliteConnection(connString);
+            conn.Open();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = "INSERT INTO ContactRequests (RequestId,FromUserId,ToUserId,FirstMessage,RequestUnix) VALUES (@id,@from,@to,@msg,@u)";
+            cmd.Parameters.AddWithValue("@id", requestId);
+            cmd.Parameters.AddWithValue("@from", requester.UserId);
+            cmd.Parameters.AddWithValue("@to", target.UserId);
+            cmd.Parameters.AddWithValue("@msg", EncodeDbField(firstMessage ?? string.Empty));
+            cmd.Parameters.AddWithValue("@u", nowUnix);
+            cmd.ExecuteNonQuery();
+            return requestId;
+        }
+    }
+
+    public static List<Dictionary<string, object>> GetContactRequestsFor(string userId, string password, long lastUtc, long currentUtc)
+    {
+        EnsureInitialized();
+        lock (_lock)
+        {
+            var user = VerifyCredentialsById(userId, password);
+            if (user == null) return new List<Dictionary<string, object>>();
+
+            var results = new List<Dictionary<string, object>>();
+            var connString = new SqliteConnectionStringBuilder { DataSource = DbPath }.ToString();
+            using var conn = new SqliteConnection(connString);
+            conn.Open();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = "SELECT RequestId,FromUserId,FirstMessage,RequestUnix,Handled,Response FROM ContactRequests WHERE ToUserId = @to AND RequestUnix >= @last AND RequestUnix <= @now";
+            cmd.Parameters.AddWithValue("@to", user.UserId);
+            cmd.Parameters.AddWithValue("@last", lastUtc);
+            cmd.Parameters.AddWithValue("@now", currentUtc);
+            using var reader = cmd.ExecuteReader();
+            while (reader.Read())
+            {
+                var handled = reader.GetInt32(4);
+                var response = reader.GetInt32(5);
+                int handledStatus = handled == 0 ? 0 : (response == 1 ? 1 : -1);
+                var dict = new Dictionary<string, object>
+                {
+                    ["RequestId"] = reader.GetString(0),
+                    ["FromUser"] = reader.GetString(1),
+                    ["FirstMessage"] = reader.IsDBNull(2) ? string.Empty : DecodeDbField(reader.GetString(2)),
+                    ["RequestUtc"] = reader.GetInt64(3),
+                    ["HandledStatus"] = handledStatus
+                };
+                results.Add(dict);
+            }
+            return results;
+        }
+    }
+
+    public static bool HandleContactRequest(string userId, string password, string requestId, bool response)
+    {
+        EnsureInitialized();
+        lock (_lock)
+        {
+            var user = VerifyCredentialsById(userId, password);
+            if (user == null) return false;
+
+            var connString = new SqliteConnectionStringBuilder { DataSource = DbPath }.ToString();
+            using var conn = new SqliteConnection(connString);
+            conn.Open();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = "SELECT FromUserId,ToUserId,Handled FROM ContactRequests WHERE RequestId = @id LIMIT 1";
+            cmd.Parameters.AddWithValue("@id", requestId);
+            using var reader = cmd.ExecuteReader();
+            if (!reader.Read()) return false;
+            var fromUser = reader.GetString(0);
+            var toUser = reader.GetString(1);
+            var handled = reader.GetInt32(2);
+            if (!string.Equals(toUser, user.UserId, StringComparison.OrdinalIgnoreCase)) return false;
+            if (handled != 0) return false;
+            reader.Close();
+
+            using var upd = conn.CreateCommand();
+            upd.CommandText = "UPDATE ContactRequests SET Handled = 1, Response = @resp WHERE RequestId = @id";
+            upd.Parameters.AddWithValue("@resp", response ? 1 : 0);
+            upd.Parameters.AddWithValue("@id", requestId);
+            upd.ExecuteNonQuery();
+
+            if (response)
+            {
+                // add each other as contacts
+                AddFriendInternal(user.UserId, fromUser);
+                AddFriendInternal(fromUser, user.UserId);
+            }
+
+            return true;
+        }
+    }
+
+    private static void AddFriendInternal(string userId, string friendId)
+    {
+        EnsureInitialized();
+        lock (_lock)
+        {
+            if (string.IsNullOrEmpty(userId) || string.IsNullOrEmpty(friendId)) return;
+            var connString = new SqliteConnectionStringBuilder { DataSource = DbPath }.ToString();
+            using var conn = new SqliteConnection(connString);
+            conn.Open();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = "INSERT OR IGNORE INTO ContactList (UserId, FriendId) VALUES (@uid, @fid)";
+            cmd.Parameters.AddWithValue("@uid", userId);
+            cmd.Parameters.AddWithValue("@fid", friendId);
+            cmd.ExecuteNonQuery();
+        }
+    }
+
+    public static bool IsAlreadyFriend(string userId, string friendId)
+    {
+        EnsureInitialized();
+        lock (_lock)
+        {
+            var connString = new SqliteConnectionStringBuilder { DataSource = DbPath }.ToString();
+            using var conn = new SqliteConnection(connString);
+            conn.Open();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = "SELECT 1 FROM ContactList WHERE UserId=@uid AND FriendId=@fid LIMIT 1";
+            cmd.Parameters.AddWithValue("@uid", userId);
+            cmd.Parameters.AddWithValue("@fid", friendId);
+            using var reader = cmd.ExecuteReader();
+            return reader.Read();
+        }
+    }
 }
 
 // DTOs for getUserInfo
@@ -528,4 +911,5 @@ public class Class_UserInfo
     public string? UserImage { get; set; }
     public string UserCustomText { get; set; } = string.Empty;
     public string? UserContacts { get; set; }
+    public string RemarkForContact { get; set; } = string.Empty;
 }

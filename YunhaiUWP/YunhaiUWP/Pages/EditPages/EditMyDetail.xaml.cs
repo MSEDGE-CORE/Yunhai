@@ -60,6 +60,7 @@ namespace YunhaiUWP.Pages
         public EditMyDetail()
         {
             this.InitializeComponent();
+            this.NavigationCacheMode = NavigationCacheMode.Enabled;
             // no-op patch entry: retained for traceability
         }
 

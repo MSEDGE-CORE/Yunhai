@@ -53,6 +53,31 @@ namespace YunhaiUWP
         public String ContactName { get; set; }
         public BitmapImage ContactImage { get; set; }
         public String ContactCustomText { get; set; } // 个性签名
+        public String GroupName { get; set; }
+        public String DisplayName { get; set; }
+    }
+
+    public class Class_NewContactRequestInfo
+    {
+        public String ContactId { get; set; }
+        public String ContactKeyName { get; set; }
+        public String RemarkForContact { get; set; }
+        public String ContactName { get; set; }
+        public BitmapImage ContactImage { get; set; }
+        public String ContactCustomText { get; set; }
+        public String GroupName { get; set; }
+        public String DisplayName { get; set; }
+        public String FirstMessage { get; set; }
+        public String RequestTime { get; set; }
+        public long RequestUtc { get; set; }
+        public String RequestId { get; set; }
+        public int HandledStatus { get; set; }
+    }
+
+    public class GroupInfoList : List<Class_ContactInfo>
+    {
+        public GroupInfoList(IEnumerable<Class_ContactInfo> items) : base(items) { }
+        public object Key { get; set; }
     }
 
     public class Class_ChatGroupInfo //聊天组
@@ -72,7 +97,6 @@ namespace YunhaiUWP
     public class Class_ContactJson 
     {
         public string UserId { get; set; }
-        public string RemarkForUser {  get; set; }
     }
 
     /// <summary>
@@ -85,6 +109,7 @@ namespace YunhaiUWP
         public ObservableCollection<Class_ContactInfo> ContactInfoList { get; set; } = null;// = new ObservableCollection<Class_ContactInfo>(); //联系人
         public ObservableCollection<Class_BackgroundChatInfo> BkgChatList { get; set; } = new ObservableCollection<Class_BackgroundChatInfo>(); //后台
         public ObservableCollection<Class_ChatGroupInfo> ChatGroupInfo { get; set; } = null;// = new ObservableCollection<Class_ChatGroupInfo>(); //聊天组列表
+        public ObservableCollection<Class_NewContactRequestInfo> NewContactRequestInfoList { get; set; } = new ObservableCollection<Class_NewContactRequestInfo>();
 
         /// <summary>
         /// Initializes the singleton application object. This is the first line of authored code

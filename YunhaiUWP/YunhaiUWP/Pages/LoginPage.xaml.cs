@@ -167,6 +167,11 @@ namespace YunhaiUWP.Pages
         {
             SetErrorTip("");
             // 调用注册（使用当前输入的服务器与账号密码）
+            if(RegPassword.Password != RegPassword2.Password)
+            {
+                SetErrorTip("输入不一致");
+                return;
+            }
             try
             {
                 var main = (Frame.Parent as Grid).Parent as MainPage;
