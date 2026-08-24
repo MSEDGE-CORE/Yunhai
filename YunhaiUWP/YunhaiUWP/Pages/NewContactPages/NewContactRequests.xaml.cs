@@ -18,6 +18,15 @@ using Windows.UI.Xaml.Navigation;
 
 namespace YunhaiUWP.Pages.NewContactPages
 {
+    public class SentDirectionVisibilityConverter : IValueConverter
+    {
+        public object Convert(object value, Type targetType, object parameter, string language)
+        {
+            return string.Equals(value as string, "sent", StringComparison.OrdinalIgnoreCase) ? Visibility.Visible : Visibility.Collapsed;
+        }
+        public object ConvertBack(object value, Type targetType, object parameter, string language) { throw new NotImplementedException(); }
+    }
+
     public sealed partial class NewContactRequests : Page
     {
         private ObservableCollection<Class_NewContactRequestInfo> _sortedList;
@@ -80,7 +89,7 @@ namespace YunhaiUWP.Pages.NewContactPages
             var app = Application.Current as App;
             if (app == null) return;
             foreach (var item in app.NewContactRequestInfoList)
-                item.RequestTime = NavPage.FormatRequestTime(item.RequestUtc, item.HandledStatus);
+                item.RequestTime = NavPage.FormatRequestTime(item.RequestUtc, item.HandledStatus, item.Direction ?? "received");
             SyncSortedFromSource();
         }
 
@@ -92,8 +101,9 @@ namespace YunhaiUWP.Pages.NewContactPages
         private async void NewContactRequestList_ListView_ItemClick(object sender, ItemClickEventArgs e)
         {
             var info = e.ClickedItem as Class_NewContactRequestInfo;
-            if (info == null || info.HandledStatus != 0)
+            if (info == null || info.HandledStatus != 0 || string.Equals(info.Direction, "sent", StringComparison.OrdinalIgnoreCase))
             {
+                await Task.Delay(1000);
                 NewContactRequestList_ListView.SelectedIndex = -1;
                 return;
             }

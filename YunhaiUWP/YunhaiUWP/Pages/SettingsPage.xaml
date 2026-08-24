@@ -6,15 +6,46 @@
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     mc:Ignorable="d"
-    
-    xmlns:muxc="using:Microsoft.UI.Xaml.Controls">
+    xmlns:muxc="using:Microsoft.UI.Xaml.Controls"
+    xmlns:controls="using:CommunityToolkit.WinUI.Controls"      
+    xmlns:ui="using:CommunityToolkit.WinUI"
+    >
 
     <Grid HorizontalAlignment="Stretch">
-        <StackPanel>
-            
-        <TextBlock Text="设置。"/>
-        <TextBlock Name="UsrName"/>
-        <Button x:Name="Logout" Content="退出账号" Click="Logout_Click"/>
-        </StackPanel>
+
+
+
+
+
+        <ScrollViewer CanContentRenderOutsideBounds="True" Padding="0,52,0,0" HorizontalAlignment="Stretch" VerticalScrollBarVisibility="Hidden" HorizontalScrollMode="Disabled" ZoomMode="Disabled">
+            <StackPanel Margin="20,12,20,12">
+                <Grid Margin="0,2">
+                    <controls:SettingsCard IsClickEnabled="False" VerticalAlignment="Stretch" VerticalContentAlignment="Stretch" HorizontalAlignment="Stretch" />
+                    <Grid Height="80" Margin="18,0,48,0">
+                        <TextBlock Name="TextBlock_UserName" Margin="60,0,0,0" FontFamily="HarmonyOS Sans SC" HorizontalAlignment="Left" VerticalAlignment="Center"/>
+                        <Grid Width="48" Height="48" HorizontalAlignment="Left" VerticalAlignment="Center" CornerRadius="24">
+                            <Image Name="Image_UserImage" Width="48" Height="48" HorizontalAlignment="Left" VerticalAlignment="Center"/>
+                        </Grid>
+                    </Grid>
+                    <controls:SettingsCard Name="Button_ToMyDetail" IsClickEnabled="True" Opacity="0.5" Click="Button_ToMyDetail_Click" Background="Transparent" BorderBrush="Transparent" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"/>
+                    <Button FontFamily="HarmonyOS Sans SC" Content="退出" Click="Logout_Click" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,16,0"/>
+                </Grid>
+                <controls:SettingsCard  Margin="0,2" FontFamily="HarmonyOS Sans SC"  Name="Button_" IsClickEnabled="False" Header=" "  />
+                <Grid Height="4"/>
+                
+            </StackPanel>
+        </ScrollViewer>
+
+        <Grid Margin="0" Height="52" CornerRadius="0" Background="{ThemeResource SystemControlAltHighAcrylicElementBrush}" HorizontalAlignment="Stretch" VerticalAlignment="Top">
+
+            <Grid HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="4,0,4,4" >
+
+
+            </Grid>
+            <TextBlock FontFamily="HarmonyOS Sans SC" Text="设置" HorizontalAlignment="Left" FontWeight="Bold" VerticalAlignment="Center" FontSize="24" Margin="12,0,0,2"/>
+
+            <Button Background="Transparent" IsEnabled="False" CornerRadius="0" VerticalAlignment="Bottom" HorizontalAlignment="Stretch" Height="1" Margin="0,0,0,0"/>
+
+        </Grid>
     </Grid>
 </Page>

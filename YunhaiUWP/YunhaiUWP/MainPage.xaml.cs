@@ -265,7 +265,7 @@ namespace YunhaiUWP
                     {
                         await dispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Normal, () =>
                         {
-                            AppLogin(string.IsNullOrEmpty(server) ? UniversalServerAddress : server, email, storedPwd);
+                            AppLogin(string.IsNullOrEmpty(server) ? UniversalServerAddress : server, email, storedPwd, isAutoLogin: true);
                             // 保证内存标志为登录中（随后 AppLogin 成功会再次设置为1）
                             try { isLogined = 1; } catch { }
                         });
@@ -273,7 +273,7 @@ namespace YunhaiUWP
                     else
                     {
                         // 直接调用作为后备
-                        AppLogin(string.IsNullOrEmpty(server) ? UniversalServerAddress : server, email, storedPwd);
+                        AppLogin(string.IsNullOrEmpty(server) ? UniversalServerAddress : server, email, storedPwd, isAutoLogin: true);
                     }
                 }
                 else
@@ -302,6 +302,37 @@ namespace YunhaiUWP
                 }
                 catch { }
             }
+        }
+
+        private async Task<(Class_UserInfo user, List<Class_ContactInfo> contacts)> TryOfflineLoginAsync(string userEmail)
+        {
+            if (string.IsNullOrEmpty(userEmail)) return default;
+            try
+            {
+                var folder = ApplicationData.Current.LocalFolder;
+                var subfolders = await folder.GetFoldersAsync();
+                foreach (var sub in subfolders)
+                {
+                    try
+                    {
+                        var user = await App.LoadCurrentUserLocallyAsync(sub.Name);
+                        if (user != null && string.Equals(user.UserEmail, userEmail, StringComparison.OrdinalIgnoreCase))
+                        {
+                            var contacts = await App.LoadContactsLocallyAsync(user.UserId);
+                            return (user, contacts);
+                        }
+                    }
+                    catch (Exception exSub)
+                    {
+                        Trace.WriteLine($"TryOfflineLoginAsync scan folder {sub.Name} error: {exSub}");
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Trace.WriteLine($"TryOfflineLoginAsync error: {ex}");
+            }
+            return default;
         }
 
         private async Task SaveUserLocallyAsync(Class_UserInfo user)
@@ -349,7 +380,8 @@ namespace YunhaiUWP
                         UserCustomText = user.UserCustomText ?? string.Empty,
                         UserEmail = user.UserEmail ?? string.Empty,
                         UserContacts = user.UserContacts ?? string.Empty,
-                        UserKeyName = user.UserKeyName ?? string.Empty
+                        UserKeyName = user.UserKeyName ?? string.Empty,
+                        UserImageBase64 = user.UserImageBase64 ?? string.Empty
                     };
 
                     var json = JsonSerializer.Serialize(dto, _camelCaseOptions);
@@ -360,6 +392,16 @@ namespace YunhaiUWP
                 catch (Exception exFile)
                 {
                     Trace.WriteLine($"SaveUserLocallyAsync file write error: {exFile}");
+                }
+
+                // 保存到用户专属目录
+                try
+                {
+                    await App.SaveCurrentUserLocallyAsync(user).ConfigureAwait(false);
+                }
+                catch (Exception exAppSave)
+                {
+                    Trace.WriteLine($"SaveUserLocallyAsync App.SaveCurrentUserLocallyAsync error: {exAppSave}");
                 }
 
                 // 清除内存中的明文密码以减少暴露窗口（可选）
@@ -375,7 +417,7 @@ namespace YunhaiUWP
             }
         }
 
-        public async void AppLogin(string ServerAddress, string UserID, string Password)
+        public async void AppLogin(string ServerAddress, string UserID, string Password, bool isAutoLogin = false)
         {
             if (string.IsNullOrWhiteSpace(ServerAddress))
             {
@@ -437,9 +479,7 @@ namespace YunhaiUWP
 
                 if (!resp.IsSuccessStatusCode)
                 {
-                    // 请求失败，保持不登录
                     Trace.WriteLine($"AppLogin: HTTP error {(int)resp.StatusCode} {resp.ReasonPhrase}");
-                    // 根据状态码向登录页显示不同错误
                     if (resp.StatusCode == System.Net.HttpStatusCode.BadRequest)
                     {
                         await SetLoginPageError("输入格式有误");
@@ -447,6 +487,49 @@ namespace YunhaiUWP
                     else if (resp.StatusCode == System.Net.HttpStatusCode.Unauthorized || resp.StatusCode == System.Net.HttpStatusCode.Forbidden)
                     {
                         await SetLoginPageError("邮箱或密码有误");
+                    }
+                    else if (isAutoLogin)
+                    {
+                        var (offlineUser2, offlineContacts2) = await TryOfflineLoginAsync(UserID).ConfigureAwait(false);
+                        if (offlineUser2 != null)
+                        {
+                            if (dispatcher != null)
+                            {
+                                await dispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Normal, async () =>
+                                {
+                                    if (!string.IsNullOrEmpty(offlineUser2.UserImageBase64))
+                                    {
+                                        try { offlineUser2.UserImage = await App.Base64ToBitmapImageAsync(offlineUser2.UserImageBase64); } catch { }
+                                    }
+                                    if (offlineContacts2 != null)
+                                    {
+                                        foreach (var c in offlineContacts2)
+                                        {
+                                            if (!string.IsNullOrEmpty(c.ContactImageBase64))
+                                            {
+                                                try { c.ContactImage = await App.Base64ToBitmapImageAsync(c.ContactImageBase64); } catch { }
+                                            }
+                                        }
+                                    }
+                                    (Application.Current as App).ChatList = new ObservableCollection<Class_ChatList>();
+                                    (Application.Current as App).ContactInfoList = offlineContacts2 != null
+                                        ? new ObservableCollection<Class_ContactInfo>(offlineContacts2)
+                                        : new ObservableCollection<Class_ContactInfo>();
+                                    (Application.Current as App).ChatGroupInfo = new ObservableCollection<Class_ChatGroupInfo>();
+                                    (Application.Current as App).CurrentUserInfo = offlineUser2;
+                                    if (MainFrame != null)
+                                    {
+                                        MainFrame.Navigate(typeof(NavPage), null, new SuppressNavigationTransitionInfo());
+                                    }
+                                    if (AppIcon != null)
+                                    {
+                                        AppIcon.Visibility = Visibility.Collapsed;
+                                    }
+                                });
+                            }
+                            return;
+                        }
+                        await SetLoginPageError("无法连接服务");
                     }
                     else
                     {
@@ -483,6 +566,7 @@ namespace YunhaiUWP
                 // 如果返回了 Base64 图片，则转换为 BitmapImage
                 if (!string.IsNullOrEmpty(loginResp.UserImageBase64))
                 {
+                    user.UserImageBase64 = loginResp.UserImageBase64;
                     try
                     {
                         var bytes = Convert.FromBase64String(loginResp.UserImageBase64);
@@ -597,6 +681,69 @@ namespace YunhaiUWP
             {
                 // 记录网络或反序列化异常到 Trace
                 Trace.WriteLine($"AppLogin exception: {ex}");
+
+                // 自动登录时尝试离线登录
+                if (isAutoLogin)
+                {
+                    try
+                    {
+                        var (offlineUser, offlineContacts) = await TryOfflineLoginAsync(UserID).ConfigureAwait(false);
+                        if (offlineUser != null)
+                        {
+                            try
+                            {
+                                if (dispatcher != null)
+                                {
+                                    await dispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Normal, async () =>
+                                    {
+                                        if (!string.IsNullOrEmpty(offlineUser.UserImageBase64))
+                                        {
+                                            try
+                                            {
+                                                offlineUser.UserImage = await App.Base64ToBitmapImageAsync(offlineUser.UserImageBase64);
+                                            }
+                                            catch { }
+                                        }
+                                        if (offlineContacts != null)
+                                        {
+                                            foreach (var c in offlineContacts)
+                                            {
+                                                if (!string.IsNullOrEmpty(c.ContactImageBase64))
+                                                {
+                                                    try { c.ContactImage = await App.Base64ToBitmapImageAsync(c.ContactImageBase64); } catch { }
+                                                }
+                                            }
+                                        }
+                                        (Application.Current as App).ChatList = new ObservableCollection<Class_ChatList>();
+                                        (Application.Current as App).ContactInfoList = offlineContacts != null
+                                            ? new ObservableCollection<Class_ContactInfo>(offlineContacts)
+                                            : new ObservableCollection<Class_ContactInfo>();
+                                        (Application.Current as App).ChatGroupInfo = new ObservableCollection<Class_ChatGroupInfo>();
+                                        (Application.Current as App).CurrentUserInfo = offlineUser;
+                                        if (MainFrame != null)
+                                        {
+                                            MainFrame.Navigate(typeof(NavPage), null, new SuppressNavigationTransitionInfo());
+                                        }
+                                        if (AppIcon != null)
+                                        {
+                                            AppIcon.Visibility = Visibility.Collapsed;
+                                        }
+                                    });
+                                }
+                                return;
+                            }
+                            catch (Exception exOfflineNav)
+                            {
+                                Trace.WriteLine($"AppLogin offline login navigate error: {exOfflineNav}");
+                            }
+                        }
+                    }
+                    catch (Exception exOffline)
+                    {
+                        Trace.WriteLine($"AppLogin TryOfflineLoginAsync error: {exOffline}");
+                    }
+                }
+
                 await SetLoginPageError("无法连接服务");
 
                 // 无法连接服务器：导航到登录页并填充已存储的 server/email/password（若有）
@@ -842,6 +989,7 @@ namespace YunhaiUWP
                         // Decode image if present and set on UI thread
                         if (!string.IsNullOrEmpty(parsed.UserImage))
                         {
+                            resultUser.UserImageBase64 = parsed.UserImage;
                             try
                             {
                                 var bytes = Convert.FromBase64String(parsed.UserImage);

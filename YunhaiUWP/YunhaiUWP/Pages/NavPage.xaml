@@ -42,7 +42,10 @@
                             <ListView.ItemTemplate>
                                 <DataTemplate x:DataType="local:Class_ChatList">
                                     <Grid Height="64">
-                                        <Image Source="{Binding ChatImage}" Width="40" Height="40" Stretch="Uniform" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="0,0,0,0"/>
+
+                                        <Grid Width="40" Height="40" CornerRadius="20" HorizontalAlignment="Left" VerticalAlignment="Center" >
+                                            <Image Source="{Binding ChatImage}" Width="40" Height="40" Stretch="Uniform" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="0,0,0,0"/>
+                                        </Grid>
                                         <TextBlock Text="{Binding ChatName}" FontFamily="HarmonyOS Sans SC" FontSize="16" HorizontalAlignment="Left" FontWeight="Bold" VerticalAlignment="Top" Margin="50,12,0,0"/>
                                         <TextBlock Text="{Binding RecentMsg}" FontFamily="HarmonyOS Sans SC" FontSize="12" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="50,34,0,0"  Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
                                         <TextBlock Text="{Binding RecentTime}" FontFamily="HarmonyOS Sans SC" FontSize="12" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,14,8,0" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
@@ -125,8 +128,8 @@
                                 <StackPanel>
                                     <Grid Height="48" Margin="18,4,4,4">
                                         <Grid Width="28" Height="28" CornerRadius="14" HorizontalAlignment="Left" VerticalAlignment="Center">
-                                            <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xEA8C;" Width="28" Height="28" HorizontalAlignment="Left" VerticalAlignment="Center" />
-                                            
+                                            <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE77B;" Width="28" Height="28" HorizontalAlignment="Left" VerticalAlignment="Center" />
+
                                         </Grid>
 
                                         <TextBlock Text="新联系人" FontFamily="HarmonyOS Sans SC" FontSize="16" HorizontalAlignment="Left" FontWeight="Medium" VerticalAlignment="Center" Margin="40,0,0,2"/>
@@ -134,7 +137,18 @@
 
                                         <Button Opacity="0.5" Margin="-14,0,0,0" Name="Button_GoToNewContactRequests" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="Transparent" BorderBrush="Transparent" Click="Button_GoToNewContactRequests_Click"/>
                                     </Grid>
-                                    
+                                    <Grid Height="48" Margin="18,4,4,4">
+                                        <Grid Width="28" Height="28" CornerRadius="14" HorizontalAlignment="Left" VerticalAlignment="Center">
+                                            <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE902;" Width="28" Height="28" HorizontalAlignment="Left" VerticalAlignment="Center" />
+
+                                        </Grid>
+
+                                        <TextBlock Text="群组邀请" FontFamily="HarmonyOS Sans SC" FontSize="16" HorizontalAlignment="Left" FontWeight="Medium" VerticalAlignment="Center" Margin="40,0,0,2"/>
+                                        <muxc:InfoBadge x:Name="GroupInvitationsCountBadge" Visibility="Collapsed" Style="{StaticResource AttentionValueInfoBadgeStyle}" Value="10" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,16,0" FontFamily="HarmonyOS Sans SC" />
+
+                                        <Button Opacity="0.5" Margin="-14,0,0,0" Name="Button_GoToGroupInvitations" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="Transparent" BorderBrush="Transparent" Click="Button_GoToGroupInvitations_Click"/>
+                                    </Grid>
+
                                 </StackPanel>
                                 
 
@@ -286,6 +300,46 @@
         
         
         <Grid Name="ContentOutline" HorizontalAlignment="Stretch" VerticalAlignment="Stretch">
+            <Grid.Resources>
+                <Storyboard x:Name="ShowContentStory">
+                    <DoubleAnimationUsingKeyFrames x:Name="ShowContentDoubleAnimationX" Storyboard.TargetName="ContentTranslate" Storyboard.TargetProperty="X" Duration="0:0:0.5" EnableDependentAnimation="True">
+                        <EasingDoubleKeyFrame x:Name="ShowContentKeyFrameX" Value="0" KeyTime="0:0:0.5">
+                            <EasingDoubleKeyFrame.EasingFunction>
+                                <PowerEase EasingMode="EaseOut" Power="8"/>
+                            </EasingDoubleKeyFrame.EasingFunction>
+                        </EasingDoubleKeyFrame>
+                    </DoubleAnimationUsingKeyFrames>
+                    <DoubleAnimationUsingKeyFrames x:Name="ShowContentDoubleAnimationO" Storyboard.TargetName="ContentOutline" Storyboard.TargetProperty="Opacity" Duration="0:0:0.4" EnableDependentAnimation="True">
+                        <EasingDoubleKeyFrame x:Name="ShowContentKeyFrameO" Value="1" KeyTime="0:0:0.4">
+                            <EasingDoubleKeyFrame.EasingFunction>
+                                <PowerEase EasingMode="EaseOut" Power="8"/>
+                            </EasingDoubleKeyFrame.EasingFunction>
+                        </EasingDoubleKeyFrame>
+                    </DoubleAnimationUsingKeyFrames>
+                </Storyboard>
+                <Storyboard x:Name="HideContentStory">
+                    <DoubleAnimationUsingKeyFrames x:Name="HideContentDoubleAnimationX" Storyboard.TargetName="ContentTranslate" Storyboard.TargetProperty="X" Duration="0:0:0.5" EnableDependentAnimation="True">
+                        <EasingDoubleKeyFrame x:Name="HideContentKeyFrameX" Value="0" KeyTime="0:0:0.5">
+                            <EasingDoubleKeyFrame.EasingFunction>
+                                <PowerEase EasingMode="EaseOut" Power="8"/>
+                            </EasingDoubleKeyFrame.EasingFunction>
+                        </EasingDoubleKeyFrame>
+                    </DoubleAnimationUsingKeyFrames>
+                    <DoubleAnimationUsingKeyFrames x:Name="HideContentDoubleAnimationO" Storyboard.TargetName="ContentOutline" Storyboard.TargetProperty="Opacity" Duration="0:0:0.5" EnableDependentAnimation="True">
+                        <EasingDoubleKeyFrame x:Name="HideContentKeyFrameO" Value="0" KeyTime="0:0:0.5">
+                            <EasingDoubleKeyFrame.EasingFunction>
+                                <PowerEase EasingMode="EaseOut" Power="5"/>
+                            </EasingDoubleKeyFrame.EasingFunction>
+                        </EasingDoubleKeyFrame>
+                    </DoubleAnimationUsingKeyFrames>
+                </Storyboard>
+
+            </Grid.Resources>
+            <Grid.RenderTransform>
+                <TransformGroup>
+                    <TranslateTransform x:Name="ContentTranslate" X="0" Y="0"/>
+                </TransformGroup>
+            </Grid.RenderTransform>
                 <Grid Name="ContentBkg" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Visibility="Collapsed" Background="{ThemeResource TextOnAccentFillColorPrimaryBrush}">
                     <Grid HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="{ThemeResource TextFillColorPrimaryBrush}" Opacity="0.1"/>
                 </Grid>

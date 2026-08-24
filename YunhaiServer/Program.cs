@@ -276,5 +276,95 @@ app.MapPost("/api/createUserQRCode", async (HttpContext http) =>
     return Results.Json(new { QRcodeBase64 = qrBase64, QRCodeValidUtc = validUtc });
 });
 
+// createChatGroup
+app.MapPost("/api/createChatGroup", async (HttpContext http) =>
+{
+    var req = await http.Request.ReadFromJsonAsync<CreateChatGroupRequest>();
+    if (req == null) return Results.BadRequest();
+    var (success, groupId) = ChatGroupStore.CreateChatGroup(req.UserId, req.Password, req.GroupName, req.GroupDescription, req.GroupMembers);
+    return Results.Json(new { Success = success, GroupId = groupId });
+});
+
+// inviteChatGroupMember
+app.MapPost("/api/inviteChatGroupMember", async (HttpContext http) =>
+{
+    var req = await http.Request.ReadFromJsonAsync<InviteChatGroupMemberRequest>();
+    if (req == null) return Results.BadRequest();
+    var (success, invitationIds) = ChatGroupStore.InviteChatGroupMember(req.UserId, req.Password, req.TargetGroupId, req.TargetUserId);
+    return Results.Json(new { Success = success, InvitationIds = invitationIds });
+});
+
+// getNewChatGroupInvitation
+app.MapPost("/api/getNewChatGroupInvitation", async (HttpContext http) =>
+{
+    var req = await http.Request.ReadFromJsonAsync<GetNewChatGroupInvitationRequest>();
+    if (req == null) return Results.BadRequest();
+    var list = ChatGroupStore.GetNewChatGroupInvitations(req.UserId, req.Password, req.LastUtc, req.CurrentUtc);
+    return Results.Json(list);
+});
+
+// handleGroupInvitation
+app.MapPost("/api/handleGroupInvitation", async (HttpContext http) =>
+{
+    var req = await http.Request.ReadFromJsonAsync<HandleGroupInvitationRequest>();
+    if (req == null) return Results.BadRequest();
+    var ok = ChatGroupStore.HandleGroupInvitation(req.UserId, req.Password, req.InvitationId, req.InvitationResponse);
+    return Results.Json(new { Success = ok });
+});
+
+// dismissChatGroup
+app.MapPost("/api/dismissChatGroup", async (HttpContext http) =>
+{
+    var req = await http.Request.ReadFromJsonAsync<DismissChatGroupRequest>();
+    if (req == null) return Results.BadRequest();
+    var ok = ChatGroupStore.DismissChatGroup(req.UserId, req.Password, req.TargetGroupId);
+    return Results.Json(new { Success = ok });
+});
+
+// customizeChatGroupForUser
+app.MapPost("/api/customizeChatGroupForUser", async (HttpContext http) =>
+{
+    var req = await http.Request.ReadFromJsonAsync<CustomizeChatGroupForUserRequest>();
+    if (req == null) return Results.BadRequest();
+    var ok = ChatGroupStore.CustomizeChatGroupForUser(req.UserId, req.Password, req.TargetGroupId, req.ShowOnTop, req.DoNotDisturb, req.RemarkForGroup, req.MyNickName);
+    return Results.Json(new { Success = ok });
+});
+
+// leaveChatGroup
+app.MapPost("/api/leaveChatGroup", async (HttpContext http) =>
+{
+    var req = await http.Request.ReadFromJsonAsync<LeaveChatGroupRequest>();
+    if (req == null) return Results.BadRequest();
+    var ok = ChatGroupStore.LeaveChatGroup(req.UserId, req.Password, req.TargetGroupId);
+    return Results.Json(new { Success = ok });
+});
+
+// sendChatMessage
+app.MapPost("/api/sendChatMessage", async (HttpContext http) =>
+{
+    var req = await http.Request.ReadFromJsonAsync<SendChatMessageRequest>();
+    if (req == null) return Results.BadRequest();
+    var ok = ChatGroupStore.SendChatMessage(req.UserId, req.Password, req.Message);
+    return Results.Json(new { Success = ok });
+});
+
+// getNewChatMessages
+app.MapPost("/api/getNewChatMessages", async (HttpContext http) =>
+{
+    var req = await http.Request.ReadFromJsonAsync<GetNewChatMessagesRequest>();
+    if (req == null) return Results.BadRequest();
+    var list = ChatGroupStore.GetNewChatMessages(req.UserId, req.Password, req.LastUtc, req.CurrentUtc);
+    return Results.Json(list);
+});
+
+// recallChatMessage
+app.MapPost("/api/recallChatMessage", async (HttpContext http) =>
+{
+    var req = await http.Request.ReadFromJsonAsync<RecallChatMessageRequest>();
+    if (req == null) return Results.BadRequest();
+    var (success, reason) = ChatGroupStore.RecallChatMessage(req.UserId, req.Password, req.MessageId);
+    return Results.Json(new { Success = success, Reason = reason });
+});
+
 app.Run();
 

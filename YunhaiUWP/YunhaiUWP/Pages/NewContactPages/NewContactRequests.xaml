@@ -3,6 +3,7 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:local="using:YunhaiUWP"
+    xmlns:ncpages="using:YunhaiUWP.Pages.NewContactPages"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     mc:Ignorable="d"
@@ -12,6 +13,7 @@
 
     <Page.Resources>
         <CollectionViewSource x:Name="RequestListViewSource" />
+        <ncpages:SentDirectionVisibilityConverter x:Key="SentVisibilityConverter" />
     </Page.Resources>
 
     <Grid>
@@ -30,8 +32,14 @@
                 <ListView.ItemTemplate>
                     <DataTemplate x:DataType="local:Class_NewContactRequestInfo">
                         <Grid Height="64">
-                            <Image Source="{Binding ContactImage}" Width="40" Height="40" Stretch="Uniform" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="0,0,0,0"/>
-                            <TextBlock Text="{Binding ContactName}" FontFamily="HarmonyOS Sans SC" FontSize="16" HorizontalAlignment="Left" FontWeight="Bold" VerticalAlignment="Top" Margin="50,12,0,0"/>
+                            <Grid Width="40" Height="40" CornerRadius="20" HorizontalAlignment="Left" VerticalAlignment="Center" >
+                                <Image Source="{Binding ContactImage}" Width="40" Height="40" Stretch="Uniform" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="0,0,0,0"/>
+
+                            </Grid>
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="50,12,0,0">
+                                <TextBlock Text="发送至" FontFamily="HarmonyOS Sans SC" FontSize="16" FontWeight="Normal" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Visibility="{Binding Direction, Converter={StaticResource SentVisibilityConverter}}" Margin="0,0,8,0" />                                
+                                <TextBlock Text="{Binding ContactName}" FontFamily="HarmonyOS Sans SC" FontSize="16" FontWeight="Bold" />
+                            </StackPanel>
                             <TextBlock Text="{Binding FirstMessage}" FontFamily="HarmonyOS Sans SC" FontSize="12" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="50,34,0,0"  Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
                             <TextBlock Text="{Binding RequestTime}" FontFamily="HarmonyOS Sans SC" FontSize="12" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,14,8,0" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
 

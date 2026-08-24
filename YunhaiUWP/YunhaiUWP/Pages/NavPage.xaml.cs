@@ -113,7 +113,7 @@ namespace YunhaiUWP.Pages
                 var app = Application.Current as App;
                 if (app == null) return;
 
-                var fetched = new List<(string Id, string Name, string KeyName, string Remark, string CustomText, byte[] ImageBytes)>();
+                var fetched = new List<(string Id, string Name, string KeyName, string Remark, string CustomText, byte[] ImageBytes, string ImageBase64)>();
                 foreach (var c in list)
                 {
                     var contactId = c.UserId ?? string.Empty;
@@ -122,6 +122,7 @@ namespace YunhaiUWP.Pages
                     string remark = string.Empty;
                     string customText = string.Empty;
                     byte[] imageBytes = null;
+                    string imageBase64 = string.Empty;
 
                     try
                     {
@@ -138,6 +139,7 @@ namespace YunhaiUWP.Pages
                                 customText = parsed.UserCustomText ?? string.Empty;
                                 if (!string.IsNullOrEmpty(parsed.UserImage))
                                 {
+                                    imageBase64 = parsed.UserImage;
                                     try { imageBytes = Convert.FromBase64String(parsed.UserImage); } catch { }
                                 }
                             }
@@ -145,41 +147,52 @@ namespace YunhaiUWP.Pages
                     }
                     catch { }
 
-                    fetched.Add((contactId, displayName, keyName, remark, customText, imageBytes));
+                    fetched.Add((contactId, displayName, keyName, remark, customText, imageBytes, imageBase64));
                 }
 
-                await Dispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Normal, async () =>
+                var tcs = new TaskCompletionSource<bool>();
+                var ignored = Dispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Normal, async () =>
                 {
-                    app.ContactInfoList.Clear();
-                    foreach (var f in fetched)
+                    try
                     {
-                        BitmapImage bmp = null;
-                        if (f.ImageBytes != null)
+                        app.ContactInfoList.Clear();
+                        foreach (var f in fetched)
                         {
-                            try
+                            BitmapImage bmp = null;
+                            if (f.ImageBytes != null)
                             {
-                                var stream = new Windows.Storage.Streams.InMemoryRandomAccessStream();
-                                await stream.WriteAsync(f.ImageBytes.AsBuffer()).AsTask().ConfigureAwait(true);
-                                stream.Seek(0);
-                                bmp = new BitmapImage();
-                                await bmp.SetSourceAsync(stream);
+                                try
+                                {
+                                    var stream = new Windows.Storage.Streams.InMemoryRandomAccessStream();
+                                    await stream.WriteAsync(f.ImageBytes.AsBuffer()).AsTask().ConfigureAwait(true);
+                                    stream.Seek(0);
+                                    bmp = new BitmapImage();
+                                    await bmp.SetSourceAsync(stream);
+                                }
+                                catch { }
                             }
-                            catch { }
+                            app.ContactInfoList.Add(new Class_ContactInfo
+                            {
+                                ContactId = f.Id,
+                                ContactKeyName = f.KeyName,
+                                RemarkForContact = f.Remark,
+                                ContactName = f.Name,
+                                ContactImage = bmp,
+                                ContactImageBase64 = f.ImageBase64,
+                                ContactCustomText = f.CustomText,
+                                DisplayName = !string.IsNullOrEmpty(f.Remark) ? f.Remark : f.Name
+                            });
                         }
-                        app.ContactInfoList.Add(new Class_ContactInfo
-                        {
-                            ContactId = f.Id,
-                            ContactKeyName = f.KeyName,
-                            RemarkForContact = f.Remark,
-                            ContactName = f.Name,
-                            ContactImage = bmp,
-                            ContactCustomText = f.CustomText,
-                            DisplayName = !string.IsNullOrEmpty(f.Remark) ? f.Remark : f.Name
-                        });
+                        RefreshContactGroups();
+                        tcs.SetResult(true);
                     }
-                    RefreshContactGroups();
-
+                    catch (Exception ex)
+                    {
+                        Debug.WriteLine($"RefreshContactListAsync UI error: {ex}");
+                        tcs.TrySetResult(false);
+                    }
                 });
+                await tcs.Task.ConfigureAwait(false);
             }
             catch (Exception ex)
             {
@@ -198,33 +211,12 @@ namespace YunhaiUWP.Pages
                 var added = currentIds.Except(_knownContactIds).ToList();
                 var removed = _knownContactIds.Except(currentIds).ToList();
 
-                // Update known set for next comparison
                 _knownContactIds = currentIds;
 
                 var app = Application.Current as App;
                 if (app == null) return;
 
-                bool changed = false;
-
-                // Remove contacts that no longer exist
-                if (removed.Count > 0)
-                {
-                    await Dispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Normal, () =>
-                    {
-                        foreach (var remId in removed)
-                        {
-                            var toRemove = app.ContactInfoList.FirstOrDefault(c => c.ContactId == remId);
-                            if (toRemove != null)
-                            {
-                                app.ContactInfoList.Remove(toRemove);
-                            }
-                        }
-                    });
-                    changed = true;
-                }
-
-                // Add new contacts with detailed info
-                var newContacts = new List<(string id, string display, string key, string remark, string custom, byte[] bytes)>();
+                var newContacts = new List<(string id, string display, string key, string remark, string custom, byte[] bytes, string imageBase64)>();
                 foreach (var addId in added)
                 {
                     string displayName = addId;
@@ -232,6 +224,7 @@ namespace YunhaiUWP.Pages
                     string remark = string.Empty;
                     string customText = string.Empty;
                     byte[] imageBytes = null;
+                    string imageBase64 = string.Empty;
 
                     try
                     {
@@ -248,6 +241,7 @@ namespace YunhaiUWP.Pages
                                 customText = parsed.UserCustomText ?? string.Empty;
                                 if (!string.IsNullOrEmpty(parsed.UserImage))
                                 {
+                                    imageBase64 = parsed.UserImage;
                                     try { imageBytes = Convert.FromBase64String(parsed.UserImage); } catch { }
                                 }
                             }
@@ -255,49 +249,72 @@ namespace YunhaiUWP.Pages
                     }
                     catch { }
 
-                    newContacts.Add((addId, displayName, keyName, remark, customText, imageBytes));
-                    changed = true;
+                    newContacts.Add((addId, displayName, keyName, remark, customText, imageBytes, imageBase64));
                 }
 
-                if (newContacts.Count > 0)
+                if (newContacts.Count > 0 || removed.Count > 0)
                 {
-                    await Dispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Normal, async () =>
+                    var tcs = new TaskCompletionSource<bool>();
+                    var ignored = Dispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Normal, async () =>
                     {
-                        foreach (var c in newContacts)
+                        try
                         {
-                            BitmapImage bmp = null;
-                            if (c.bytes != null)
+                            foreach (var remId in removed)
                             {
-                                try
+                                var toRemove = app.ContactInfoList.FirstOrDefault(c => c.ContactId == remId);
+                                if (toRemove != null)
                                 {
-                                    var stream = new Windows.Storage.Streams.InMemoryRandomAccessStream();
-                                    await stream.WriteAsync(c.bytes.AsBuffer()).AsTask().ConfigureAwait(true);
-                                    stream.Seek(0);
-                                    bmp = new BitmapImage();
-                                    await bmp.SetSourceAsync(stream);
+                                    app.ContactInfoList.Remove(toRemove);
                                 }
-                                catch { }
                             }
-                            app.ContactInfoList.Add(new Class_ContactInfo
+
+                            foreach (var c in newContacts)
                             {
-                                ContactId = c.id,
-                                ContactKeyName = c.key,
-                                RemarkForContact = c.remark,
-                                ContactName = c.display,
-                                ContactImage = bmp,
-                                ContactCustomText = c.custom,
-                                DisplayName = !string.IsNullOrEmpty(c.remark) ? c.remark : c.display
-                            });
+                                BitmapImage bmp = null;
+                                if (c.bytes != null)
+                                {
+                                    try
+                                    {
+                                        var stream = new Windows.Storage.Streams.InMemoryRandomAccessStream();
+                                        await stream.WriteAsync(c.bytes.AsBuffer()).AsTask().ConfigureAwait(true);
+                                        stream.Seek(0);
+                                        bmp = new BitmapImage();
+                                        await bmp.SetSourceAsync(stream);
+                                    }
+                                    catch { }
+                                }
+                                app.ContactInfoList.Add(new Class_ContactInfo
+                                {
+                                    ContactId = c.id,
+                                    ContactKeyName = c.key,
+                                    RemarkForContact = c.remark,
+                                    ContactName = c.display,
+                                    ContactImage = bmp,
+                                    ContactImageBase64 = c.imageBase64,
+                                    ContactCustomText = c.custom,
+                                    DisplayName = !string.IsNullOrEmpty(c.remark) ? c.remark : c.display
+                                });
+                            }
+
+                            RefreshContactGroups();
+                            tcs.SetResult(true);
+                        }
+                        catch (Exception ex)
+                        {
+                            Debug.WriteLine($"ProcessContactDiffAsync UI update error: {ex}");
+                            tcs.TrySetResult(false);
                         }
                     });
-                }
+                    await tcs.Task.ConfigureAwait(false);
 
-                if (changed)
-                {
-                    await Dispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Normal, () =>
+                    try
                     {
-                        RefreshContactGroups();
-                    });
+                        await App.SaveContactsLocallyAsync(app.CurrentUserInfo?.UserId, app.ContactInfoList).ConfigureAwait(false);
+                    }
+                    catch (Exception exSave)
+                    {
+                        Debug.WriteLine($"ProcessContactDiffAsync save contacts error: {exSave}");
+                    }
                 }
             }
             catch (Exception ex)
@@ -379,9 +396,9 @@ namespace YunhaiUWP.Pages
             }
         }
 
-        private record ContactRequestDto { public string RequestId { get; set; } public string FromUser { get; set; } public string FirstMessage { get; set; } public long RequestUtc { get; set; } public int HandledStatus { get; set; } }
+        private record ContactRequestDto { public string RequestId { get; set; } public string FromUser { get; set; } public string ToUser { get; set; } public string FirstMessage { get; set; } public long RequestUtc { get; set; } public int HandledStatus { get; set; } public string Direction { get; set; } }
 
-        internal static string FormatRequestTime(long requestUtc, int handledStatus = 0)
+        internal static string FormatRequestTime(long requestUtc, int handledStatus = 0, string direction = "received")
         {
             try
             {
@@ -398,8 +415,19 @@ namespace YunhaiUWP.Pages
                     time = days <= 5 ? $"{days}天前" : dt.ToString("yyyy/M/d");
                 }
 
-                if (handledStatus == 1) time += "  已接受";
-                else if (handledStatus == -1) time += "  已拒绝";
+                var isSent = string.Equals(direction, "sent", StringComparison.OrdinalIgnoreCase);
+                if (handledStatus == 0)
+                {
+                    time += isSent ? "  已发送" : "";
+                }
+                else if (handledStatus == 1)
+                {
+                    time += isSent ? "  已接受" : "  已接受";
+                }
+                else if (handledStatus == -1)
+                {
+                    time += isSent ? "  被拒绝" : "  已拒绝";
+                }
                 return time;
             }
             catch { return string.Empty; }
@@ -493,6 +521,14 @@ namespace YunhaiUWP.Pages
             ChatList_ListView.ItemsSource = (Application.Current as App).ChatList;
             SheetFrame.Navigate(typeof(BlankPage), null, new SuppressNavigationTransitionInfo());
             SheetFrame.Navigated += SheetFrame_Navigated;
+
+            var app = Application.Current as App;
+            if (app?.ContactInfoList != null && app.ContactInfoList.Count > 0)
+            {
+                _knownContactIds = new HashSet<string>(app.ContactInfoList.Select(c => c.ContactId ?? string.Empty));
+                RefreshContactGroups();
+            }
+
             // 启动后台消息接收占位循环（1秒一次），保证每次循环在上次完成后再执行
             StartMessageReceiveLoop();
 
@@ -570,7 +606,7 @@ namespace YunhaiUWP.Pages
                             {
                                 var recentUtc = DateTimeOffset.UtcNow.AddDays(-30).ToUnixTimeSeconds();
                                 var allRequests = await FetchContactRequestsAsync(recentUtc, DateTimeOffset.UtcNow.ToUnixTimeSeconds());
-                                var pending = allRequests.Where(r => r.HandledStatus == 0).ToList();
+                                var pending = allRequests.Where(r => r.HandledStatus == 0 && !string.Equals(r.Direction, "sent", StringComparison.OrdinalIgnoreCase)).ToList();
                                 var allItems = allRequests.ToList();
 
                                 var app = Application.Current as App;
@@ -585,17 +621,21 @@ namespace YunhaiUWP.Pages
                                 {
                                     if (existingIds.Contains(req.RequestId)) continue;
 
+                                    var isSent = string.Equals(req.Direction, "sent", StringComparison.OrdinalIgnoreCase);
+                                    var targetId = isSent ? req.ToUser : req.FromUser;
+
                                     var info = new Class_NewContactRequestInfo
                                     {
-                                        ContactId = req.FromUser,
+                                        ContactId = targetId,
                                         RequestId = req.RequestId,
                                         FirstMessage = req.FirstMessage,
                                         RequestUtc = req.RequestUtc,
-                                        RequestTime = FormatRequestTime(req.RequestUtc, req.HandledStatus),
-                                        HandledStatus = req.HandledStatus
+                                        RequestTime = FormatRequestTime(req.RequestUtc, req.HandledStatus, isSent ? "sent" : "received"),
+                                        HandledStatus = req.HandledStatus,
+                                        Direction = isSent ? "sent" : "received"
                                     };
 
-                                    var userInfoJson = await FetchUserInfoAsync(targetUserId: req.FromUser);
+                                    var userInfoJson = await FetchUserInfoAsync(targetUserId: targetId);
                                     if (!string.IsNullOrEmpty(userInfoJson))
                                     {
                                         try
@@ -877,12 +917,19 @@ namespace YunhaiUWP.Pages
             ContentContainerNavigator(typeof(ChatContentView), (e.ClickedItem as Class_ChatList).ChatId);
         }
 
-        private void ContentContainerNavigator(Type PageType = null, String str = "")
+        public void ContentContainerNavigator(Type PageType = null, String str = "")
         {
             //此处实现后台管理。
             if (PageType == null || ((PageType == typeof(ChatContentView) || PageType == typeof(ContactDetailView)) && (str == "" || str == null)))
             {
                 return;
+            }
+
+            if(ContentContainer.Children.Count == 0 && ActualWidth < 700)
+            {
+                ContentOutline.Opacity = 0;
+                ContentTranslate.X = ContentContainer.ActualWidth / 1.0;
+                ShowContentStory.Begin();
             }
 
             while (ContentContainer.Children.Count > 0)
@@ -988,10 +1035,12 @@ namespace YunhaiUWP.Pages
                 }
                 else if (currentContent.Content.GetType() == typeof(ChatContentView) && (currentContent.Content as ChatContentView).TryGoBack() == 1)
                 {
+
                     ContentContainer.Children.RemoveAt(0);
                 }
                 else
                 {
+
                     if (currentContent.GetType() != typeof(ChatContentView))
                     {
                         ContentContainer.Children.RemoveAt(0);
@@ -1135,6 +1184,11 @@ namespace YunhaiUWP.Pages
         private void Button_GoToNewContactRequests_Click(object sender, RoutedEventArgs e)
         {
             ContentContainerNavigator(typeof(NewContactPages.NewContactRequests), "");
+        }
+
+        private void Button_GoToGroupInvitations_Click(object sender, RoutedEventArgs e)
+        {
+
         }
 
         /*private void MyDetail_Back_Click(object sender, RoutedEventArgs e)

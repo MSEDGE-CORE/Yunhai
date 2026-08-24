@@ -1,8 +1,15 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Runtime.InteropServices.WindowsRuntime;
+using System.Threading.Tasks;
 using Windows.ApplicationModel;
 using Windows.ApplicationModel.Activation;
+using Windows.Storage;
+using Windows.Storage.Streams;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Media.Imaging;
@@ -33,26 +40,28 @@ namespace YunhaiUWP
 
     }
 
-    public class Class_UserInfo //使用者
+    public class Class_UserInfo
     {
         public String UserId { get; set; }
         public String UserEmail { get; set; }
         public String UserKeyName { get; set; }
         public String UserName { get; set; }
         public String UserPassword { get; set; }
-        public BitmapImage UserImage {  get; set; }
-        public String UserCustomText { get; set; } // 个性签名
-        public String UserContacts { get; set; } //json
+        public BitmapImage UserImage { get; set; }
+        public String UserImageBase64 { get; set; }
+        public String UserCustomText { get; set; }
+        public String UserContacts { get; set; }
     }
 
-    public class Class_ContactInfo //联系人
+    public class Class_ContactInfo
     {
         public String ContactId { get; set; }
         public String ContactKeyName { get; set; }
         public String RemarkForContact { get; set; }
         public String ContactName { get; set; }
         public BitmapImage ContactImage { get; set; }
-        public String ContactCustomText { get; set; } // 个性签名
+        public String ContactImageBase64 { get; set; }
+        public String ContactCustomText { get; set; }
         public String GroupName { get; set; }
         public String DisplayName { get; set; }
     }
@@ -71,6 +80,18 @@ namespace YunhaiUWP
         public String RequestTime { get; set; }
         public long RequestUtc { get; set; }
         public String RequestId { get; set; }
+        public int HandledStatus { get; set; }
+        public String Direction { get; set; }
+    }
+
+    public class Class_NewGroupInvitationInfo
+    {
+        public String InvitationId { get; set; }
+        public long InvitationUtc { get; set; }
+        public String GroupName { get; set; }
+        public BitmapImage GroupImage { get; set; }
+        public String ContactId { get; set; }
+        public String InvitationTime { get; set; }
         public int HandledStatus { get; set; }
     }
 
@@ -181,6 +202,125 @@ namespace YunhaiUWP
 
             // TODO: Save application state and stop any background activity
             deferral.Complete();
+        }
+
+        private static readonly System.Text.Json.JsonSerializerOptions _pascalCaseOptions = new System.Text.Json.JsonSerializerOptions
+        {
+            PropertyNamingPolicy = null,
+            WriteIndented = false
+        };
+
+        public static async Task SaveCurrentUserLocallyAsync(Class_UserInfo user)
+        {
+            if (user == null) return;
+            try
+            {
+                var dto = new Class_UserInfo
+                {
+                    UserId = user.UserId ?? string.Empty,
+                    UserEmail = user.UserEmail ?? string.Empty,
+                    UserKeyName = user.UserKeyName ?? string.Empty,
+                    UserName = user.UserName ?? string.Empty,
+                    UserCustomText = user.UserCustomText ?? string.Empty,
+                    UserContacts = user.UserContacts ?? string.Empty,
+                    UserImageBase64 = user.UserImageBase64 ?? string.Empty
+                };
+                var json = System.Text.Json.JsonSerializer.Serialize(dto, _pascalCaseOptions);
+                var folder = await ApplicationData.Current.LocalFolder.CreateFolderAsync(user.UserId ?? "unknown", CreationCollisionOption.OpenIfExists);
+                var file = await folder.CreateFileAsync("CurrentUser.json", CreationCollisionOption.ReplaceExisting);
+                await FileIO.WriteTextAsync(file, json);
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"SaveCurrentUserLocallyAsync error: {ex}");
+            }
+        }
+
+        public static async Task SaveContactsLocallyAsync(string userId, ObservableCollection<Class_ContactInfo> contacts)
+        {
+            if (string.IsNullOrEmpty(userId) || contacts == null) return;
+            try
+            {
+                var dtoList = contacts.Select(c => new Class_ContactInfo
+                {
+                    ContactId = c.ContactId ?? string.Empty,
+                    ContactKeyName = c.ContactKeyName ?? string.Empty,
+                    RemarkForContact = c.RemarkForContact ?? string.Empty,
+                    ContactName = c.ContactName ?? string.Empty,
+                    ContactImageBase64 = c.ContactImageBase64 ?? string.Empty,
+                    ContactCustomText = c.ContactCustomText ?? string.Empty,
+                    GroupName = c.GroupName ?? string.Empty,
+                    DisplayName = c.DisplayName ?? string.Empty
+                }).ToList();
+                var json = System.Text.Json.JsonSerializer.Serialize(dtoList, _pascalCaseOptions);
+                var folder = await ApplicationData.Current.LocalFolder.CreateFolderAsync(userId, CreationCollisionOption.OpenIfExists);
+                var file = await folder.CreateFileAsync("Contacts.json", CreationCollisionOption.ReplaceExisting);
+                await FileIO.WriteTextAsync(file, json);
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"SaveContactsLocallyAsync error: {ex}");
+            }
+        }
+
+        public static async Task<Class_UserInfo> LoadCurrentUserLocallyAsync(string userId)
+        {
+            if (string.IsNullOrEmpty(userId)) return null;
+            try
+            {
+                var folder = await ApplicationData.Current.LocalFolder.GetFolderAsync(userId);
+                var file = await folder.GetFileAsync("CurrentUser.json");
+                var json = await FileIO.ReadTextAsync(file);
+                if (string.IsNullOrEmpty(json)) return null;
+                var user = System.Text.Json.JsonSerializer.Deserialize<Class_UserInfo>(json, _pascalCaseOptions);
+                return user;
+            }
+            catch (FileNotFoundException) { return null; }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"LoadCurrentUserLocallyAsync error: {ex}");
+                return null;
+            }
+        }
+
+        public static async Task<List<Class_ContactInfo>> LoadContactsLocallyAsync(string userId)
+        {
+            if (string.IsNullOrEmpty(userId)) return null;
+            try
+            {
+                var folder = await ApplicationData.Current.LocalFolder.GetFolderAsync(userId);
+                var file = await folder.GetFileAsync("Contacts.json");
+                var json = await FileIO.ReadTextAsync(file);
+                if (string.IsNullOrEmpty(json)) return null;
+                var contacts = System.Text.Json.JsonSerializer.Deserialize<List<Class_ContactInfo>>(json, _pascalCaseOptions);
+                return contacts;
+            }
+            catch (FileNotFoundException) { return null; }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"LoadContactsLocallyAsync error: {ex}");
+                return null;
+            }
+        }
+
+        public static async Task<BitmapImage> Base64ToBitmapImageAsync(string base64)
+        {
+            if (string.IsNullOrEmpty(base64)) return null;
+            try
+            {
+                var bytes = Convert.FromBase64String(base64);
+                using var stream = new InMemoryRandomAccessStream();
+                await stream.WriteAsync(bytes.AsBuffer());
+                stream.Seek(0);
+                var bmp = new BitmapImage();
+                await bmp.SetSourceAsync(stream);
+                return bmp;
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"Base64ToBitmapImageAsync error: {ex}");
+                return null;
+            }
         }
     }
 }

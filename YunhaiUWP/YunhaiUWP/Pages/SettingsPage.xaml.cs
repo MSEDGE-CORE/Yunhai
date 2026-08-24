@@ -22,6 +22,18 @@ namespace YunhaiUWP.Pages
     /// </summary>
     public sealed partial class SettingsPage : Page
     {
+        private static T FindParentOfType<T>(DependencyObject child) where T : DependencyObject
+        {
+            if (child == null) return null;
+            var parent = Windows.UI.Xaml.Media.VisualTreeHelper.GetParent(child);
+            while (parent != null)
+            {
+                if (parent is T typed) return typed;
+                parent = Windows.UI.Xaml.Media.VisualTreeHelper.GetParent(parent);
+            }
+            return null;
+        }
+
         public static MainPage MainPage
         {
             get { return (Window.Current.Content as Frame)?.Content as MainPage; }
@@ -31,12 +43,38 @@ namespace YunhaiUWP.Pages
         public SettingsPage()
         {
             this.InitializeComponent();
-            UsrName.Text = (Application.Current as App).CurrentUserInfo.UserName;
+
+            TextBlock_UserName.Text = (Application.Current as App).CurrentUserInfo.UserName;
+            Image_UserImage.Source = (Application.Current as App).CurrentUserInfo.UserImage;
         }
 
         private void Logout_Click(object sender, RoutedEventArgs e)
         {
             MainPage.AppLogout();
+        }
+
+        private void Button_ToMyDetail_Click(object sender, RoutedEventArgs e)
+        {
+            var nav = FindParentOfType<Pages.NavPage>(this);
+            if (nav != null)
+            {
+                nav.ContentContainerNavigator(typeof(ContactDetailView), (Application.Current as App).CurrentUserInfo.UserId);
+
+                nav.CloseSheet();
+            }
+            else
+            {
+                // 作为回退，尝试通过 MainPage 找到 NavPage
+                var rootFrame = Window.Current?.Content as Frame;
+                var mainPage = rootFrame?.Content as MainPage;
+                var nav2 = mainPage?.FindName("NavPage") as Pages.NavPage;
+                if (nav2 != null) 
+                {
+                    nav2.ContentContainerNavigator(typeof(ContactDetailView), (Application.Current as App).CurrentUserInfo.UserId);
+                    nav2.CloseSheet();
+                }
+
+            }
         }
     }
 }
