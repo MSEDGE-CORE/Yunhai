@@ -25,7 +25,7 @@ namespace YunhaiUWP.Pages.NewContactPages
         public NewGroupInvitations()
         {
             this.InitializeComponent();
-            this.NavigationCacheMode = NavigationCacheMode.Enabled;
+            this.NavigationCacheMode = NavigationCacheMode.Disabled;
         }
 
         protected override void OnNavigatedTo(NavigationEventArgs e)

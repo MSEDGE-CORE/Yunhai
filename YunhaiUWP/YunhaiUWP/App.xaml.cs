@@ -293,6 +293,81 @@ namespace YunhaiUWP
             }
         }
 
+        public static async Task SaveChatListLocallyAsync(string userId, ObservableCollection<Class_ChatList> chatList, ObservableCollection<Class_ChatGroupInfo> chatGroupInfo)
+        {
+            if (string.IsNullOrEmpty(userId) || chatList == null) return;
+            try
+            {
+                var dtoList = chatList.Select(c => new Class_ChatList
+                {
+                    ChatId = c.ChatId ?? string.Empty,
+                    ChatName = c.ChatName ?? string.Empty,
+                    RecentMsg = c.RecentMsg ?? string.Empty,
+                    RecentTime = c.RecentTime ?? string.Empty,
+                    RecentMsgUtc = c.RecentMsgUtc,
+                    UnreadMsgCount = c.UnreadMsgCount
+                }).ToList();
+                var json = System.Text.Json.JsonSerializer.Serialize(dtoList, _pascalCaseOptions);
+                var folder = await ApplicationData.Current.LocalFolder.CreateFolderAsync(userId, CreationCollisionOption.OpenIfExists);
+                var file = await folder.CreateFileAsync("ChatList.json", CreationCollisionOption.ReplaceExisting);
+                await FileIO.WriteTextAsync(file, json);
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"SaveChatListLocallyAsync error: {ex}");
+            }
+
+            try
+            {
+                if (chatGroupInfo == null) return;
+                var dtoGroupList = chatGroupInfo.Select(g => new Class_ChatGroupInfo
+                {
+                    ChatId = g.ChatId ?? string.Empty,
+                    ChatName = g.ChatName ?? string.Empty,
+                    GroupMembers = g.GroupMembers ?? string.Empty,
+                    ChatGroupType = g.ChatGroupType ?? string.Empty
+                }).ToList();
+                var json = System.Text.Json.JsonSerializer.Serialize(dtoGroupList, _pascalCaseOptions);
+                var folder = await ApplicationData.Current.LocalFolder.CreateFolderAsync(userId, CreationCollisionOption.OpenIfExists);
+                var file = await folder.CreateFileAsync("ChatGroupInfo.json", CreationCollisionOption.ReplaceExisting);
+                await FileIO.WriteTextAsync(file, json);
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"SaveChatGroupInfoLocallyAsync error: {ex}");
+            }
+        }
+
+        public static async Task<(List<Class_ChatList> chatList, List<Class_ChatGroupInfo> chatGroupInfo)> LoadChatListLocallyAsync(string userId)
+        {
+            if (string.IsNullOrEmpty(userId)) return default;
+            List<Class_ChatList> chatList = null;
+            List<Class_ChatGroupInfo> chatGroupInfo = null;
+            try
+            {
+                var folder = await ApplicationData.Current.LocalFolder.GetFolderAsync(userId);
+                var file = await folder.GetFileAsync("ChatList.json");
+                var json = await FileIO.ReadTextAsync(file);
+                if (!string.IsNullOrEmpty(json))
+                    chatList = System.Text.Json.JsonSerializer.Deserialize<List<Class_ChatList>>(json, _pascalCaseOptions);
+            }
+            catch (FileNotFoundException) { }
+            catch (Exception ex) { Debug.WriteLine($"LoadChatListLocallyAsync error: {ex}"); }
+
+            try
+            {
+                var folder = await ApplicationData.Current.LocalFolder.GetFolderAsync(userId);
+                var file = await folder.GetFileAsync("ChatGroupInfo.json");
+                var json = await FileIO.ReadTextAsync(file);
+                if (!string.IsNullOrEmpty(json))
+                    chatGroupInfo = System.Text.Json.JsonSerializer.Deserialize<List<Class_ChatGroupInfo>>(json, _pascalCaseOptions);
+            }
+            catch (FileNotFoundException) { }
+            catch (Exception ex) { Debug.WriteLine($"LoadChatGroupInfoLocallyAsync error: {ex}"); }
+
+            return (chatList, chatGroupInfo);
+        }
+
         public static async Task<Class_UserInfo> LoadCurrentUserLocallyAsync(string userId)
         {
             if (string.IsNullOrEmpty(userId)) return null;

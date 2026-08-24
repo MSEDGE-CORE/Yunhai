@@ -304,7 +304,7 @@ namespace YunhaiUWP
             }
         }
 
-        private async Task<(Class_UserInfo user, List<Class_ContactInfo> contacts)> TryOfflineLoginAsync(string userEmail)
+        private async Task<(Class_UserInfo user, List<Class_ContactInfo> contacts, List<Class_ChatList> chatList, List<Class_ChatGroupInfo> chatGroupInfo)> TryOfflineLoginAsync(string userEmail)
         {
             if (string.IsNullOrEmpty(userEmail)) return default;
             try
@@ -319,7 +319,8 @@ namespace YunhaiUWP
                         if (user != null && string.Equals(user.UserEmail, userEmail, StringComparison.OrdinalIgnoreCase))
                         {
                             var contacts = await App.LoadContactsLocallyAsync(user.UserId);
-                            return (user, contacts);
+                            var (chatList, chatGroupInfo) = await App.LoadChatListLocallyAsync(user.UserId);
+                            return (user, contacts, chatList, chatGroupInfo);
                         }
                     }
                     catch (Exception exSub)
@@ -490,7 +491,7 @@ namespace YunhaiUWP
                     }
                     else if (isAutoLogin)
                     {
-                        var (offlineUser2, offlineContacts2) = await TryOfflineLoginAsync(UserID).ConfigureAwait(false);
+                        var (offlineUser2, offlineContacts2, offlineChatList2, offlineChatGroupInfo2) = await TryOfflineLoginAsync(UserID).ConfigureAwait(false);
                         if (offlineUser2 != null)
                         {
                             if (dispatcher != null)
@@ -511,11 +512,17 @@ namespace YunhaiUWP
                                             }
                                         }
                                     }
-                                    (Application.Current as App).ChatList = new ObservableCollection<Class_ChatList>();
+                                    (Application.Current as App).ChatList = offlineChatList2 != null
+                                        ? new ObservableCollection<Class_ChatList>(offlineChatList2)
+                                        : new ObservableCollection<Class_ChatList>();
                                     (Application.Current as App).ContactInfoList = offlineContacts2 != null
                                         ? new ObservableCollection<Class_ContactInfo>(offlineContacts2)
                                         : new ObservableCollection<Class_ContactInfo>();
-                                    (Application.Current as App).ChatGroupInfo = new ObservableCollection<Class_ChatGroupInfo>();
+                                    (Application.Current as App).ChatGroupInfo = offlineChatGroupInfo2 != null
+                                        ? new ObservableCollection<Class_ChatGroupInfo>(offlineChatGroupInfo2)
+                                        : new ObservableCollection<Class_ChatGroupInfo>();
+                                    (Application.Current as App).NewContactRequestInfoList.Clear();
+                                    (Application.Current as App).NewGroupInvitationInfoList.Clear();
                                     (Application.Current as App).CurrentUserInfo = offlineUser2;
                                     if (MainFrame != null)
                                     {
@@ -647,14 +654,20 @@ namespace YunhaiUWP
 
                 try
                 {
+                    var (savedChatList, savedChatGroupInfo) = await App.LoadChatListLocallyAsync(user.UserId ?? string.Empty).ConfigureAwait(false);
                     if (dispatcher != null)
                     {
                         await dispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Normal, () =>
                         {
-                            // 在登录成功后初始化应用级 ObservableCollection
-                            (Application.Current as App).ChatList = new ObservableCollection<Class_ChatList>();
+                            (Application.Current as App).ChatList = savedChatList != null
+                                ? new ObservableCollection<Class_ChatList>(savedChatList)
+                                : new ObservableCollection<Class_ChatList>();
                             (Application.Current as App).ContactInfoList = new ObservableCollection<Class_ContactInfo>();
-                            (Application.Current as App).ChatGroupInfo = new ObservableCollection<Class_ChatGroupInfo>();
+                            (Application.Current as App).ChatGroupInfo = savedChatGroupInfo != null
+                                ? new ObservableCollection<Class_ChatGroupInfo>(savedChatGroupInfo)
+                                : new ObservableCollection<Class_ChatGroupInfo>();
+                            (Application.Current as App).NewContactRequestInfoList.Clear();
+                            (Application.Current as App).NewGroupInvitationInfoList.Clear();
 
                             (Application.Current as App).CurrentUserInfo = user;
                             if (MainFrame != null)
@@ -687,7 +700,7 @@ namespace YunhaiUWP
                 {
                     try
                     {
-                        var (offlineUser, offlineContacts) = await TryOfflineLoginAsync(UserID).ConfigureAwait(false);
+                        var (offlineUser, offlineContacts, offlineChatList, offlineChatGroupInfo) = await TryOfflineLoginAsync(UserID).ConfigureAwait(false);
                         if (offlineUser != null)
                         {
                             try
@@ -714,11 +727,17 @@ namespace YunhaiUWP
                                                 }
                                             }
                                         }
-                                        (Application.Current as App).ChatList = new ObservableCollection<Class_ChatList>();
+                                        (Application.Current as App).ChatList = offlineChatList != null
+                                            ? new ObservableCollection<Class_ChatList>(offlineChatList)
+                                            : new ObservableCollection<Class_ChatList>();
                                         (Application.Current as App).ContactInfoList = offlineContacts != null
                                             ? new ObservableCollection<Class_ContactInfo>(offlineContacts)
                                             : new ObservableCollection<Class_ContactInfo>();
-                                        (Application.Current as App).ChatGroupInfo = new ObservableCollection<Class_ChatGroupInfo>();
+                                        (Application.Current as App).ChatGroupInfo = offlineChatGroupInfo != null
+                                            ? new ObservableCollection<Class_ChatGroupInfo>(offlineChatGroupInfo)
+                                            : new ObservableCollection<Class_ChatGroupInfo>();
+                                        (Application.Current as App).NewContactRequestInfoList.Clear();
+                                        (Application.Current as App).NewGroupInvitationInfoList.Clear();
                                         (Application.Current as App).CurrentUserInfo = offlineUser;
                                         if (MainFrame != null)
                                         {
@@ -1102,6 +1121,8 @@ namespace YunhaiUWP
             (Application.Current as App).ContactInfoList = null;
             (Application.Current as App).ChatGroupInfo = null;
             (Application.Current as App).BkgChatList.Clear();
+            (Application.Current as App).NewContactRequestInfoList.Clear();
+            (Application.Current as App).NewGroupInvitationInfoList.Clear();
             
             try
             {
