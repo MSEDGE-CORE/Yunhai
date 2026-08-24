@@ -27,8 +27,8 @@
                             <Image Name="Image_UserImage" Width="48" Height="48" HorizontalAlignment="Left" VerticalAlignment="Center"/>
                         </Grid>
                     </Grid>
-                    <controls:SettingsCard Name="Button_ToMyDetail" IsClickEnabled="True" Opacity="0.5" Click="Button_ToMyDetail_Click" Background="Transparent" BorderBrush="Transparent" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"/>
-                    <Button FontFamily="HarmonyOS Sans SC" Content="退出" Click="Logout_Click" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,16,0"/>
+                    <Button Name="Button_ToMyDetail" Opacity="0.5" Click="Button_ToMyDetail_Click" Background="Transparent" BorderBrush="Transparent" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"/>
+                    <Button FontFamily="HarmonyOS Sans SC" Content="退出" Click="Logout_Click" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,20,0"/>
                 </Grid>
                 <controls:SettingsCard  Margin="0,2" FontFamily="HarmonyOS Sans SC"  Name="Button_" IsClickEnabled="False" Header=" "  />
                 <Grid Height="4"/>

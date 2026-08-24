@@ -24,20 +24,8 @@ namespace YunhaiUWP
         public BitmapImage ChatImage {  get; set; }
         public String RecentMsg { get; set; }
         public String RecentTime { get; set; }
-        public long RecentMsgTimeStamp { get; set; }
+        public long RecentMsgUtc { get; set; }
         public int UnreadMsgCount { get; set; }
-    }
-
-    public class Class_ChatMessage
-    {
-        public String MsgId { get; set; }
-        public String FromUserId { get; set; }
-        public String ToChatId { get; set; }
-        public String MsgType { get; set; }
-        public String MsgContent { get; set; }
-        public DateTime MsgTime{ get; set; }
-        public String MsgQuote { get; set; }
-
     }
 
     public class Class_UserInfo
@@ -63,7 +51,12 @@ namespace YunhaiUWP
         public String ContactImageBase64 { get; set; }
         public String ContactCustomText { get; set; }
         public String GroupName { get; set; }
-        public String DisplayName { get; set; }
+
+        public String DisplayName 
+        {
+            get;
+            set;
+        }
     }
 
     public class Class_NewContactRequestInfo
@@ -87,12 +80,19 @@ namespace YunhaiUWP
     public class Class_NewGroupInvitationInfo
     {
         public String InvitationId { get; set; }
+        public String ChatGroupId { get; set; }
+        public String FromUser { get; set; }
         public long InvitationUtc { get; set; }
         public String GroupName { get; set; }
         public BitmapImage GroupImage { get; set; }
+        public String GroupDescription { get; set; }
         public String ContactId { get; set; }
+        public String ContactName { get; set; }
+        public BitmapImage ContactImage { get; set; }
+        public String ContactDisplayName { get; set; }
         public String InvitationTime { get; set; }
         public int HandledStatus { get; set; }
+        public String Direction { get; set; }
     }
 
     public class GroupInfoList : List<Class_ContactInfo>
@@ -107,6 +107,7 @@ namespace YunhaiUWP
         public String ChatName { get; set; }
         public BitmapImage ChatImage { get; set; }
         public String GroupMembers { get; set; }
+        public String ChatGroupType { get; set; }
     }
 
     public class Class_BackgroundChatInfo
@@ -120,6 +121,34 @@ namespace YunhaiUWP
         public string UserId { get; set; }
     }
 
+
+    public class Class_ChatMessage
+    {
+        public string MessageId { get; set; }
+        public long MessageSentUtc { get; set; }
+        public string FromUserId { get; set; }
+        public string ToChatGroupId { get; set; }
+        public string MessageType { get; set; }
+        public string MessageContentJson { get; set; }
+        public string MessageQuoteMessageId { get; set; }
+        public string MessageStatus { get; set; }
+        public int ReadMembersCount { get; set; }
+        public string ToGroupThreadId { get; set; }
+    }
+
+    public class Class_DynamicFontSizeText
+    {
+        public string Text { get; set; }
+        public int FontSize { get; set; }
+    }
+
+    public class Class_MessageWithFile
+    {
+        public string FileName { get; set; }
+        public long FileSize { get; set; }
+        public string FileBase64 { get; set; }
+    }
+
     /// <summary>
     /// Provides application-specific behavior to supplement the default <see cref="Application"/> class.
     /// </summary>
@@ -131,6 +160,7 @@ namespace YunhaiUWP
         public ObservableCollection<Class_BackgroundChatInfo> BkgChatList { get; set; } = new ObservableCollection<Class_BackgroundChatInfo>(); //后台
         public ObservableCollection<Class_ChatGroupInfo> ChatGroupInfo { get; set; } = null;// = new ObservableCollection<Class_ChatGroupInfo>(); //聊天组列表
         public ObservableCollection<Class_NewContactRequestInfo> NewContactRequestInfoList { get; set; } = new ObservableCollection<Class_NewContactRequestInfo>();
+        public ObservableCollection<Class_NewGroupInvitationInfo> NewGroupInvitationInfoList { get; set; } = new ObservableCollection<Class_NewGroupInvitationInfo>();
 
         /// <summary>
         /// Initializes the singleton application object. This is the first line of authored code

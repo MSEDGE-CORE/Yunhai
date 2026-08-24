@@ -1074,6 +1074,7 @@ public record LeaveChatGroupRequest(string UserId, string Password, string Targe
 public record SendChatMessageRequest(string UserId, string Password, Class_ChatMessageDto Message);
 public record GetNewChatMessagesRequest(string UserId, string Password, long LastUtc, long CurrentUtc);
 public record RecallChatMessageRequest(string UserId, string Password, string MessageId);
+public record GetJoinedChatGroupsRequest(string UserId, string Password);
 
 public class Class_ChatMessageDto
 {
@@ -1181,6 +1182,8 @@ public static class ChatGroupStore
                 }
             }
 
+            SendSystemMessage(groupId, "群组已创建", nowUnix, conn);
+
             return (true, groupId);
         }
     }
@@ -1223,6 +1226,8 @@ public static class ChatGroupStore
                 ins.Parameters.AddWithValue("@muted", 0);
                 ins.ExecuteNonQuery();
             }
+
+            SendSystemMessage(groupId, "已成为好友，开始聊天吧", nowUnix, conn);
 
             return groupId;
         }
@@ -1396,6 +1401,8 @@ public static class ChatGroupStore
                         updMem.Parameters.AddWithValue("@gid", groupId);
                         updMem.ExecuteNonQuery();
                     }
+
+                    SendSystemMessage(groupId, "新成员已加入群组", nowUnix, conn);
                 }
             }
             return true;
@@ -1749,6 +1756,60 @@ public static class ChatGroupStore
             }
 
             return (true, (string?)null);
+        }
+    }
+
+    private static void SendSystemMessage(string groupId, string content, long utc, SqliteConnection conn)
+    {
+        var msgId = Guid.NewGuid().ToString("D");
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "INSERT INTO ChatMessages (MessageId,MessageSentUtc,FromUserId,ToChatGroupId,MessageType,MessageContent,MessageQuoteMessageId,MessageStatus,ReadMembersCount,ToGroupThreadId) VALUES (@id,@utc,@from,@gid,@type,@content,@quote,@status,@read,@thread)";
+        cmd.Parameters.AddWithValue("@id", msgId);
+        cmd.Parameters.AddWithValue("@utc", utc);
+        cmd.Parameters.AddWithValue("@from", "system");
+        cmd.Parameters.AddWithValue("@gid", groupId);
+        cmd.Parameters.AddWithValue("@type", EncodeDbField("system"));
+        cmd.Parameters.AddWithValue("@content", EncodeDbField(content));
+        cmd.Parameters.AddWithValue("@quote", EncodeDbField(""));
+        cmd.Parameters.AddWithValue("@status", EncodeDbField("sent"));
+        cmd.Parameters.AddWithValue("@read", 0);
+        cmd.Parameters.AddWithValue("@thread", EncodeDbField(""));
+        cmd.ExecuteNonQuery();
+    }
+
+    public static List<Dictionary<string, object>> GetJoinedChatGroups(string userId, string password)
+    {
+        EnsureInitialized();
+        lock (_lock)
+        {
+            var user = UserStore.VerifyCredentialsById(userId, password);
+            if (user == null) return new List<Dictionary<string, object>>();
+
+            var connString = new SqliteConnectionStringBuilder { DataSource = DbPath }.ToString();
+            using var conn = new SqliteConnection(connString);
+            conn.Open();
+
+            var results = new List<Dictionary<string, object>>();
+            using (var cmd = conn.CreateCommand())
+            {
+                cmd.CommandText = "SELECT g.ChatGroupId,g.ChatGroupName,g.ChatGroupType,g.ChatGroupKeyName,g.ChatGroupDescription,g.GroupImageBase64,g.GroupThreads FROM ChatGroups g INNER JOIN GroupMembers m ON g.ChatGroupId=m.ChatGroupId WHERE m.UserId=@uid";
+                cmd.Parameters.AddWithValue("@uid", user.UserId);
+                using var reader = cmd.ExecuteReader();
+                while (reader.Read())
+                {
+                    results.Add(new Dictionary<string, object>
+                    {
+                        ["ChatGroupId"] = reader.GetString(0),
+                        ["ChatGroupName"] = UserStore.DecodeDbFieldInternal(reader.GetString(1)),
+                        ["ChatGroupType"] = reader.GetString(2),
+                        ["ChatGroupKeyName"] = UserStore.DecodeDbFieldInternal(reader.GetString(3)),
+                        ["ChatGroupDescription"] = UserStore.DecodeDbFieldInternal(reader.GetString(4)),
+                        ["GroupImageBase64"] = reader.GetString(5),
+                        ["GroupThreads"] = reader.GetString(6)
+                    });
+                }
+            }
+            return results;
         }
     }
 }

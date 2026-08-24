@@ -366,5 +366,14 @@ app.MapPost("/api/recallChatMessage", async (HttpContext http) =>
     return Results.Json(new { Success = success, Reason = reason });
 });
 
+// getJoinedChatGroups
+app.MapPost("/api/getJoinedChatGroups", async (HttpContext http) =>
+{
+    var req = await http.Request.ReadFromJsonAsync<GetJoinedChatGroupsRequest>();
+    if (req == null) return Results.BadRequest();
+    var list = ChatGroupStore.GetJoinedChatGroups(req.UserId, req.Password);
+    return Results.Json(list);
+});
+
 app.Run();
 

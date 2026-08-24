@@ -36,7 +36,7 @@ namespace YunhaiUWP.Pages
             // This is a placeholder for actual implementation
             thisChatInfo = (Application.Current as App).ChatGroupInfo.FirstOrDefault(x => x.ChatId == id);
             thisChatId = id;
-            textBlock.Text = $"Loading content for chat: " + thisChatInfo.ChatId + "\n" + thisChatInfo.ChatName+"\n" + thisChatInfo.GroupMembers[0] ;
+            
         }
 
         public void RefreshChatContent()
@@ -48,6 +48,59 @@ namespace YunhaiUWP.Pages
         public int TryGoBack()
         {
             return 1;
+        }
+
+        private void MoreButton_Click(object sender, RoutedEventArgs e)
+        {
+
+        }
+
+        private void ChatContent_ListView_ItemClick(object sender, ItemClickEventArgs e)
+        {
+
+        }
+
+        private void ChatContent_ListView_Loaded(object sender, RoutedEventArgs e)
+        {
+
+        }
+
+        private void Page_SizeChanged(object sender, SizeChangedEventArgs e)
+        {
+            double WindowWidth = Window.Current.Bounds.Width;
+            if(WindowWidth >= 700)
+            {
+
+            }
+            else
+            {
+
+            }
+        }
+
+        private void Button_SendMessage_Click(Microsoft.UI.Xaml.Controls.SplitButton sender, Microsoft.UI.Xaml.Controls.SplitButtonClickEventArgs args)
+        {
+
+        }
+
+        private void Button_SendFile_Click(object sender, RoutedEventArgs e)
+        {
+
+        }
+
+        private void Button_SendPhoto_Click(object sender, RoutedEventArgs e)
+        {
+
+        }
+
+        private void Button_DelaySend_Click(object sender, RoutedEventArgs e)
+        {
+
+        }
+
+        private void Button_DynamicFontSize_Click(object sender, RoutedEventArgs e)
+        {
+
         }
     }
 }

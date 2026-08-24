@@ -79,7 +79,7 @@
                                                 <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE8FA;" />
                                             </MenuFlyoutItem.Icon>
                                         </MenuFlyoutItem>
-                                        <MenuFlyoutItem FontFamily="HarmonyOS Sans SC" Text="新建聊天" Click="Menu_NewChat_Click" Name="Menu_NewChat">
+                                        <MenuFlyoutItem FontFamily="HarmonyOS Sans SC" Text="新建群组" Click="Menu_NewChat_Click" Name="Menu_NewChat">
                                             <MenuFlyoutItem.Icon>
                                                 <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE8F2;" />
                                             </MenuFlyoutItem.Icon>
@@ -126,7 +126,7 @@
                             </ListView.ItemContainerTransitions>
                             <ListView.Header>
                                 <StackPanel>
-                                    <Grid Height="48" Margin="18,4,4,4">
+                                    <Grid Height="48" Margin="18,4,4,2">
                                         <Grid Width="28" Height="28" CornerRadius="14" HorizontalAlignment="Left" VerticalAlignment="Center">
                                             <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE77B;" Width="28" Height="28" HorizontalAlignment="Left" VerticalAlignment="Center" />
 
@@ -137,9 +137,9 @@
 
                                         <Button Opacity="0.5" Margin="-14,0,0,0" Name="Button_GoToNewContactRequests" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="Transparent" BorderBrush="Transparent" Click="Button_GoToNewContactRequests_Click"/>
                                     </Grid>
-                                    <Grid Height="48" Margin="18,4,4,4">
+                                    <Grid Height="48" Margin="18,2,4,4">
                                         <Grid Width="28" Height="28" CornerRadius="14" HorizontalAlignment="Left" VerticalAlignment="Center">
-                                            <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE902;" Width="28" Height="28" HorizontalAlignment="Left" VerticalAlignment="Center" />
+                                            <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE8F2;" Width="28" Height="28" HorizontalAlignment="Left" VerticalAlignment="Center" />
 
                                         </Grid>
 
@@ -199,7 +199,7 @@
                                                 <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE8FA;" />
                                             </MenuFlyoutItem.Icon>
                                         </MenuFlyoutItem>
-                                        <MenuFlyoutItem FontFamily="HarmonyOS Sans SC" Text="新建聊天" Click="Menu_NewChat_Click" Name="Menu2_NewChat">
+                                        <MenuFlyoutItem FontFamily="HarmonyOS Sans SC" Text="新建群组" Click="Menu_NewChat_Click" Name="Menu2_NewChat">
                                             <MenuFlyoutItem.Icon>
                                                 <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE8F2;" />
                                             </MenuFlyoutItem.Icon>

@@ -4,6 +4,7 @@ using System.Linq;
 using System.Runtime.InteropServices.WindowsRuntime;
 using System.Threading.Tasks;
 using Windows.Storage.Streams;
+using Windows.UI.Core;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Media.Imaging;
@@ -140,12 +141,15 @@ namespace YunhaiUWP.Pages
                         contact.DisplayName = !string.IsNullOrEmpty(remark) ? remark : (contact.ContactName ?? contact.ContactId);
                     }
                 }
-                CloseSheet();
+                await CloseSheetOnUIThreadAsync();
             }
             else
             {
-                Debug.WriteLine("保存备注失败");
-                Button_SaveChanges.IsEnabled = true;
+                Debug.WriteLine("[ContactSettings] 保存备注失败");
+                await Dispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Normal, () =>
+                {
+                    Button_SaveChanges.IsEnabled = true;
+                });
             }
         }
 
@@ -180,31 +184,40 @@ namespace YunhaiUWP.Pages
                         }
                     }
                 }
-                CloseSheet();
-
-                var rootFrame = Window.Current.Content as Frame;
-                var mainPage = rootFrame?.Content as MainPage;
-                var mainFrame = mainPage?.FindName("MainFrame") as Frame;
-                if (mainFrame?.Content is NavPage navPage)
-                {
-                    var contentFrame = navPage.FindName("ContentContainer") as Frame;
-                    if (contentFrame?.CanGoBack == true) contentFrame.GoBack();
-                }
+                await CloseSheetOnUIThreadAsync();
             }
             else
             {
-                Debug.WriteLine("删除联系人失败");
-                Button_DeleteContact.IsEnabled = true;
+                Debug.WriteLine("[ContactSettings] 删除联系人失败");
+                await Dispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Normal, () =>
+                {
+                    Button_DeleteContact.IsEnabled = true;
+                });
             }
         }
 
-        private void CloseSheet()
+        private async Task CloseSheetOnUIThreadAsync()
         {
-            var rootFrame = Window.Current.Content as Frame;
-            var mainPage = rootFrame?.Content as MainPage;
-            var mainFrame = mainPage?.FindName("MainFrame") as Frame;
-            var navPage = mainFrame?.Content as NavPage;
-            navPage?.CloseSheet();
+            var tcs = new TaskCompletionSource<bool>();
+            await Dispatcher.RunAsync(CoreDispatcherPriority.Normal, () =>
+            {
+                try
+                {
+                    var rootFrame = Window.Current.Content as Frame;
+                    var mainPage = rootFrame?.Content as MainPage;
+                    var mainFrame = mainPage?.FindName("MainFrame") as Frame;
+                    var navPage = mainFrame?.Content as NavPage;
+                    navPage?.CloseSheet();
+                    tcs.TrySetResult(true);
+                    navPage?.RefreshContactGroups();
+                }
+                catch (Exception ex)
+                {
+                    Debug.WriteLine("[ContactSettings] CloseSheet error: " + ex);
+                    tcs.TrySetResult(false);
+                }
+            });
+            await tcs.Task.ConfigureAwait(false);
         }
 
         private string GetStoredPassword()
@@ -249,8 +262,10 @@ namespace YunhaiUWP.Pages
                 var url = server.TrimEnd('/') + "/api/getUserInfo";
                 var req = new { UserId = app.CurrentUserInfo.UserId ?? string.Empty, Password = storedPwd, TargetUserId = targetUserId };
                 var json = System.Text.Json.JsonSerializer.Serialize(req, new System.Text.Json.JsonSerializerOptions { PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase });
+                Debug.WriteLine($"[FetchUserInfo] POST {url} target={targetUserId}");
                 using var content = new System.Net.Http.StringContent(json, System.Text.Encoding.UTF8, "application/json");
                 var resp = await http.PostAsync(url, content).ConfigureAwait(false);
+                Debug.WriteLine($"[FetchUserInfo] 响应状态: {resp.StatusCode}");
                 if (!resp.IsSuccessStatusCode) return string.Empty;
                 return await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
             }
@@ -272,8 +287,10 @@ namespace YunhaiUWP.Pages
                 var url = server.TrimEnd('/') + "/api/setRemarkForUser";
                 var req = new { UserId = app.CurrentUserInfo.UserId ?? string.Empty, Password = storedPwd, TargetUserId = targetUserId, TargetUserRemark = remark };
                 var json = System.Text.Json.JsonSerializer.Serialize(req, new System.Text.Json.JsonSerializerOptions { PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase });
+                Debug.WriteLine($"[SetRemarkForUser] POST {url} target={targetUserId}");
                 using var content = new System.Net.Http.StringContent(json, System.Text.Encoding.UTF8, "application/json");
                 var resp = await http.PostAsync(url, content).ConfigureAwait(false);
+                Debug.WriteLine($"[SetRemarkForUser] 响应状态: {resp.StatusCode}");
                 if (!resp.IsSuccessStatusCode) return false;
                 var respText = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
                 try
@@ -304,8 +321,10 @@ namespace YunhaiUWP.Pages
                 var url = server.TrimEnd('/') + "/api/deleteContact";
                 var req = new { UserId = app.CurrentUserInfo.UserId ?? string.Empty, Password = storedPwd, TargetUserId = targetUserId };
                 var json = System.Text.Json.JsonSerializer.Serialize(req, new System.Text.Json.JsonSerializerOptions { PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase });
+                Debug.WriteLine($"[DeleteContact] POST {url} target={targetUserId}");
                 using var content = new System.Net.Http.StringContent(json, System.Text.Encoding.UTF8, "application/json");
                 var resp = await http.PostAsync(url, content).ConfigureAwait(false);
+                Debug.WriteLine($"[DeleteContact] 响应状态: {resp.StatusCode}");
                 if (!resp.IsSuccessStatusCode) return false;
                 var respText = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
                 try

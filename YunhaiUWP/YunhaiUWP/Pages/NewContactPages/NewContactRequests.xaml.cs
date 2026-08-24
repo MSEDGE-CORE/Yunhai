@@ -34,7 +34,6 @@ namespace YunhaiUWP.Pages.NewContactPages
         public NewContactRequests()
         {
             this.InitializeComponent();
-            this.NavigationCacheMode = NavigationCacheMode.Enabled;
         }
 
         protected override async void OnNavigatedTo(NavigationEventArgs e)
@@ -107,7 +106,7 @@ namespace YunhaiUWP.Pages.NewContactPages
                 NewContactRequestList_ListView.SelectedIndex = -1;
                 return;
             }
-            var rootFrame = Window.Current.Content as Frame;
+            var rootFrame = Window.Current?.Content as Frame;
             var mainPage = rootFrame?.Content as MainPage;
             var mainFrame = mainPage?.FindName("MainFrame") as Frame;
             var navPage = mainFrame?.Content as Pages.NavPage;

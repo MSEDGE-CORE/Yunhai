@@ -51,8 +51,9 @@ namespace YunhaiUWP.Pages
 
         // Cancellation token for message receive loop
         private CancellationTokenSource _messageLoopCts;
+        private long _lastMessageUtc = 0;
+        private bool _chatListInitialized = false;
 
-        // 保存上一次获取的联系人 ID 集合，用于对比差异
         private HashSet<string> _knownContactIds = new HashSet<string>();
         private ObservableCollection<GroupInfoList> _contactGroups = new ObservableCollection<GroupInfoList>();
         private static CharacterGroupings _groupings = new CharacterGroupings();
@@ -76,15 +77,21 @@ namespace YunhaiUWP.Pages
             return new ObservableCollection<GroupInfoList>(query);
         }
 
-        private async void RefreshContactGroups()
+        public async void RefreshContactGroups()
         {
             var app = Application.Current as App;
+            var _lastContactGroups = _contactGroups;
             if (app?.ContactInfoList == null) return;
             _contactGroups = GetContactsGrouped(app.ContactInfoList);
+            if (app.ContactInfoList.Count != 0) app.ContactInfoList.Move(0, 0);
+            //ContactList_ListView.UpdateLayout();RefreshContactGroups()
             ContactGroupedView.Source = _contactGroups;
+            int s = ContactList_ListView.SelectedIndex;
             ContactList_ListView.ItemsSource = ContactGroupedView.View;
-            Task.Delay(1);
-            ContactList_ListView.SelectedIndex = -1;
+            await Task.Delay(1);
+            ContactList_ListView.SelectedIndex = s >= app.ContactInfoList.Count ? app.ContactInfoList.Count : s;
+
+            return;
         }
 
         // Refresh the contact list UI by fetching latest contacts from server and updating the global ObservableCollection.
@@ -316,6 +323,8 @@ namespace YunhaiUWP.Pages
                         Debug.WriteLine($"ProcessContactDiffAsync save contacts error: {exSave}");
                     }
                 }
+                
+                //if ((Application.Current as App).ContactInfoList.Count != 0) (Application.Current as App).ContactInfoList.Move(0, 0);
             }
             catch (Exception ex)
             {
@@ -370,8 +379,10 @@ namespace YunhaiUWP.Pages
                 var url = server.TrimEnd('/') + "/api/getContactListJson";
                 var req = new { UserId = app.CurrentUserInfo.UserId ?? string.Empty, Password = storedPwd };
                 var json = System.Text.Json.JsonSerializer.Serialize(req, new System.Text.Json.JsonSerializerOptions { PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase });
+                //Debug.WriteLine($"[FetchContactList] POST {url}");
                 using var content = new System.Net.Http.StringContent(json, System.Text.Encoding.UTF8, "application/json");
                 var resp = await http.PostAsync(url, content).ConfigureAwait(false);
+                //Debug.WriteLine($"[FetchContactList] 响应状态: {resp.StatusCode}");
                 if (!resp.IsSuccessStatusCode) return string.Empty;
                 var respText = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
                 try
@@ -397,6 +408,12 @@ namespace YunhaiUWP.Pages
         }
 
         private record ContactRequestDto { public string RequestId { get; set; } public string FromUser { get; set; } public string ToUser { get; set; } public string FirstMessage { get; set; } public long RequestUtc { get; set; } public int HandledStatus { get; set; } public string Direction { get; set; } }
+
+        private record GroupInvitationDto { public string InvitationId { get; set; } public string ChatGroupId { get; set; } public string FromUser { get; set; } public long InvitationUtc { get; set; } public int HandledStatus { get; set; } }
+
+        private record ChatMessageDto { public string MessageId { get; set; } public long MessageSentUtc { get; set; } public string FromUserId { get; set; } public string ToChatGroupId { get; set; } public string MessageType { get; set; } public string MessageContent { get; set; } }
+
+        private record JoinedChatGroupDto { public string ChatGroupId { get; set; } public string ChatGroupName { get; set; } public string ChatGroupType { get; set; } public string ChatGroupKeyName { get; set; } public string ChatGroupDescription { get; set; } }
 
         internal static string FormatRequestTime(long requestUtc, int handledStatus = 0, string direction = "received")
         {
@@ -433,6 +450,22 @@ namespace YunhaiUWP.Pages
             catch { return string.Empty; }
         }
 
+        internal static string FormatChatTime(long utc)
+        {
+            try
+            {
+                var dt = DateTimeOffset.FromUnixTimeSeconds(utc).ToLocalTime().DateTime;
+                var now = DateTime.Now;
+                var diff = now - dt;
+                if (diff.TotalMinutes < 1) return "刚刚";
+                if (diff.TotalMinutes <= 10) return $"{(int)diff.TotalMinutes}分钟前";
+                if (diff.TotalDays < 1) return dt.ToString("H:mm");
+                var days = (int)(now.Date - dt.Date).TotalDays;
+                if (days <= 5) return $"{days}天前";
+                return dt.ToString("yyyy/M/d");
+            }
+            catch { return ""; }
+        }
         private async Task<string> FetchUserInfoAsync(string targetUserId = null, string targetKeyName = null, string targetEmail = null, string targetQRCodeId = null)
         {
             try
@@ -455,8 +488,10 @@ namespace YunhaiUWP.Pages
                 var url = server.TrimEnd('/') + "/api/getUserInfo";
                 var req = new { UserId = app.CurrentUserInfo.UserId ?? string.Empty, Password = storedPwd, TargetUserId = targetUserId, TargetUserKeyName = targetKeyName, TargetUserEmail = targetEmail, TargetQRCodeId = targetQRCodeId };
                 var json = System.Text.Json.JsonSerializer.Serialize(req, new System.Text.Json.JsonSerializerOptions { PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase });
+                //Debug.WriteLine($"[FetchUserInfo] POST {url} target={targetUserId}");
                 using var content = new System.Net.Http.StringContent(json, System.Text.Encoding.UTF8, "application/json");
                 var resp = await http.PostAsync(url, content).ConfigureAwait(false);
+                //Debug.WriteLine($"[FetchUserInfo] 响应状态: {resp.StatusCode}");
                 if (!resp.IsSuccessStatusCode) return string.Empty;
                 var respText = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
                 return respText;
@@ -490,10 +525,13 @@ namespace YunhaiUWP.Pages
                 var url = server.TrimEnd('/') + "/api/getContactRequests";
                 var req = new { UserId = app.CurrentUserInfo.UserId ?? string.Empty, Password = storedPwd, LastUtc = lastUtc, CurrentUtc = currentUtc };
                 var json = System.Text.Json.JsonSerializer.Serialize(req, new System.Text.Json.JsonSerializerOptions { PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase });
+                //Debug.WriteLine($"[FetchContactRequests] POST {url}");
                 using var content = new System.Net.Http.StringContent(json, System.Text.Encoding.UTF8, "application/json");
                 var resp = await http.PostAsync(url, content).ConfigureAwait(false);
+                //Debug.WriteLine($"[FetchContactRequests] 响应状态: {resp.StatusCode}");
                 if (!resp.IsSuccessStatusCode) return new List<ContactRequestDto>();
                 var respText = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
+                //Debug.WriteLine($"[FetchContactRequests] 响应内容: {respText}");
                 try { return System.Text.Json.JsonSerializer.Deserialize<List<ContactRequestDto>>(respText) ?? new List<ContactRequestDto>(); }
                 catch (Exception ex) { Debug.WriteLine("FetchContactRequestsAsync parse error: " + ex + " resp=" + respText); return new List<ContactRequestDto>(); }
             }
@@ -501,6 +539,187 @@ namespace YunhaiUWP.Pages
             {
                 Debug.WriteLine("FetchContactRequestsAsync error: " + ex);
                 return new List<ContactRequestDto>();
+            }
+        }
+        private async Task<List<GroupInvitationDto>> FetchGroupInvitationsAsync(long lastUtc, long currentUtc)
+        {
+            try
+            {
+                var app = Application.Current as App;
+                if (app?.CurrentUserInfo == null) return new List<GroupInvitationDto>();
+                string storedPwd = string.Empty;
+                try { if (!string.IsNullOrEmpty(app.CurrentUserInfo.UserEmail)) { var vault = new Windows.Security.Credentials.PasswordVault(); try { var cred = vault.Retrieve("YunhaiUWP", app.CurrentUserInfo.UserEmail); cred?.RetrievePassword(); storedPwd = cred?.Password ?? string.Empty; } catch { } } }
+                catch { }
+                if (string.IsNullOrEmpty(storedPwd)) storedPwd = app.CurrentUserInfo.UserPassword ?? string.Empty;
+
+                var local = Windows.Storage.ApplicationData.Current.LocalSettings;
+                var server = local.Values.ContainsKey("serverAddress") ? local.Values["serverAddress"] as string : "https://127.0.0.1:5001";
+                if (string.IsNullOrWhiteSpace(server)) server = "https://127.0.0.1:5001";
+                if (!server.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) return new List<GroupInvitationDto>();
+
+                var handler = new System.Net.Http.HttpClientHandler();
+                handler.ServerCertificateCustomValidationCallback = System.Net.Http.HttpClientHandler.DangerousAcceptAnyServerCertificateValidator;
+                using var http = new System.Net.Http.HttpClient(handler);
+                var url = server.TrimEnd('/') + "/api/getNewChatGroupInvitations";
+                var req = new { UserId = app.CurrentUserInfo.UserId ?? string.Empty, Password = storedPwd, LastUtc = lastUtc, CurrentUtc = currentUtc };
+                var json = System.Text.Json.JsonSerializer.Serialize(req, new System.Text.Json.JsonSerializerOptions { PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase });
+                using var content = new System.Net.Http.StringContent(json, System.Text.Encoding.UTF8, "application/json");
+                var resp = await http.PostAsync(url, content).ConfigureAwait(false);
+                if (!resp.IsSuccessStatusCode) return new List<GroupInvitationDto>();
+                var respText = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
+                try { return System.Text.Json.JsonSerializer.Deserialize<List<GroupInvitationDto>>(respText) ?? new List<GroupInvitationDto>(); }
+                catch (Exception ex) { Debug.WriteLine("FetchGroupInvitationsAsync parse error: " + ex); return new List<GroupInvitationDto>(); }
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("FetchGroupInvitationsAsync error: " + ex);
+                return new List<GroupInvitationDto>();
+            }
+        }
+
+        private async Task<List<ChatMessageDto>> FetchNewChatMessagesAsync(long lastUtc, long currentUtc)
+        {
+            try
+            {
+                var app = Application.Current as App;
+                if (app?.CurrentUserInfo == null) return new List<ChatMessageDto>();
+                string storedPwd = string.Empty;
+                try { if (!string.IsNullOrEmpty(app.CurrentUserInfo.UserEmail)) { var vault = new Windows.Security.Credentials.PasswordVault(); try { var cred = vault.Retrieve("YunhaiUWP", app.CurrentUserInfo.UserEmail); cred?.RetrievePassword(); storedPwd = cred?.Password ?? string.Empty; } catch { } } }
+                catch { }
+                if (string.IsNullOrEmpty(storedPwd)) storedPwd = app.CurrentUserInfo.UserPassword ?? string.Empty;
+
+                var local = Windows.Storage.ApplicationData.Current.LocalSettings;
+                var server = local.Values.ContainsKey("serverAddress") ? local.Values["serverAddress"] as string : "https://127.0.0.1:5001";
+                if (string.IsNullOrWhiteSpace(server)) server = "https://127.0.0.1:5001";
+                if (!server.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) return new List<ChatMessageDto>();
+
+                var handler = new System.Net.Http.HttpClientHandler();
+                handler.ServerCertificateCustomValidationCallback = System.Net.Http.HttpClientHandler.DangerousAcceptAnyServerCertificateValidator;
+                using var http = new System.Net.Http.HttpClient(handler);
+                var url = server.TrimEnd('/') + "/api/getNewChatMessages";
+                var req = new { UserId = app.CurrentUserInfo.UserId ?? string.Empty, Password = storedPwd, LastUtc = lastUtc, CurrentUtc = currentUtc };
+                var json = System.Text.Json.JsonSerializer.Serialize(req, new System.Text.Json.JsonSerializerOptions { PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase });
+                using var content = new System.Net.Http.StringContent(json, System.Text.Encoding.UTF8, "application/json");
+                var resp = await http.PostAsync(url, content).ConfigureAwait(false);
+                if (!resp.IsSuccessStatusCode) return new List<ChatMessageDto>();
+                var respText = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
+                try { return System.Text.Json.JsonSerializer.Deserialize<List<ChatMessageDto>>(respText) ?? new List<ChatMessageDto>(); }
+                catch (Exception ex) { Debug.WriteLine("FetchNewChatMessagesAsync parse error: " + ex); return new List<ChatMessageDto>(); }
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("FetchNewChatMessagesAsync error: " + ex);
+                return new List<ChatMessageDto>();
+            }
+        }
+
+        private async Task<List<JoinedChatGroupDto>> FetchJoinedChatGroupsAsync()
+        {
+            try
+            {
+                var app = Application.Current as App;
+                if (app?.CurrentUserInfo == null) return new List<JoinedChatGroupDto>();
+                string storedPwd = string.Empty;
+                try { if (!string.IsNullOrEmpty(app.CurrentUserInfo.UserEmail)) { var vault = new Windows.Security.Credentials.PasswordVault(); try { var cred = vault.Retrieve("YunhaiUWP", app.CurrentUserInfo.UserEmail); cred?.RetrievePassword(); storedPwd = cred?.Password ?? string.Empty; } catch { } } }
+                catch { }
+                if (string.IsNullOrEmpty(storedPwd)) storedPwd = app.CurrentUserInfo.UserPassword ?? string.Empty;
+
+                var local = Windows.Storage.ApplicationData.Current.LocalSettings;
+                var server = local.Values.ContainsKey("serverAddress") ? local.Values["serverAddress"] as string : "https://127.0.0.1:5001";
+                if (string.IsNullOrWhiteSpace(server)) server = "https://127.0.0.1:5001";
+                if (!server.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) return new List<JoinedChatGroupDto>();
+
+                var handler = new System.Net.Http.HttpClientHandler();
+                handler.ServerCertificateCustomValidationCallback = System.Net.Http.HttpClientHandler.DangerousAcceptAnyServerCertificateValidator;
+                using var http = new System.Net.Http.HttpClient(handler);
+                var url = server.TrimEnd('/') + "/api/getJoinedChatGroups";
+                var req = new { UserId = app.CurrentUserInfo.UserId ?? string.Empty, Password = storedPwd };
+                var json = System.Text.Json.JsonSerializer.Serialize(req, new System.Text.Json.JsonSerializerOptions { PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase });
+                using var content = new System.Net.Http.StringContent(json, System.Text.Encoding.UTF8, "application/json");
+                var resp = await http.PostAsync(url, content).ConfigureAwait(false);
+                if (!resp.IsSuccessStatusCode) return new List<JoinedChatGroupDto>();
+                var respText = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
+                try { return System.Text.Json.JsonSerializer.Deserialize<List<JoinedChatGroupDto>>(respText) ?? new List<JoinedChatGroupDto>(); }
+                catch (Exception ex) { Debug.WriteLine("FetchJoinedChatGroupsAsync parse error: " + ex); return new List<JoinedChatGroupDto>(); }
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("FetchJoinedChatGroupsAsync error: " + ex);
+                return new List<JoinedChatGroupDto>();
+            }
+        }
+
+        internal static async Task<bool> CustomizeChatGroupForUserAsync(string targetGroupId, bool? showOnTop = null, int? doNotDisturb = null, string remarkForGroup = null, string myNickName = null)
+        {
+            try
+            {
+                var app = Application.Current as App;
+                if (app?.CurrentUserInfo == null) return false;
+                string storedPwd = string.Empty;
+                try { if (!string.IsNullOrEmpty(app.CurrentUserInfo.UserEmail)) { var vault = new Windows.Security.Credentials.PasswordVault(); try { var cred = vault.Retrieve("YunhaiUWP", app.CurrentUserInfo.UserEmail); cred?.RetrievePassword(); storedPwd = cred?.Password ?? string.Empty; } catch { } } }
+                catch { }
+                if (string.IsNullOrEmpty(storedPwd)) storedPwd = app.CurrentUserInfo.UserPassword ?? string.Empty;
+
+                var local = Windows.Storage.ApplicationData.Current.LocalSettings;
+                var server = local.Values.ContainsKey("serverAddress") ? local.Values["serverAddress"] as string : "https://127.0.0.1:5001";
+                if (string.IsNullOrWhiteSpace(server)) server = "https://127.0.0.1:5001";
+                if (!server.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) return false;
+
+                var handler = new System.Net.Http.HttpClientHandler();
+                handler.ServerCertificateCustomValidationCallback = System.Net.Http.HttpClientHandler.DangerousAcceptAnyServerCertificateValidator;
+                using var http = new System.Net.Http.HttpClient(handler);
+                var url = server.TrimEnd('/') + "/api/customizeChatGroupForUser";
+                var req = new { UserId = app.CurrentUserInfo.UserId ?? string.Empty, Password = storedPwd, TargetGroupId = targetGroupId, ShowOnTop = showOnTop, DoNotDisturb = doNotDisturb, RemarkForGroup = remarkForGroup, MyNickName = myNickName };
+                var json = System.Text.Json.JsonSerializer.Serialize(req, new System.Text.Json.JsonSerializerOptions { PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase });
+                using var content = new System.Net.Http.StringContent(json, System.Text.Encoding.UTF8, "application/json");
+                var resp = await http.PostAsync(url, content).ConfigureAwait(false);
+                if (!resp.IsSuccessStatusCode) return false;
+                var respText = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
+                var result = System.Text.Json.JsonSerializer.Deserialize<System.Collections.Generic.Dictionary<string, object>>(respText);
+                Debug.WriteLine("[CustomizeChatGroup] " + respText);
+                return result != null && result.TryGetValue("Success", out var val) && val?.ToString() == "True";
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("CustomizeChatGroupForUserAsync error: " + ex);
+                return false;
+            }
+        }
+
+        internal static async Task<bool> LeaveChatGroupAsync(string targetGroupId)
+        {
+            try
+            {
+                var app = Application.Current as App;
+                if (app?.CurrentUserInfo == null) return false;
+                string storedPwd = string.Empty;
+                try { if (!string.IsNullOrEmpty(app.CurrentUserInfo.UserEmail)) { var vault = new Windows.Security.Credentials.PasswordVault(); try { var cred = vault.Retrieve("YunhaiUWP", app.CurrentUserInfo.UserEmail); cred?.RetrievePassword(); storedPwd = cred?.Password ?? string.Empty; } catch { } } }
+                catch { }
+                if (string.IsNullOrEmpty(storedPwd)) storedPwd = app.CurrentUserInfo.UserPassword ?? string.Empty;
+
+                var local = Windows.Storage.ApplicationData.Current.LocalSettings;
+                var server = local.Values.ContainsKey("serverAddress") ? local.Values["serverAddress"] as string : "https://127.0.0.1:5001";
+                if (string.IsNullOrWhiteSpace(server)) server = "https://127.0.0.1:5001";
+                if (!server.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) return false;
+
+                var handler = new System.Net.Http.HttpClientHandler();
+                handler.ServerCertificateCustomValidationCallback = System.Net.Http.HttpClientHandler.DangerousAcceptAnyServerCertificateValidator;
+                using var http = new System.Net.Http.HttpClient(handler);
+                var url = server.TrimEnd('/') + "/api/leaveChatGroup";
+                var req = new { UserId = app.CurrentUserInfo.UserId ?? string.Empty, Password = storedPwd, TargetGroupId = targetGroupId };
+                var json = System.Text.Json.JsonSerializer.Serialize(req, new System.Text.Json.JsonSerializerOptions { PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase });
+                using var content = new System.Net.Http.StringContent(json, System.Text.Encoding.UTF8, "application/json");
+                var resp = await http.PostAsync(url, content).ConfigureAwait(false);
+                if (!resp.IsSuccessStatusCode) return false;
+                var respText = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
+                var result = System.Text.Json.JsonSerializer.Deserialize<System.Collections.Generic.Dictionary<string, object>>(respText);
+                Debug.WriteLine("[LeaveChatGroup] " + respText);
+                return result != null && result.TryGetValue("Success", out var val) && val?.ToString() == "True";
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("LeaveChatGroupAsync error: " + ex);
+                return false;
             }
         }
 
@@ -571,6 +790,7 @@ namespace YunhaiUWP.Pages
         {
             try
             {
+
                 _messageLoopCts?.Cancel();
                 _messageLoopCts = new CancellationTokenSource();
                 var token = _messageLoopCts.Token;
@@ -704,21 +924,319 @@ namespace YunhaiUWP.Pages
                                     }
                                 });
 
-                                SkipBadgeUpdate:;
+                            SkipBadgeUpdate:;
                             }
                             catch (Exception exBadge)
                             {
                                 Debug.WriteLine("Update contact requests badge error: " + exBadge);
                             }
 
-                            // 使用 Dispatcher 更新 UI 或 ObservableCollection（其他逻辑）
-                            await Dispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Normal, () =>
+                            // 拉取群组邀请 → 更新列表和Badge
+                            try
                             {
-                                // 占位：目前不做任何其它 UI 更新
-                                //Debug.WriteLine("Message receive tick");
-                            });
+                                var recentInvUtc = DateTimeOffset.UtcNow.AddDays(-30).ToUnixTimeSeconds();
+                                var allInvitations = await FetchGroupInvitationsAsync(recentInvUtc, DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+                                var pendingInv = allInvitations.Where(inv => inv.HandledStatus == 0).ToList();
 
-                            // 等待 1 秒，再开始下一次循环（确保上一轮完成）
+                                var app2 = Application.Current as App;
+                                if (app2 == null) goto SkipInvBadgeUpdate;
+
+                                var existingInvIds = new HashSet<string>(app2.NewGroupInvitationInfoList.Select(x => x.InvitationId));
+                                var newInvIds = new HashSet<string>(allInvitations.Select(inv => inv.InvitationId));
+
+                                var newInvEntries = new List<Class_NewGroupInvitationInfo>();
+                                var invImageBase64Map = new Dictionary<string, string>();
+                                var invContactImageBase64Map = new Dictionary<string, string>();
+
+                                foreach (var inv in allInvitations)
+                                {
+                                    if (existingInvIds.Contains(inv.InvitationId)) continue;
+
+                                    var info = new Class_NewGroupInvitationInfo
+                                    {
+                                        InvitationId = inv.InvitationId,
+                                        ChatGroupId = inv.ChatGroupId,
+                                        FromUser = inv.FromUser,
+                                        InvitationUtc = inv.InvitationUtc,
+                                        HandledStatus = inv.HandledStatus,
+                                        Direction = "received",
+                                        InvitationTime = FormatRequestTime(inv.InvitationUtc, inv.HandledStatus, "received")
+                                    };
+
+                                    // fetch group info
+                                    try
+                                    {
+                                        var local2 = Windows.Storage.ApplicationData.Current.LocalSettings;
+                                        var server2 = local2.Values.ContainsKey("serverAddress") ? local2.Values["serverAddress"] as string : "https://127.0.0.1:5001";
+                                        if (string.IsNullOrWhiteSpace(server2)) server2 = "https://127.0.0.1:5001";
+                                        // We don't have a getChatGroupInfo API yet, so set group name from ID for now
+                                        info.GroupName = inv.ChatGroupId;
+                                    }
+                                    catch { }
+
+                                    // fetch inviter user info
+                                    try
+                                    {
+                                        var userInfoJson = await FetchUserInfoAsync(targetUserId: inv.FromUser);
+                                        if (!string.IsNullOrEmpty(userInfoJson))
+                                        {
+                                            try
+                                            {
+                                                using var doc2 = System.Text.Json.JsonDocument.Parse(userInfoJson);
+                                                var root2 = doc2.RootElement;
+                                                if (root2.TryGetProperty("UserName", out var nameProp))
+                                                    info.ContactName = nameProp.GetString() ?? inv.FromUser;
+                                                if (root2.TryGetProperty("UserImage", out var imgProp))
+                                                {
+                                                    var b64 = imgProp.GetString();
+                                                    if (!string.IsNullOrEmpty(b64))
+                                                        invContactImageBase64Map[inv.InvitationId] = b64;
+                                                }
+                                            }
+                                            catch (Exception exParse)
+                                            {
+                                                Debug.WriteLine("Parse userInfo for group invitation error: " + exParse);
+                                            }
+                                        }
+                                    }
+                                    catch { }
+
+                                    info.ContactDisplayName = info.ContactName ?? info.FromUser;
+                                    newInvEntries.Add(info);
+                                }
+
+                                await Dispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Normal, async () =>
+                                {
+                                    if (pendingInv.Count > 0)
+                                    {
+                                        GroupInvitationsCountBadge.Value = pendingInv.Count;
+                                        GroupInvitationsCountBadge.Visibility = Visibility.Visible;
+                                    }
+                                    else
+                                    {
+                                        GroupInvitationsCountBadge.Value = 0;
+                                        GroupInvitationsCountBadge.Visibility = Visibility.Collapsed;
+                                    }
+
+                                    for (int i = app2.NewGroupInvitationInfoList.Count - 1; i >= 0; i--)
+                                    {
+                                        if (!newInvIds.Contains(app2.NewGroupInvitationInfoList[i].InvitationId))
+                                            app2.NewGroupInvitationInfoList.RemoveAt(i);
+                                    }
+
+                                    foreach (var entry in newInvEntries)
+                                    {
+                                        if (invContactImageBase64Map.TryGetValue(entry.InvitationId, out var cB64))
+                                        {
+                                            try
+                                            {
+                                                var bytes = Convert.FromBase64String(cB64);
+                                                var stream = new Windows.Storage.Streams.InMemoryRandomAccessStream();
+                                                await stream.WriteAsync(bytes.AsBuffer());
+                                                stream.Seek(0);
+                                                var bmp = new BitmapImage();
+                                                await bmp.SetSourceAsync(stream);
+                                                entry.ContactImage = bmp;
+                                            }
+                                            catch { }
+                                        }
+                                        app2.NewGroupInvitationInfoList.Add(entry);
+                                    }
+                                });
+
+                            SkipInvBadgeUpdate:;
+                            }
+                            catch (Exception exInvBadge)
+                            {
+                                Debug.WriteLine("Update group invitations badge error: " + exInvBadge);
+                            }
+
+                            // 初始化 ChatList（拉取已加入的群组）
+                            if (!_chatListInitialized)
+                            {
+                                try
+                                {
+                                    var groups = await FetchJoinedChatGroupsAsync().ConfigureAwait(false);
+                                    if (groups != null && groups.Count > 0)
+                                    {
+                                        var app3 = Application.Current as App;
+                                        if (app3 != null)
+                                        {
+                                            var tcs3 = new TaskCompletionSource<bool>();
+                                            await Dispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Normal, () =>
+                                            {
+                                                try
+                                                {
+                                                    foreach (var g in groups)
+                                                    {
+                                                        var chatName = g.ChatGroupName ?? g.ChatGroupId;
+                                                        if (g.ChatGroupType == "Contact")
+                                                        {
+                                                            var contact = app3.ContactInfoList.FirstOrDefault(c => c.ContactId != app3.CurrentUserInfo?.UserId);
+                                                            chatName = contact?.DisplayName ?? contact?.ContactName ?? "";
+                                                        }
+                                                        if (!app3.ChatList.Any(c => c.ChatId == g.ChatGroupId))
+                                                        {
+                                                            /*app3.ChatList.Add(new Class_ChatList
+                                                            {
+                                                                ChatId = g.ChatGroupId,
+                                                                ChatName = chatName,
+                                                                RecentMsg = "",
+                                                                RecentTime = "",
+                                                                RecentMsgUtc = 0,
+                                                                UnreadMsgCount = 0
+                                                            });*/
+                                                        }
+                                                        if (!app3.ChatGroupInfo.Any(ci => ci.ChatId == g.ChatGroupId))
+                                                        {
+                                                            /*app3.ChatGroupInfo.Add(new Class_ChatGroupInfo
+                                                            {
+                                                                ChatId = g.ChatGroupId,
+                                                                ChatName = chatName,
+                                                                ChatImage = null,
+                                                                GroupMembers = "",
+                                                                ChatGroupType = g.ChatGroupType
+                                                            });*/
+                                                        }
+                                                    }
+                                                    tcs3.TrySetResult(true);
+                                                }
+                                                catch (Exception ex3) { Debug.WriteLine("Init ChatList error: " + ex3); tcs3.TrySetResult(false); }
+                                            });
+                                            await tcs3.Task.ConfigureAwait(false);
+                                        }
+                                    }
+                                    _chatListInitialized = true;
+                                }
+                                catch (Exception exInit)
+                                {
+                                    Debug.WriteLine("FetchJoinedChatGroups error: " + exInit);
+                                }
+                            }
+
+                            // 拉取新消息 → 更新 ChatList
+                            try
+                            {
+                                var currentUtc = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+                                // 1️⃣ 拉取时跳过已处理的边界（如果已有上一次的 UTC，则从其后一秒开始）
+                                var fetchFrom = _lastMessageUtc > 0 ? _lastMessageUtc + 1 : currentUtc - 86400;
+                                var messages = await FetchNewChatMessagesAsync(fetchFrom, currentUtc).ConfigureAwait(false);
+
+                                // 3️⃣ 无消息时跳过整个 UI 回调，直接赋值并进入延时
+                                if (messages == null || messages.Count == 0)
+                                {
+                                    // 若第一次拉取且没有消息，则把基准点设为当前时间，后续会从此处继续增量拉取
+                                    if (_lastMessageUtc == 0)
+                                        _lastMessageUtc = currentUtc;
+                                    // 直接跳过后面的 Dispatcher 操作
+                                }
+                                else
+                                {
+                                    var app4 = Application.Current as App;
+                                    if (app4 != null)
+                                    {
+                                        // 按聊天组分组，只保留每组最新的一条消息
+                                        var latestPerGroup = messages
+                                            .GroupBy(m => m.ToChatGroupId)
+                                            .Select(g => g.OrderByDescending(m => m.MessageSentUtc).First())
+                                            .ToList();
+
+                                        var tcs4 = new TaskCompletionSource<bool>();
+                                        await Dispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Normal, () =>
+                                        {
+                                            try
+                                            {
+                                                var updatedItems = new List<Class_ChatList>();
+                                                foreach (var msg in latestPerGroup)
+                                                {
+                                                    var existing = app4.ChatList.FirstOrDefault(c => c.ChatId == msg.ToChatGroupId);
+                                                    if (existing != null)
+                                                    {
+                                                        if (msg.MessageSentUtc > existing.RecentMsgUtc)
+                                                        {
+                                                            existing.RecentMsgUtc = msg.MessageSentUtc;
+                                                            existing.RecentMsg = msg.MessageType == "system" ? $"[{msg.MessageContent}]" : msg.MessageContent;
+                                                            existing.RecentTime = FormatChatTime(msg.MessageSentUtc);
+                                                            updatedItems.Add(existing);
+                                                        }
+                                                    }
+                                                    else
+                                                    {
+                                                        var groupInfo = app4.ChatGroupInfo.FirstOrDefault(ci => ci.ChatId == msg.ToChatGroupId);
+                                                        var chatName = groupInfo?.ChatName ?? msg.ToChatGroupId;
+                                                        if (groupInfo?.ChatGroupType == "Contact")
+                                                        {
+                                                            var contact = app4.ContactInfoList.FirstOrDefault(c => c.ContactId != app4.CurrentUserInfo?.UserId);
+                                                            chatName = contact?.DisplayName ?? chatName;
+                                                        }
+                                                        var newItem = new Class_ChatList
+                                                        {
+                                                            ChatId = msg.ToChatGroupId,
+                                                            ChatName = chatName,
+                                                            RecentMsgUtc = msg.MessageSentUtc,
+                                                            RecentMsg = msg.MessageType == "system" ? $"[{msg.MessageContent}]" : msg.MessageContent,
+                                                            RecentTime = FormatChatTime(msg.MessageSentUtc),
+                                                            UnreadMsgCount = 0
+                                                        };
+                                                        app4.ChatList.Insert(0, newItem);
+                                                        if (groupInfo == null)
+                                                        {
+                                                            app4.ChatGroupInfo.Add(new Class_ChatGroupInfo
+                                                            {
+                                                                ChatId = msg.ToChatGroupId,
+                                                                ChatName = chatName,
+                                                                ChatImage = null,
+                                                                GroupMembers = "",
+                                                                ChatGroupType = ""
+                                                            });
+                                                        }
+                                                    }
+                                                }
+
+                                                // 2️增量排序：仅在位置真正变化时才移动
+                                                foreach (var item in updatedItems)
+                                                {
+                                                    int idx = app4.ChatList.IndexOf(item);
+                                                    if (idx < 0) continue;
+                                                    int insertAt = 0;
+                                                    for (int k = 0; k < app4.ChatList.Count; k++)
+                                                    {
+                                                        if (k != idx && app4.ChatList[k].RecentMsgUtc < item.RecentMsgUtc)
+                                                        {
+                                                            insertAt = k;
+                                                            break;
+                                                        }
+                                                        insertAt = k + 1;
+                                                    }
+                                                    if (insertAt > idx) insertAt--;
+                                                    if (insertAt != idx)
+                                                    {
+                                                        app4.ChatList.RemoveAt(idx);
+                                                        app4.ChatList.Insert(insertAt, item);
+                                                    }
+                                                }
+
+                                                if (app4.ChatList.Count > 0) app4.ChatList.Move(0, 0);
+                                                tcs4.TrySetResult(true);
+                                            }
+                                            catch (Exception ex4)
+                                            {
+                                                Debug.WriteLine("Update ChatList from messages error: " + ex4);
+                                                tcs4.TrySetResult(false);
+                                            }
+                                        });
+                                        await tcs4.Task.ConfigureAwait(false);
+                                    }
+
+                                    // 更新已处理的最大消息时间戳
+                                    _lastMessageUtc = messages.Max(m => m.MessageSentUtc);
+                                }
+                            }
+                            catch (Exception exMsg)
+                            {
+                                Debug.WriteLine("FetchNewChatMessages error: " + exMsg);
+                            }
+
                             await Task.Delay(1000, token);
                         }
                         catch (OperationCanceledException)
@@ -728,7 +1246,6 @@ namespace YunhaiUWP.Pages
                         catch (Exception ex)
                         {
                             Debug.WriteLine($"Message loop error: {ex}");
-                            // 出错后等待短暂时间再重试，避免忙循环
                             try { await Task.Delay(1000, token); } catch { break; }
                         }
                     }
@@ -851,11 +1368,13 @@ namespace YunhaiUWP.Pages
 
         private void NavContactsTab_Click(object sender, RoutedEventArgs e)
         {
+            RefreshContactGroups();
             ChatListView.Visibility = Visibility.Collapsed;
             ContactListView.Visibility = Visibility.Visible;
             NavDynamicsTab.IsChecked = false;
             NavContactsTab.IsChecked = true;
             NavChatTab.IsChecked = false;
+
         }
 
         private void NavChatTab_Click(object sender, RoutedEventArgs e)
@@ -891,9 +1410,9 @@ namespace YunhaiUWP.Pages
             ContentContainerNavigator(typeof(ContactDetailView), (Application.Current as App).CurrentUserInfo.UserId);
         }
 
-        private void Menu_NewChat_Click(object sender, RoutedEventArgs e)
+        private async void Menu_NewChat_Click(object sender, RoutedEventArgs e)
         {
-            NewChatGroup("New " + DateTime.Now.ToString(), (Application.Current as App).CurrentUserInfo.UserId);
+            await ShowSheetAsync(typeof(NewContactPages.CreateNewChatGroup));
         }
 
         private void Menu_ScanQRCode_Click(object sender, RoutedEventArgs e)
@@ -925,7 +1444,7 @@ namespace YunhaiUWP.Pages
                 return;
             }
 
-            if(ContentContainer.Children.Count == 0 && ActualWidth < 700)
+            if (ContentContainer.Children.Count == 0 && ActualWidth < 700)
             {
                 ContentOutline.Opacity = 0;
                 ContentTranslate.X = ContentContainer.ActualWidth / 1.0;
@@ -1022,6 +1541,8 @@ namespace YunhaiUWP.Pages
         {
             //
             LoadChatAndContactViews();
+
+
         }
 
         private void Content_Back_Click(object sender, RoutedEventArgs e)
@@ -1029,7 +1550,7 @@ namespace YunhaiUWP.Pages
             if (ContentContainer.Children.Count() != 0)
             {
                 var currentContent = (ContentContainer.Children[0] as Frame);
-                if(currentContent.CanGoBack)
+                if (currentContent.CanGoBack)
                 {
                     currentContent.GoBack();
                 }
@@ -1051,7 +1572,7 @@ namespace YunhaiUWP.Pages
             }
         }
 
-        private void LoadChatAndContactViews()
+        private async void LoadChatAndContactViews()
         {
             //根据新消息，整理recent时间到ChatList。
             //
@@ -1060,6 +1581,7 @@ namespace YunhaiUWP.Pages
             Menu2_MyAccount.Text = (Application.Current as App).CurrentUserInfo.UserName;
             Menu_MyAccount.Text = (Application.Current as App).CurrentUserInfo.UserName;
             Page_SizeChanged(null, null);
+
         }
 
         private void NewChatGroup(string Name, String GroupMembers)
@@ -1139,6 +1661,7 @@ namespace YunhaiUWP.Pages
         }
         private void SheetCommandBar_ManipulationDelta(object sender, ManipulationDeltaRoutedEventArgs e)
         {
+            ShowSheetStory.Begin();
             ShowSheetStory.Stop();
             HideSheetStory.Stop();
             GridForSheetBlackBoard.Opacity = 0.4;
@@ -1188,7 +1711,7 @@ namespace YunhaiUWP.Pages
 
         private void Button_GoToGroupInvitations_Click(object sender, RoutedEventArgs e)
         {
-
+            ContentContainerNavigator(typeof(NewContactPages.NewGroupInvitations), "");
         }
 
         /*private void MyDetail_Back_Click(object sender, RoutedEventArgs e)
@@ -1219,3 +1742,4 @@ namespace YunhaiUWP.Pages
 
     }
 }
+

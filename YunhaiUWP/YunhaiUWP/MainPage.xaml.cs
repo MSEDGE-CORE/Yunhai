@@ -1102,6 +1102,7 @@ namespace YunhaiUWP
             (Application.Current as App).ContactInfoList = null;
             (Application.Current as App).ChatGroupInfo = null;
             (Application.Current as App).BkgChatList.Clear();
+            
             try
             {
                 var local = ApplicationData.Current.LocalSettings;

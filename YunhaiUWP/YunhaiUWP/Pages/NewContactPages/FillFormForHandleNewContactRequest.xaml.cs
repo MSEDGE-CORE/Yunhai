@@ -79,13 +79,16 @@ namespace YunhaiUWP.Pages.NewContactPages
                     await SetRemarkForUserAsync(_requestInfo.ContactId, remark);
 
                 RemoveFromRequestList();
-                CloseSheet();
+                await CloseSheetOnUIThreadAsync();
             }
             else
             {
-                Debug.WriteLine("接受好友申请失败");
-                Button_AcceptRequest.IsEnabled = true;
-                Button_DeclineRequest.IsEnabled = true;
+                Debug.WriteLine("[HandleContactRequest] 接受好友申请失败");
+                await Dispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Normal, () =>
+                {
+                    Button_AcceptRequest.IsEnabled = true;
+                    Button_DeclineRequest.IsEnabled = true;
+                });
             }
         }
 
@@ -99,13 +102,16 @@ namespace YunhaiUWP.Pages.NewContactPages
             if (handled)
             {
                 RemoveFromRequestList();
-                CloseSheet();
+                await CloseSheetOnUIThreadAsync();
             }
             else
             {
-                Debug.WriteLine("拒绝好友申请失败");
-                Button_AcceptRequest.IsEnabled = true;
-                Button_DeclineRequest.IsEnabled = true;
+                Debug.WriteLine("[HandleContactRequest] 拒绝好友申请失败");
+                await Dispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Normal, () =>
+                {
+                    Button_AcceptRequest.IsEnabled = true;
+                    Button_DeclineRequest.IsEnabled = true;
+                });
             }
         }
 
@@ -123,13 +129,27 @@ namespace YunhaiUWP.Pages.NewContactPages
             }
         }
 
-        private void CloseSheet()
+        private async Task CloseSheetOnUIThreadAsync()
         {
-            var rootFrame = Window.Current.Content as Frame;
-            var mainPage = rootFrame?.Content as MainPage;
-            var mainFrame = mainPage?.FindName("MainFrame") as Frame;
-            var navPage = mainFrame?.Content as Pages.NavPage;
-            navPage?.CloseSheet();
+            var tcs = new TaskCompletionSource<bool>();
+            await Dispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Normal, () =>
+            {
+                try
+                {
+                    var rootFrame = Window.Current.Content as Frame;
+                    var mainPage = rootFrame?.Content as MainPage;
+                    var mainFrame = mainPage?.FindName("MainFrame") as Frame;
+                    var navPage = mainFrame?.Content as Pages.NavPage;
+                    navPage?.CloseSheet();
+                    tcs.TrySetResult(true);
+                }
+                catch (Exception ex)
+                {
+                    Debug.WriteLine("[HandleContactRequest] CloseSheet error: " + ex);
+                    tcs.TrySetResult(false);
+                }
+            });
+            await tcs.Task.ConfigureAwait(false);
         }
 
         private string GetStoredPassword()
@@ -174,10 +194,13 @@ namespace YunhaiUWP.Pages.NewContactPages
                 var url = server.TrimEnd('/') + "/api/handleContactRequests";
                 var req = new { UserId = app.CurrentUserInfo.UserId ?? string.Empty, Password = storedPwd, RequestId = requestId, RequestResponse = response };
                 var json = System.Text.Json.JsonSerializer.Serialize(req, new System.Text.Json.JsonSerializerOptions { PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase });
+                Debug.WriteLine($"[HandleContactRequest] POST {url} requestId={requestId} response={response}");
                 using var content = new System.Net.Http.StringContent(json, System.Text.Encoding.UTF8, "application/json");
                 var resp = await http.PostAsync(url, content).ConfigureAwait(false);
+                Debug.WriteLine($"[HandleContactRequest] 响应状态: {resp.StatusCode}");
                 if (!resp.IsSuccessStatusCode) return false;
                 var respText = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
+                Debug.WriteLine($"[HandleContactRequest] 响应内容: {respText}");
                 try
                 {
                     using var doc = System.Text.Json.JsonDocument.Parse(respText);
@@ -210,10 +233,13 @@ namespace YunhaiUWP.Pages.NewContactPages
                 var url = server.TrimEnd('/') + "/api/setRemarkForUser";
                 var req = new { UserId = app.CurrentUserInfo.UserId ?? string.Empty, Password = storedPwd, TargetUserId = targetUserId, TargetUserRemark = remark };
                 var json = System.Text.Json.JsonSerializer.Serialize(req, new System.Text.Json.JsonSerializerOptions { PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase });
+                Debug.WriteLine($"[SetRemarkForUser] POST {url} target={targetUserId}");
                 using var content = new System.Net.Http.StringContent(json, System.Text.Encoding.UTF8, "application/json");
                 var resp = await http.PostAsync(url, content).ConfigureAwait(false);
+                Debug.WriteLine($"[SetRemarkForUser] 响应状态: {resp.StatusCode}");
                 if (!resp.IsSuccessStatusCode) return false;
                 var respText = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
+                Debug.WriteLine($"[SetRemarkForUser] 响应内容: {respText}");
                 try
                 {
                     using var doc = System.Text.Json.JsonDocument.Parse(respText);
