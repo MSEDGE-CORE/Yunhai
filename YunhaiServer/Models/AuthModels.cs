@@ -316,7 +316,7 @@ CREATE TABLE IF NOT EXISTS ChatMessages (
   MessageContent TEXT DEFAULT '',
   MessageQuoteMessageId TEXT DEFAULT '',
   MessageStatus TEXT DEFAULT 'sent',
-  ReadMembersCount INTEGER DEFAULT 0,
+  ReadMembers TEXT DEFAULT '[]',
   ToGroupThreadId TEXT DEFAULT ''
 );";
                 cmd.ExecuteNonQuery();
@@ -337,6 +337,38 @@ CREATE TABLE IF NOT EXISTS ChatGroupUserSettings (
                 cmd.ExecuteNonQuery();
             }
 
+            // Migrate ChatMessages: ReadMembersCount -> ReadMembers
+            using (var cmd = conn.CreateCommand())
+            {
+                cmd.CommandText = "PRAGMA table_info(ChatMessages);";
+                using var reader = cmd.ExecuteReader();
+                var columns = new List<string>();
+                while (reader.Read())
+                {
+                    columns.Add(reader.GetString(1));
+                }
+                reader.Close();
+                if (columns.Contains("ReadMembersCount") && !columns.Contains("ReadMembers"))
+                {
+                    using var alter = conn.CreateCommand();
+                    alter.CommandText = "ALTER TABLE ChatMessages ADD COLUMN ReadMembers TEXT DEFAULT '[]';";
+                    alter.ExecuteNonQuery();
+                    using var migrate = conn.CreateCommand();
+                    migrate.CommandText = "UPDATE ChatMessages SET ReadMembers = '[]' WHERE ReadMembers IS NULL;";
+                    migrate.ExecuteNonQuery();
+                    using var dropOld = conn.CreateCommand();
+                    // SQLite doesn't support DROP COLUMN before 3.35.0; leave old column but default to 0
+                    dropOld.CommandText = "UPDATE ChatMessages SET ReadMembersCount = 0 WHERE ReadMembersCount IS NOT NULL AND ReadMembersCount != 0;";
+                    dropOld.ExecuteNonQuery();
+                }
+                else if (!columns.Contains("ReadMembers"))
+                {
+                    using var alter = conn.CreateCommand();
+                    alter.CommandText = "ALTER TABLE ChatMessages ADD COLUMN ReadMembers TEXT DEFAULT '[]';";
+                    alter.ExecuteNonQuery();
+                }
+            }
+
             _initialized = true;
         }
     }
@@ -346,7 +378,7 @@ CREATE TABLE IF NOT EXISTS ChatGroupUserSettings (
 
     private static string EncodeDbField(string? s) => EncodeStr(s);
     internal static string EncodeDbFieldInternal(string? s) => EncodeStr(s);
-    internal static string DecodeDbFieldInternal(string? s) => DecodeStr(s);
+    internal static string DecodeDbFieldInternal(string? s) => string.IsNullOrEmpty(s) ? string.Empty : (IsBase64String(s) ? DecodeStr(s) : s);
     private static bool IsBase64String(string? s)
     {
         if (string.IsNullOrEmpty(s)) return false;
@@ -1071,9 +1103,12 @@ public record HandleGroupInvitationRequest(string UserId, string Password, strin
 public record DismissChatGroupRequest(string UserId, string Password, string TargetGroupId);
 public record CustomizeChatGroupForUserRequest(string UserId, string Password, string TargetGroupId, bool? ShowOnTop, int? DoNotDisturb, string? RemarkForGroup, string? MyNickName);
 public record LeaveChatGroupRequest(string UserId, string Password, string TargetGroupId);
+public record RemoveChatGroupMemberRequest(string UserId, string Password, string TargetGroupId, List<string> TargetUserId);
+public record GetCustomizedChatGroupForUserRequest(string UserId, string Password, string TargetGroupId);
 public record SendChatMessageRequest(string UserId, string Password, Class_ChatMessageDto Message);
 public record GetNewChatMessagesRequest(string UserId, string Password, long LastUtc, long CurrentUtc);
 public record RecallChatMessageRequest(string UserId, string Password, string MessageId);
+public record SetMessageReadRequest(string UserId, string Password, string MessageId);
 public record GetJoinedChatGroupsRequest(string UserId, string Password);
 
 public class Class_ChatMessageDto
@@ -1086,7 +1121,7 @@ public class Class_ChatMessageDto
     public string MessageContent { get; set; } = string.Empty;
     public string MessageQuoteMessageId { get; set; } = string.Empty;
     public string MessageStatus { get; set; } = "sent";
-    public int ReadMembersCount { get; set; }
+    public string ReadMembers { get; set; } = "[]";
     public string ToGroupThreadId { get; set; } = string.Empty;
 }
 
@@ -1566,6 +1601,171 @@ public static class ChatGroupStore
         }
     }
 
+    public static Dictionary<string, object>? GetCustomizedChatGroupForUser(string userId, string password, string targetGroupId)
+    {
+        EnsureInitialized();
+        lock (_lock)
+        {
+            var user = UserStore.VerifyCredentialsById(userId, password);
+            if (user == null) return null;
+
+            var connString = new SqliteConnectionStringBuilder { DataSource = DbPath }.ToString();
+            using var conn = new SqliteConnection(connString);
+            conn.Open();
+
+            // ensure user is a member
+            using (var cmd = conn.CreateCommand())
+            {
+                cmd.CommandText = "SELECT 1 FROM GroupMembers WHERE ChatGroupId=@gid AND UserId=@uid LIMIT 1";
+                cmd.Parameters.AddWithValue("@gid", targetGroupId);
+                cmd.Parameters.AddWithValue("@uid", user.UserId);
+                using var reader = cmd.ExecuteReader();
+                if (!reader.Read()) return null;
+            }
+
+            using (var cmd = conn.CreateCommand())
+            {
+                cmd.CommandText = "SELECT ShowOnTop, DoNotDisturb, RemarkForGroup FROM ChatGroupUserSettings WHERE ChatGroupId=@gid AND UserId=@uid LIMIT 1";
+                cmd.Parameters.AddWithValue("@gid", targetGroupId);
+                cmd.Parameters.AddWithValue("@uid", user.UserId);
+                using var reader = cmd.ExecuteReader();
+                if (reader.Read())
+                {
+                    string myNickName = "";
+                    using var nickCmd = conn.CreateCommand();
+                    nickCmd.CommandText = "SELECT UserNickName FROM GroupMembers WHERE ChatGroupId=@gid AND UserId=@uid LIMIT 1";
+                    nickCmd.Parameters.AddWithValue("@gid", targetGroupId);
+                    nickCmd.Parameters.AddWithValue("@uid", user.UserId);
+                    using var nickReader = nickCmd.ExecuteReader();
+                    if (nickReader.Read())
+                        myNickName = nickReader.IsDBNull(0) ? string.Empty : UserStore.DecodeDbFieldInternal(nickReader.GetString(0));
+
+                    return new Dictionary<string, object>
+                    {
+                        ["ShowOnTop"] = reader.GetInt32(0) == 1,
+                        ["DoNotDisturb"] = reader.IsDBNull(1) ? 0 : reader.GetInt32(1),
+                        ["RemarkForGroup"] = reader.IsDBNull(2) ? string.Empty : UserStore.DecodeDbFieldInternal(reader.GetString(2)),
+                        ["MyNickName"] = myNickName
+                    };
+                }
+            }
+
+            // No settings row yet — get MyNickName from GroupMembers
+            {
+                string myNickName = "";
+                using var nickCmd = conn.CreateCommand();
+                nickCmd.CommandText = "SELECT UserNickName FROM GroupMembers WHERE ChatGroupId=@gid AND UserId=@uid LIMIT 1";
+                nickCmd.Parameters.AddWithValue("@gid", targetGroupId);
+                nickCmd.Parameters.AddWithValue("@uid", user.UserId);
+                using var nickReader = nickCmd.ExecuteReader();
+                if (nickReader.Read())
+                    myNickName = nickReader.IsDBNull(0) ? string.Empty : UserStore.DecodeDbFieldInternal(nickReader.GetString(0));
+
+                return new Dictionary<string, object>
+                {
+                    ["ShowOnTop"] = false,
+                    ["DoNotDisturb"] = 0,
+                    ["RemarkForGroup"] = string.Empty,
+                    ["MyNickName"] = myNickName
+                };
+            }
+        }
+    }
+
+    public static bool RemoveChatGroupMember(string userId, string password, string targetGroupId, List<string> targetUserIds)
+    {
+        EnsureInitialized();
+        lock (_lock)
+        {
+            var user = UserStore.VerifyCredentialsById(userId, password);
+            if (user == null) return false;
+
+            var connString = new SqliteConnectionStringBuilder { DataSource = DbPath }.ToString();
+            using var conn = new SqliteConnection(connString);
+            conn.Open();
+
+            // check invoker is admin or owner
+            using (var cmd = conn.CreateCommand())
+            {
+                cmd.CommandText = "SELECT MemberRole FROM GroupMembers WHERE ChatGroupId=@gid AND UserId=@uid LIMIT 1";
+                cmd.Parameters.AddWithValue("@gid", targetGroupId);
+                cmd.Parameters.AddWithValue("@uid", user.UserId);
+                using var reader = cmd.ExecuteReader();
+                if (!reader.Read()) return false;
+                var role = reader.GetString(0);
+                if (role != "owner" && role != "admin") return false;
+            }
+
+            // check group type is not Contact
+            using (var cmd = conn.CreateCommand())
+            {
+                cmd.CommandText = "SELECT ChatGroupType FROM ChatGroups WHERE ChatGroupId=@gid LIMIT 1";
+                cmd.Parameters.AddWithValue("@gid", targetGroupId);
+                using var reader = cmd.ExecuteReader();
+                if (!reader.Read()) return false;
+                if (reader.GetString(0) == "Contact") return false;
+            }
+
+            foreach (var tid in targetUserIds)
+            {
+                if (string.IsNullOrEmpty(tid) || tid == user.UserId) continue;
+
+                // check target is a member
+                using (var cmd = conn.CreateCommand())
+                {
+                    cmd.CommandText = "SELECT MemberRole FROM GroupMembers WHERE ChatGroupId=@gid AND UserId=@uid LIMIT 1";
+                    cmd.Parameters.AddWithValue("@gid", targetGroupId);
+                    cmd.Parameters.AddWithValue("@uid", tid);
+                    using var reader = cmd.ExecuteReader();
+                    if (!reader.Read()) continue;
+                    // cannot remove owner
+                    if (reader.GetString(0) == "owner") continue;
+                }
+
+                // remove from GroupMembers table
+                using (var cmd = conn.CreateCommand())
+                {
+                    cmd.CommandText = "DELETE FROM GroupMembers WHERE ChatGroupId=@gid AND UserId=@uid";
+                    cmd.Parameters.AddWithValue("@gid", targetGroupId);
+                    cmd.Parameters.AddWithValue("@uid", tid);
+                    cmd.ExecuteNonQuery();
+                }
+
+                // remove from GroupMembers json
+                using (var cmd = conn.CreateCommand())
+                {
+                    cmd.CommandText = "SELECT GroupMembers FROM ChatGroups WHERE ChatGroupId=@gid";
+                    cmd.Parameters.AddWithValue("@gid", targetGroupId);
+                    using var reader = cmd.ExecuteReader();
+                    if (reader.Read())
+                    {
+                        var raw = reader.GetString(0);
+                        var decoded = UserStore.DecodeDbFieldInternal(raw);
+                        List<string>? memberIds;
+                        try { memberIds = System.Text.Json.JsonSerializer.Deserialize<List<string>>(decoded) ?? new List<string>(); } catch { memberIds = new List<string>(); }
+                        memberIds.Remove(tid);
+                        using var upd = conn.CreateCommand();
+                        upd.CommandText = "UPDATE ChatGroups SET GroupMembers=@members WHERE ChatGroupId=@gid";
+                        upd.Parameters.AddWithValue("@members", EncodeDbField(System.Text.Json.JsonSerializer.Serialize(memberIds)));
+                        upd.Parameters.AddWithValue("@gid", targetGroupId);
+                        upd.ExecuteNonQuery();
+                    }
+                }
+
+                // remove user settings
+                using (var cmd = conn.CreateCommand())
+                {
+                    cmd.CommandText = "DELETE FROM ChatGroupUserSettings WHERE ChatGroupId=@gid AND UserId=@uid";
+                    cmd.Parameters.AddWithValue("@gid", targetGroupId);
+                    cmd.Parameters.AddWithValue("@uid", tid);
+                    cmd.ExecuteNonQuery();
+                }
+            }
+
+            return true;
+        }
+    }
+
     public static bool LeaveChatGroup(string userId, string password, string targetGroupId)
     {
         EnsureInitialized();
@@ -1655,7 +1855,7 @@ public static class ChatGroupStore
             var sentUtc = message.MessageSentUtc > 0 ? message.MessageSentUtc : DateTimeOffset.UtcNow.ToUnixTimeSeconds();
 
             using var cmd2 = conn.CreateCommand();
-            cmd2.CommandText = "INSERT INTO ChatMessages (MessageId,MessageSentUtc,FromUserId,ToChatGroupId,MessageType,MessageContent,MessageQuoteMessageId,MessageStatus,ReadMembersCount,ToGroupThreadId) VALUES (@id,@utc,@from,@to,@type,@content,@quote,@status,@read,@thread)";
+            cmd2.CommandText = "INSERT INTO ChatMessages (MessageId,MessageSentUtc,FromUserId,ToChatGroupId,MessageType,MessageContent,MessageQuoteMessageId,MessageStatus,ReadMembers,ToGroupThreadId) VALUES (@id,@utc,@from,@to,@type,@content,@quote,@status,@read,@thread)";
             cmd2.Parameters.AddWithValue("@id", msgId);
             cmd2.Parameters.AddWithValue("@utc", sentUtc);
             cmd2.Parameters.AddWithValue("@from", user.UserId);
@@ -1664,7 +1864,7 @@ public static class ChatGroupStore
             cmd2.Parameters.AddWithValue("@content", EncodeDbField(message.MessageContent ?? string.Empty));
             cmd2.Parameters.AddWithValue("@quote", EncodeDbField(message.MessageQuoteMessageId ?? string.Empty));
             cmd2.Parameters.AddWithValue("@status", EncodeDbField(message.MessageStatus ?? "sent"));
-            cmd2.Parameters.AddWithValue("@read", message.ReadMembersCount);
+            cmd2.Parameters.AddWithValue("@read", EncodeDbField(message.ReadMembers ?? "[]"));
             cmd2.Parameters.AddWithValue("@thread", EncodeDbField(message.ToGroupThreadId ?? string.Empty));
             cmd2.ExecuteNonQuery();
 
@@ -1715,7 +1915,7 @@ public static class ChatGroupStore
             foreach (var gid in groupIds)
             {
                 using var cmd = conn.CreateCommand();
-                cmd.CommandText = "SELECT MessageId,MessageSentUtc,FromUserId,ToChatGroupId,MessageType,MessageContent,MessageQuoteMessageId,MessageStatus,ReadMembersCount,ToGroupThreadId FROM ChatMessages WHERE ToChatGroupId=@gid AND MessageSentUtc>=@last AND MessageSentUtc<=@now";
+                cmd.CommandText = "SELECT MessageId,MessageSentUtc,FromUserId,ToChatGroupId,MessageType,MessageContent,MessageQuoteMessageId,MessageStatus,ReadMembers,ToGroupThreadId FROM ChatMessages WHERE ToChatGroupId=@gid AND MessageSentUtc>=@last AND MessageSentUtc<=@now";
                 cmd.Parameters.AddWithValue("@gid", gid);
                 cmd.Parameters.AddWithValue("@last", lastUtc);
                 cmd.Parameters.AddWithValue("@now", currentUtc);
@@ -1732,7 +1932,7 @@ public static class ChatGroupStore
                         ["MessageContent"] = UserStore.DecodeDbFieldInternal(reader.GetString(5)),
                         ["MessageQuoteMessageId"] = UserStore.DecodeDbFieldInternal(reader.GetString(6)),
                         ["MessageStatus"] = UserStore.DecodeDbFieldInternal(reader.GetString(7)),
-                        ["ReadMembersCount"] = reader.GetInt32(8),
+                        ["ReadMembers"] = UserStore.DecodeDbFieldInternal(reader.GetString(8)),
                         ["ToGroupThreadId"] = UserStore.DecodeDbFieldInternal(reader.GetString(9))
                     };
                     if (groupNameCache.TryGetValue(gid, out var gInfo))
@@ -1769,9 +1969,10 @@ public static class ChatGroupStore
 
             long sentUtc;
             string fromUser;
+            string toGroupId;
             using (var cmd = conn.CreateCommand())
             {
-                cmd.CommandText = "SELECT MessageSentUtc,FromUserId,MessageStatus FROM ChatMessages WHERE MessageId=@id LIMIT 1";
+                cmd.CommandText = "SELECT MessageSentUtc,FromUserId,MessageStatus,ToChatGroupId FROM ChatMessages WHERE MessageId=@id LIMIT 1";
                 cmd.Parameters.AddWithValue("@id", messageId);
                 using var reader = cmd.ExecuteReader();
                 if (!reader.Read()) return (false, "message not found");
@@ -1779,12 +1980,34 @@ public static class ChatGroupStore
                 fromUser = reader.GetString(1);
                 var status = UserStore.DecodeDbFieldInternal(reader.GetString(2));
                 if (status == "recalled" || status == "deleted") return (false, "already recalled or deleted");
+                toGroupId = reader.GetString(3);
             }
 
-            if (fromUser != user.UserId) return (false, "not your message");
+            // Check if user is sender, or admin/owner of the group
+            bool isSender = fromUser == user.UserId;
+            bool isPrivileged = false;
+            if (!isSender)
+            {
+                using var cmd = conn.CreateCommand();
+                cmd.CommandText = "SELECT MemberRole FROM GroupMembers WHERE ChatGroupId=@gid AND UserId=@uid LIMIT 1";
+                cmd.Parameters.AddWithValue("@gid", toGroupId);
+                cmd.Parameters.AddWithValue("@uid", user.UserId);
+                using var reader = cmd.ExecuteReader();
+                if (reader.Read())
+                {
+                    var role = reader.GetString(0);
+                    isPrivileged = role == "owner" || role == "admin";
+                }
+            }
 
-            var diff = DateTimeOffset.UtcNow.ToUnixTimeSeconds() - sentUtc;
-            if (diff > 120) return (false, "已发送超过2分钟");
+            if (!isSender && !isPrivileged) return (false, "not your message");
+
+            // Only sender has the 2-minute time limit; admins/owners can recall anytime
+            if (isSender && !isPrivileged)
+            {
+                var diff = DateTimeOffset.UtcNow.ToUnixTimeSeconds() - sentUtc;
+                if (diff > 120) return (false, "已发送超过2分钟");
+            }
 
             using (var cmd = conn.CreateCommand())
             {
@@ -1798,11 +2021,69 @@ public static class ChatGroupStore
         }
     }
 
+    public static bool SetMessageRead(string userId, string password, string messageId)
+    {
+        EnsureInitialized();
+        lock (_lock)
+        {
+            var user = UserStore.VerifyCredentialsById(userId, password);
+            if (user == null) return false;
+
+            var connString = new SqliteConnectionStringBuilder { DataSource = DbPath }.ToString();
+            using var conn = new SqliteConnection(connString);
+            conn.Open();
+
+            // verify user is a member of the group this message belongs to
+            string groupId;
+            using (var cmd = conn.CreateCommand())
+            {
+                cmd.CommandText = "SELECT ToChatGroupId FROM ChatMessages WHERE MessageId=@id LIMIT 1";
+                cmd.Parameters.AddWithValue("@id", messageId);
+                using var reader = cmd.ExecuteReader();
+                if (!reader.Read()) return false;
+                groupId = reader.GetString(0);
+            }
+
+            using (var cmd = conn.CreateCommand())
+            {
+                cmd.CommandText = "SELECT 1 FROM GroupMembers WHERE ChatGroupId=@gid AND UserId=@uid LIMIT 1";
+                cmd.Parameters.AddWithValue("@gid", groupId);
+                cmd.Parameters.AddWithValue("@uid", user.UserId);
+                using var reader = cmd.ExecuteReader();
+                if (!reader.Read()) return false;
+            }
+
+            // append userId to ReadMembers json
+            using (var cmd = conn.CreateCommand())
+            {
+                cmd.CommandText = "SELECT ReadMembers FROM ChatMessages WHERE MessageId=@id";
+                cmd.Parameters.AddWithValue("@id", messageId);
+                using var reader = cmd.ExecuteReader();
+                if (!reader.Read()) return false;
+                var raw = reader.GetString(0);
+                var decoded = UserStore.DecodeDbFieldInternal(raw);
+                List<string> readList;
+                try { readList = System.Text.Json.JsonSerializer.Deserialize<List<string>>(decoded) ?? new List<string>(); } catch { readList = new List<string>(); }
+                if (!readList.Contains(user.UserId))
+                {
+                    readList.Add(user.UserId);
+                    using var upd = conn.CreateCommand();
+                    upd.CommandText = "UPDATE ChatMessages SET ReadMembers=@read WHERE MessageId=@id";
+                    upd.Parameters.AddWithValue("@read", EncodeDbField(System.Text.Json.JsonSerializer.Serialize(readList)));
+                    upd.Parameters.AddWithValue("@id", messageId);
+                    upd.ExecuteNonQuery();
+                }
+            }
+
+            return true;
+        }
+    }
+
     private static void SendSystemMessage(string groupId, string content, long utc, SqliteConnection conn)
     {
         var msgId = Guid.NewGuid().ToString("D");
         using var cmd = conn.CreateCommand();
-        cmd.CommandText = "INSERT INTO ChatMessages (MessageId,MessageSentUtc,FromUserId,ToChatGroupId,MessageType,MessageContent,MessageQuoteMessageId,MessageStatus,ReadMembersCount,ToGroupThreadId) VALUES (@id,@utc,@from,@gid,@type,@content,@quote,@status,@read,@thread)";
+        cmd.CommandText = "INSERT INTO ChatMessages (MessageId,MessageSentUtc,FromUserId,ToChatGroupId,MessageType,MessageContent,MessageQuoteMessageId,MessageStatus,ReadMembers,ToGroupThreadId) VALUES (@id,@utc,@from,@gid,@type,@content,@quote,@status,@read,@thread)";
         cmd.Parameters.AddWithValue("@id", msgId);
         cmd.Parameters.AddWithValue("@utc", utc);
         cmd.Parameters.AddWithValue("@from", "system");
@@ -1811,7 +2092,7 @@ public static class ChatGroupStore
         cmd.Parameters.AddWithValue("@content", EncodeDbField(content));
         cmd.Parameters.AddWithValue("@quote", EncodeDbField(""));
         cmd.Parameters.AddWithValue("@status", EncodeDbField("sent"));
-        cmd.Parameters.AddWithValue("@read", 0);
+        cmd.Parameters.AddWithValue("@read", EncodeDbField("[]"));
         cmd.Parameters.AddWithValue("@thread", EncodeDbField(""));
         cmd.ExecuteNonQuery();
     }

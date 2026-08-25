@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -17,15 +18,35 @@ using Windows.UI.Xaml.Navigation;
 
 namespace YunhaiUWP
 {
-    public class Class_ChatList
+    public class Class_ChatList : INotifyPropertyChanged
     {
+        public event PropertyChangedEventHandler PropertyChanged;
+        private void OnPropertyChanged(string name) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+
         public String ChatId { get; set; }
         public String ChatName { get; set; }
         public BitmapImage ChatImage {  get; set; }
         public String RecentMsg { get; set; }
         public String RecentTime { get; set; }
         public long RecentMsgUtc { get; set; }
-        public int UnreadMsgCount { get; set; }
+
+        private int _unreadMsgCount;
+        public int UnreadMsgCount
+        {
+            get => _unreadMsgCount;
+            set { if (_unreadMsgCount != value) { _unreadMsgCount = value; OnPropertyChanged(nameof(UnreadMsgCount)); OnPropertyChanged(nameof(ShowValueBadge)); OnPropertyChanged(nameof(ShowDotBadge)); } }
+        }
+
+        private int _doNotDisturb;
+        public int DoNotDisturb
+        {
+            get => _doNotDisturb;
+            set { if (_doNotDisturb != value) { _doNotDisturb = value; OnPropertyChanged(nameof(DoNotDisturb)); OnPropertyChanged(nameof(ShowInList)); OnPropertyChanged(nameof(ShowValueBadge)); OnPropertyChanged(nameof(ShowDotBadge)); } }
+        }
+
+        public bool ShowInList => _doNotDisturb != 2;
+        public Visibility ShowValueBadge => (_doNotDisturb == 0 && _unreadMsgCount > 0) ? Visibility.Visible : Visibility.Collapsed;
+        public Visibility ShowDotBadge => (_doNotDisturb == 1 && _unreadMsgCount > 0) ? Visibility.Visible : Visibility.Collapsed;
     }
 
     public class Class_UserInfo
@@ -132,7 +153,7 @@ namespace YunhaiUWP
         public string MessageContentJson { get; set; }
         public string MessageQuoteMessageId { get; set; }
         public string MessageStatus { get; set; }
-        public int ReadMembersCount { get; set; }
+        public String ReadMembers { get; set; }
         public string ToGroupThreadId { get; set; }
     }
 
@@ -305,7 +326,8 @@ namespace YunhaiUWP
                     RecentMsg = c.RecentMsg ?? string.Empty,
                     RecentTime = c.RecentTime ?? string.Empty,
                     RecentMsgUtc = c.RecentMsgUtc,
-                    UnreadMsgCount = c.UnreadMsgCount
+                    UnreadMsgCount = c.UnreadMsgCount,
+                    DoNotDisturb = c.DoNotDisturb
                 }).ToList();
                 var json = System.Text.Json.JsonSerializer.Serialize(dtoList, _pascalCaseOptions);
                 var folder = await ApplicationData.Current.LocalFolder.CreateFolderAsync(userId, CreationCollisionOption.OpenIfExists);

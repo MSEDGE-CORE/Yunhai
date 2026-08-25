@@ -30,6 +30,26 @@ using Windows.UI.Xaml.Navigation;
 
 namespace YunhaiUWP.Pages
 {
+    public class CountToVisibilityConverter : IValueConverter
+    {
+        public object Convert(object value, Type targetType, object parameter, string language)
+        {
+            if (value is int count && count > 0) return Visibility.Visible;
+            return Visibility.Collapsed;
+        }
+        public object ConvertBack(object value, Type targetType, object parameter, string language) { throw new NotImplementedException(); }
+    }
+
+    public class BoolToVisibilityConverter : IValueConverter
+    {
+        public object Convert(object value, Type targetType, object parameter, string language)
+        {
+            if (value is bool b && b) return Visibility.Visible;
+            return Visibility.Collapsed;
+        }
+        public object ConvertBack(object value, Type targetType, object parameter, string language) { throw new NotImplementedException(); }
+    }
+
     /// <summary>
     /// 可用于自身或导航至 Frame 内部的空白页。
     /// </summary>
@@ -412,9 +432,49 @@ namespace YunhaiUWP.Pages
 
         private record GroupInvitationDto { public string InvitationId { get; set; } public string ChatGroupId { get; set; } public string FromUser { get; set; } public long InvitationUtc { get; set; } public int HandledStatus { get; set; } }
 
-        private record ChatMessageDto { public string MessageId { get; set; } public long MessageSentUtc { get; set; } public string FromUserId { get; set; } public string ToChatGroupId { get; set; } public string MessageType { get; set; } public string MessageContent { get; set; } public string ToChatGroupName { get; set; } public string ToChatGroupType { get; set; } public List<string> ToChatGroupMembers { get; set; } }
+        private record ChatMessageDto { public string MessageId { get; set; } public long MessageSentUtc { get; set; } public string FromUserId { get; set; } public string ToChatGroupId { get; set; } public string MessageType { get; set; } public string MessageContent { get; set; } public string MessageStatus { get; set; } public string ReadMembers { get; set; } public string ToChatGroupName { get; set; } public string ToChatGroupType { get; set; } public List<string> ToChatGroupMembers { get; set; } }
 
         private record JoinedChatGroupDto { public string ChatGroupId { get; set; } public string ChatGroupName { get; set; } public string ChatGroupType { get; set; } public string ChatGroupKeyName { get; set; } public string ChatGroupDescription { get; set; } }
+
+        internal record CustomizedChatGroupDto { public bool ShowOnTop { get; set; } public int DoNotDisturb { get; set; } public string RemarkForGroup { get; set; } public string MyNickName { get; set; } }
+
+        private Dictionary<string, int> _cachedDoNotDisturb = new Dictionary<string, int>();
+
+        internal static async Task<CustomizedChatGroupDto> FetchCustomizedChatGroupAsync(string targetGroupId)
+        {
+            try
+            {
+                var app = Application.Current as App;
+                if (app?.CurrentUserInfo == null) return null;
+                string storedPwd = string.Empty;
+                try { if (!string.IsNullOrEmpty(app.CurrentUserInfo.UserEmail)) { var vault = new Windows.Security.Credentials.PasswordVault(); try { var cred = vault.Retrieve("YunhaiUWP", app.CurrentUserInfo.UserEmail); cred?.RetrievePassword(); storedPwd = cred?.Password ?? string.Empty; } catch { } } }
+                catch { }
+                if (string.IsNullOrEmpty(storedPwd)) storedPwd = app.CurrentUserInfo.UserPassword ?? string.Empty;
+
+                var local = Windows.Storage.ApplicationData.Current.LocalSettings;
+                var server = local.Values.ContainsKey("serverAddress") ? local.Values["serverAddress"] as string : "https://127.0.0.1:5001";
+                if (string.IsNullOrWhiteSpace(server)) server = "https://127.0.0.1:5001";
+                if (!server.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) return null;
+
+                var handler = new System.Net.Http.HttpClientHandler();
+                handler.ServerCertificateCustomValidationCallback = System.Net.Http.HttpClientHandler.DangerousAcceptAnyServerCertificateValidator;
+                using var http = new System.Net.Http.HttpClient(handler);
+                var url = server.TrimEnd('/') + "/api/getCustomizedChatGroupForUser";
+                var req = new { UserId = app.CurrentUserInfo.UserId ?? string.Empty, Password = storedPwd, TargetGroupId = targetGroupId };
+                var json = System.Text.Json.JsonSerializer.Serialize(req, new System.Text.Json.JsonSerializerOptions { PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase });
+                using var content = new System.Net.Http.StringContent(json, System.Text.Encoding.UTF8, "application/json");
+                var resp = await http.PostAsync(url, content).ConfigureAwait(false);
+                if (!resp.IsSuccessStatusCode) return null;
+                var respText = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
+                try { return System.Text.Json.JsonSerializer.Deserialize<CustomizedChatGroupDto>(respText); }
+                catch (Exception ex) { Debug.WriteLine("FetchCustomizedChatGroupAsync parse error: " + ex); return null; }
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("FetchCustomizedChatGroupAsync error: " + ex);
+                return null;
+            }
+        }
 
         internal static string FormatRequestTime(long requestUtc, int handledStatus = 0, string direction = "received")
         {
@@ -1056,15 +1116,14 @@ namespace YunhaiUWP.Pages
                             try
                             {
                                 var currentUtc = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-                                // 1️⃣ 拉取时跳过已处理的边界（如果已有上一次的 UTC，则从其后一秒开始）
-                                var fetchFrom = _lastMessageUtc > 0 ? _lastMessageUtc + 1 : currentUtc - 86400;
+                                var isFirstFetch = _lastMessageUtc == 0;
+                                var fetchFrom = isFirstFetch ? currentUtc - 86400 : _lastMessageUtc + 1;
                                 var messages = await FetchNewChatMessagesAsync(fetchFrom, currentUtc).ConfigureAwait(false);
 
                                 // 3️⃣ 无消息时跳过整个 UI 回调，直接赋值并进入延时
                                 if (messages == null || messages.Count == 0)
                                 {
-                                    // 若第一次拉取且没有消息，则把基准点设为当前时间，后续会从此处继续增量拉取
-                                    if (_lastMessageUtc == 0)
+                                    if (isFirstFetch)
                                         _lastMessageUtc = currentUtc;
                                     // 直接跳过后面的 Dispatcher 操作
                                 }
@@ -1073,28 +1132,87 @@ namespace YunhaiUWP.Pages
                                     var app4 = Application.Current as App;
                                     if (app4 != null)
                                     {
-                                        // 按聊天组分组，只保留每组最新的一条消息
+                                        // 按聊天组分组，取每组最新的一条消息用于 ChatList 显示
+                                        // 同时检测 status/recalled 变更，更新已有条目
                                         var latestPerGroup = messages
                                             .GroupBy(m => m.ToChatGroupId)
                                             .Select(g => g.OrderByDescending(m => m.MessageSentUtc).First())
                                             .ToList();
+
+                                        // 收集每组中最近一条非 recalled 的消息（用于 ChatList RecentMsg 显示）
+                                        var latestNonRecalledPerGroup = messages
+                                            .GroupBy(m => m.ToChatGroupId)
+                                            .ToDictionary(
+                                                g => g.Key,
+                                                g => g.Where(m => m.MessageStatus != "recalled").OrderByDescending(m => m.MessageSentUtc).FirstOrDefault()
+                                            );
+
+                                        // 计算每组未读消息数（不含 recalled/deleted，不含当前用户已读的）
+                                        var currentUserId = app4.CurrentUserInfo?.UserId;
+                                        var unreadPerGroup = messages
+                                            .GroupBy(m => m.ToChatGroupId)
+                                            .ToDictionary(
+                                                g => g.Key,
+                                                g => g.Count(m =>
+                                                    m.MessageStatus != "recalled"
+                                                    && m.MessageStatus != "deleted"
+                                                    && m.FromUserId != currentUserId
+                                                    && (m.ReadMembers == null || !m.ReadMembers.Contains(currentUserId)))
+                                            );
+
+                                        // Fetch DoNotDisturb settings for groups not yet cached
+                                        foreach (var gid in messages.Select(m => m.ToChatGroupId).Distinct())
+                                        {
+                                            if (!_cachedDoNotDisturb.ContainsKey(gid))
+                                            {
+                                                try
+                                                {
+                                                    var settings = await FetchCustomizedChatGroupAsync(gid).ConfigureAwait(false);
+                                                    _cachedDoNotDisturb[gid] = settings?.DoNotDisturb ?? 0;
+                                                }
+                                                catch { _cachedDoNotDisturb[gid] = 0; }
+                                            }
+                                        }
 
                                         var tcs4 = new TaskCompletionSource<bool>();
                                         await Dispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Normal, () =>
                                         {
                                             try
                                             {
+                                                if (isFirstFetch)
+                                                {
+                                                    foreach (var item in app4.ChatList)
+                                                        item.UnreadMsgCount = 0;
+                                                }
                                                 var updatedItems = new List<Class_ChatList>();
                                                 foreach (var msg in latestPerGroup)
                                                 {
                                                     var existing = app4.ChatList.FirstOrDefault(c => c.ChatId == msg.ToChatGroupId);
+                                                    var displayMsg = latestNonRecalledPerGroup.ContainsKey(msg.ToChatGroupId) ? latestNonRecalledPerGroup[msg.ToChatGroupId] : msg;
                                                     if (existing != null)
                                                     {
+                                                        if (_cachedDoNotDisturb.ContainsKey(msg.ToChatGroupId) && existing.DoNotDisturb != _cachedDoNotDisturb[msg.ToChatGroupId])
+                                                            existing.DoNotDisturb = _cachedDoNotDisturb[msg.ToChatGroupId];
+
                                                         if (msg.MessageSentUtc > existing.RecentMsgUtc)
                                                         {
                                                             existing.RecentMsgUtc = msg.MessageSentUtc;
-                                                            existing.RecentMsg = msg.MessageType == "system" ? $"[{msg.MessageContent}]" : msg.MessageContent;
+                                                            existing.RecentMsg = displayMsg?.MessageType == "system" ? $"[{displayMsg?.MessageContent}]" : displayMsg?.MessageContent ?? "[消息已撤回]";
                                                             existing.RecentTime = FormatChatTime(msg.MessageSentUtc);
+                                                            if (unreadPerGroup.ContainsKey(msg.ToChatGroupId))
+                                                                existing.UnreadMsgCount += unreadPerGroup[msg.ToChatGroupId];
+                                                            updatedItems.Add(existing);
+                                                        }
+                                                        else if (msg.MessageStatus == "recalled" && existing.RecentMsgUtc == msg.MessageSentUtc)
+                                                        {
+                                                            existing.RecentMsg = displayMsg != null
+                                                                ? (displayMsg.MessageType == "system" ? $"[{displayMsg.MessageContent}]" : displayMsg.MessageContent)
+                                                                : "[消息已撤回]";
+                                                            updatedItems.Add(existing);
+                                                        }
+                                                        else if (unreadPerGroup.ContainsKey(msg.ToChatGroupId) && unreadPerGroup[msg.ToChatGroupId] > 0)
+                                                        {
+                                                            existing.UnreadMsgCount += unreadPerGroup[msg.ToChatGroupId];
                                                             updatedItems.Add(existing);
                                                         }
                                                     }
@@ -1123,9 +1241,12 @@ namespace YunhaiUWP.Pages
                                                             ChatId = msg.ToChatGroupId,
                                                             ChatName = chatName,
                                                             RecentMsgUtc = msg.MessageSentUtc,
-                                                            RecentMsg = msg.MessageType == "system" ? $"[{msg.MessageContent}]" : msg.MessageContent,
+                                                            RecentMsg = displayMsg != null
+                                                                ? (displayMsg.MessageType == "system" ? $"[{displayMsg.MessageContent}]" : displayMsg.MessageContent)
+                                                                : "[消息已撤回]",
                                                             RecentTime = FormatChatTime(msg.MessageSentUtc),
-                                                            UnreadMsgCount = 0
+                                                            UnreadMsgCount = unreadPerGroup.ContainsKey(msg.ToChatGroupId) ? unreadPerGroup[msg.ToChatGroupId] : 0,
+                                                            DoNotDisturb = _cachedDoNotDisturb.ContainsKey(msg.ToChatGroupId) ? _cachedDoNotDisturb[msg.ToChatGroupId] : 0
                                                         };
                                                         app4.ChatList.Insert(0, newItem);
                                                         var groupInfo = app4.ChatGroupInfo.FirstOrDefault(ci => ci.ChatId == msg.ToChatGroupId);

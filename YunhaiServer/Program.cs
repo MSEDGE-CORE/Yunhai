@@ -375,5 +375,33 @@ app.MapPost("/api/getJoinedChatGroups", async (HttpContext http) =>
     return Results.Json(list);
 });
 
+// removeChatGroupMember
+app.MapPost("/api/removeChatGroupMember", async (HttpContext http) =>
+{
+    var req = await http.Request.ReadFromJsonAsync<RemoveChatGroupMemberRequest>();
+    if (req == null) return Results.BadRequest();
+    var ok = ChatGroupStore.RemoveChatGroupMember(req.UserId, req.Password, req.TargetGroupId, req.TargetUserId);
+    return Results.Json(new { Success = ok });
+});
+
+// setMessageRead
+app.MapPost("/api/setMessageRead", async (HttpContext http) =>
+{
+    var req = await http.Request.ReadFromJsonAsync<SetMessageReadRequest>();
+    if (req == null) return Results.BadRequest();
+    var ok = ChatGroupStore.SetMessageRead(req.UserId, req.Password, req.MessageId);
+    return Results.Json(new { Success = ok });
+});
+
+// getCustomizedChatGroupForUser
+app.MapPost("/api/getCustomizedChatGroupForUser", async (HttpContext http) =>
+{
+    var req = await http.Request.ReadFromJsonAsync<GetCustomizedChatGroupForUserRequest>();
+    if (req == null) return Results.BadRequest();
+    var result = ChatGroupStore.GetCustomizedChatGroupForUser(req.UserId, req.Password, req.TargetGroupId);
+    if (result == null) return Results.StatusCode(401);
+    return Results.Json(result);
+});
+
 app.Run();
 
