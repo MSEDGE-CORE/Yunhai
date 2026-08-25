@@ -143,8 +143,11 @@ namespace YunhaiUWP
     }
 
 
-    public class Class_ChatMessage
+    public class Class_ChatMessage : INotifyPropertyChanged
     {
+        public event PropertyChangedEventHandler PropertyChanged;
+        private void OnPropertyChanged(string name) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+
         public string MessageId { get; set; }
         public long MessageSentUtc { get; set; }
         public string FromUserId { get; set; }
@@ -155,6 +158,22 @@ namespace YunhaiUWP
         public string MessageStatus { get; set; }
         public String ReadMembers { get; set; }
         public string ToGroupThreadId { get; set; }
+
+        private string _senderName;
+        public string SenderName { get => _senderName; set { if (_senderName != value) { _senderName = value; OnPropertyChanged(nameof(SenderName)); } } }
+
+        private bool _isFromSelf;
+        public bool IsFromSelf { get => _isFromSelf; set { if (_isFromSelf != value) { _isFromSelf = value; OnPropertyChanged(nameof(IsFromSelf)); OnPropertyChanged(nameof(IsFromOther)); } } }
+
+        public bool IsFromOther => !_isFromSelf && !IsRecalled;
+
+        private string _displayContent;
+        public string DisplayContent { get => _displayContent; set { if (_displayContent != value) { _displayContent = value; OnPropertyChanged(nameof(DisplayContent)); } } }
+
+        private string _displayTime;
+        public string DisplayTime { get => _displayTime; set { if (_displayTime != value) { _displayTime = value; OnPropertyChanged(nameof(DisplayTime)); } } }
+
+        public bool IsRecalled => MessageStatus == "recalled";
     }
 
     public class Class_DynamicFontSizeText

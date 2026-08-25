@@ -1305,6 +1305,39 @@ namespace YunhaiUWP.Pages
                                                 await App.SaveChatListLocallyAsync(appSave.CurrentUserInfo.UserId, appSave.ChatList, appSave.ChatGroupInfo).ConfigureAwait(false);
                                         }
                                         catch (Exception exSave) { Debug.WriteLine("SaveChatListLocally error: " + exSave); }
+
+                                        try
+                                        {
+                                            var appBkg = Application.Current as App;
+                                            if (appBkg?.BkgChatList != null && appBkg.BkgChatList.Count > 0)
+                                            {
+                                                foreach (var bkg in appBkg.BkgChatList)
+                                                {
+                                                    var chatView = bkg.frame?.Content as ChatContentView;
+                                                    if (chatView == null || chatView.thisChatId != bkg.ChatId) continue;
+                                                    var groupMsgs = messages.Where(m => m.ToChatGroupId == bkg.ChatId).ToList();
+                                                    if (groupMsgs.Count == 0) continue;
+                                                    var newClassMsgs = groupMsgs.Select(m => new Class_ChatMessage
+                                                    {
+                                                        MessageId = m.MessageId ?? "",
+                                                        MessageSentUtc = m.MessageSentUtc,
+                                                        FromUserId = m.FromUserId ?? "",
+                                                        ToChatGroupId = m.ToChatGroupId ?? "",
+                                                        MessageType = m.MessageType ?? "Text",
+                                                        MessageContentJson = m.MessageContent ?? "",
+                                                        MessageQuoteMessageId = "",
+                                                        MessageStatus = m.MessageStatus ?? "sent",
+                                                        ReadMembers = m.ReadMembers ?? "[]",
+                                                        ToGroupThreadId = ""
+                                                    }).ToList();
+                                                    await Dispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Normal, () =>
+                                                    {
+                                                        chatView.OnNewMessagesReceived(newClassMsgs);
+                                                    });
+                                                }
+                                            }
+                                        }
+                                        catch (Exception exBkg) { Debug.WriteLine("Inject messages to ChatContentView error: " + exBkg); }
                                     }
 
                                     // 更新已处理的最大消息时间戳
