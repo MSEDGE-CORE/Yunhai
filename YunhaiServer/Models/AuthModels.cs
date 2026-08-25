@@ -1110,7 +1110,6 @@ public record GetNewChatMessagesRequest(string UserId, string Password, long Las
 public record RecallChatMessageRequest(string UserId, string Password, string MessageId);
 public record SetMessageReadRequest(string UserId, string Password, string MessageId);
 public record GetJoinedChatGroupsRequest(string UserId, string Password);
-public record GetChatMessagesForGroupRequest(string UserId, string Password, string ChatGroupId, long BeforeUtc = 0, int Limit = 50);
 
 public class Class_ChatMessageDto
 {
@@ -2131,60 +2130,6 @@ public static class ChatGroupStore
                 }
             }
             return results;
-        }
-    }
-
-    public static List<Dictionary<string, object>> GetChatMessagesForGroup(string userId, string password, string chatGroupId, long beforeUtc, int limit)
-    {
-        EnsureInitialized();
-        lock (_lock)
-        {
-            var user = UserStore.VerifyCredentialsById(userId, password);
-            if (user == null) return new List<Dictionary<string, object>>();
-
-            var connString = new SqliteConnectionStringBuilder { DataSource = DbPath }.ToString();
-            using var conn = new SqliteConnection(connString);
-            conn.Open();
-
-            using (var chkCmd = conn.CreateCommand())
-            {
-                chkCmd.CommandText = "SELECT 1 FROM GroupMembers WHERE ChatGroupId=@gid AND UserId=@uid LIMIT 1";
-                chkCmd.Parameters.AddWithValue("@gid", chatGroupId);
-                chkCmd.Parameters.AddWithValue("@uid", user.UserId);
-                using var chkReader = chkCmd.ExecuteReader();
-                if (!chkReader.Read()) return new List<Dictionary<string, object>>();
-            }
-
-            var results = new List<Dictionary<string, object>>();
-            using (var cmd = conn.CreateCommand())
-            {
-                if (beforeUtc > 0)
-                    cmd.CommandText = "SELECT MessageId,MessageSentUtc,FromUserId,ToChatGroupId,MessageType,MessageContent,MessageQuoteMessageId,MessageStatus,ReadMembers,ToGroupThreadId FROM ChatMessages WHERE ToChatGroupId=@gid AND MessageSentUtc<@before AND MessageStatus!='deleted' ORDER BY MessageSentUtc DESC LIMIT @lim";
-                else
-                    cmd.CommandText = "SELECT MessageId,MessageSentUtc,FromUserId,ToChatGroupId,MessageType,MessageContent,MessageQuoteMessageId,MessageStatus,ReadMembers,ToGroupThreadId FROM ChatMessages WHERE ToChatGroupId=@gid AND MessageStatus!='deleted' ORDER BY MessageSentUtc DESC LIMIT @lim";
-                cmd.Parameters.AddWithValue("@gid", chatGroupId);
-                cmd.Parameters.AddWithValue("@before", beforeUtc);
-                cmd.Parameters.AddWithValue("@lim", limit > 0 ? limit : 50);
-                using var reader = cmd.ExecuteReader();
-                while (reader.Read())
-                {
-                    results.Add(new Dictionary<string, object>
-                    {
-                        ["MessageId"] = reader.GetString(0),
-                        ["MessageSentUtc"] = reader.GetInt64(1),
-                        ["FromUserId"] = reader.GetString(2),
-                        ["ToChatGroupId"] = reader.GetString(3),
-                        ["MessageType"] = UserStore.DecodeDbFieldInternal(reader.GetString(4)),
-                        ["MessageContent"] = UserStore.DecodeDbFieldInternal(reader.GetString(5)),
-                        ["MessageQuoteMessageId"] = UserStore.DecodeDbFieldInternal(reader.GetString(6)),
-                        ["MessageStatus"] = UserStore.DecodeDbFieldInternal(reader.GetString(7)),
-                        ["ReadMembers"] = UserStore.DecodeDbFieldInternal(reader.GetString(8)),
-                        ["ToGroupThreadId"] = UserStore.DecodeDbFieldInternal(reader.GetString(9))
-                    });
-                }
-            }
-            results.Reverse();
-            return results;
-        }
-    }
-}
+         }
+     }
+ }

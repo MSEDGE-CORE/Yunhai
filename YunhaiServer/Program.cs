@@ -357,15 +357,6 @@ app.MapPost("/api/getNewChatMessages", async (HttpContext http) =>
     return Results.Json(list);
 });
 
-// getChatMessagesForGroup
-app.MapPost("/api/getChatMessagesForGroup", async (HttpContext http) =>
-{
-    var req = await http.Request.ReadFromJsonAsync<GetChatMessagesForGroupRequest>();
-    if (req == null) return Results.BadRequest();
-    var list = ChatGroupStore.GetChatMessagesForGroup(req.UserId, req.Password, req.ChatGroupId, req.BeforeUtc, req.Limit);
-    return Results.Json(list);
-});
-
 // recallChatMessage
 app.MapPost("/api/recallChatMessage", async (HttpContext http) =>
 {

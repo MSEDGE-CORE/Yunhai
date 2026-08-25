@@ -439,6 +439,7 @@ namespace YunhaiUWP.Pages
         internal record CustomizedChatGroupDto { public bool ShowOnTop { get; set; } public int DoNotDisturb { get; set; } public string RemarkForGroup { get; set; } public string MyNickName { get; set; } }
 
         private Dictionary<string, int> _cachedDoNotDisturb = new Dictionary<string, int>();
+        private Dictionary<string, List<Class_ChatMessage>> _cachedMessagesPerGroup = new Dictionary<string, List<Class_ChatMessage>>();
 
         internal static async Task<CustomizedChatGroupDto> FetchCustomizedChatGroupAsync(string targetGroupId)
         {
@@ -1306,6 +1307,33 @@ namespace YunhaiUWP.Pages
                                         }
                                         catch (Exception exSave) { Debug.WriteLine("SaveChatListLocally error: " + exSave); }
 
+                                        var allNewClassMsgs = messages.Select(m => new Class_ChatMessage
+                                        {
+                                            MessageId = m.MessageId ?? "",
+                                            MessageSentUtc = m.MessageSentUtc,
+                                            FromUserId = m.FromUserId ?? "",
+                                            ToChatGroupId = m.ToChatGroupId ?? "",
+                                            MessageType = m.MessageType ?? "Text",
+                                            MessageContentJson = m.MessageContent ?? "",
+                                            MessageQuoteMessageId = "",
+                                            MessageStatus = m.MessageStatus ?? "sent",
+                                            ReadMembers = m.ReadMembers ?? "[]",
+                                            ToGroupThreadId = ""
+                                        }).ToList();
+
+                                        foreach (var msg in allNewClassMsgs)
+                                        {
+                                            if (msg.MessageStatus == "deleted") continue;
+                                            if (!_cachedMessagesPerGroup.ContainsKey(msg.ToChatGroupId))
+                                                _cachedMessagesPerGroup[msg.ToChatGroupId] = new List<Class_ChatMessage>();
+                                            var cache = _cachedMessagesPerGroup[msg.ToChatGroupId];
+                                            var idx = cache.FindIndex(c => string.Equals(c.MessageId, msg.MessageId, StringComparison.OrdinalIgnoreCase));
+                                            if (idx >= 0)
+                                                cache[idx] = msg;
+                                            else
+                                                cache.Add(msg);
+                                        }
+
                                         try
                                         {
                                             var appBkg = Application.Current as App;
@@ -1315,24 +1343,12 @@ namespace YunhaiUWP.Pages
                                                 {
                                                     var chatView = bkg.frame?.Content as ChatContentView;
                                                     if (chatView == null || chatView.thisChatId != bkg.ChatId) continue;
-                                                    var groupMsgs = messages.Where(m => m.ToChatGroupId == bkg.ChatId).ToList();
+                                                    var groupMsgs = allNewClassMsgs.Where(m => m.ToChatGroupId == bkg.ChatId).ToList();
                                                     if (groupMsgs.Count == 0) continue;
-                                                    var newClassMsgs = groupMsgs.Select(m => new Class_ChatMessage
-                                                    {
-                                                        MessageId = m.MessageId ?? "",
-                                                        MessageSentUtc = m.MessageSentUtc,
-                                                        FromUserId = m.FromUserId ?? "",
-                                                        ToChatGroupId = m.ToChatGroupId ?? "",
-                                                        MessageType = m.MessageType ?? "Text",
-                                                        MessageContentJson = m.MessageContent ?? "",
-                                                        MessageQuoteMessageId = "",
-                                                        MessageStatus = m.MessageStatus ?? "sent",
-                                                        ReadMembers = m.ReadMembers ?? "[]",
-                                                        ToGroupThreadId = ""
-                                                    }).ToList();
+                                                    Debug.WriteLine($"Inject {groupMsgs.Count} msgs to ChatContentView {bkg.ChatId}");
                                                     await Dispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Normal, () =>
                                                     {
-                                                        chatView.OnNewMessagesReceived(newClassMsgs);
+                                                        chatView.OnNewMessagesReceived(groupMsgs);
                                                     });
                                                 }
                                             }
@@ -1376,6 +1392,9 @@ namespace YunhaiUWP.Pages
                 _messageLoopCts?.Cancel();
                 _messageLoopCts?.Dispose();
                 _messageLoopCts = null;
+                _cachedGroupInfo.Clear();
+                _cachedDoNotDisturb.Clear();
+                _cachedMessagesPerGroup.Clear();
             }
             catch { }
         }
@@ -1596,7 +1615,11 @@ namespace YunhaiUWP.Pages
                         {
                             ContentContainer.Children.Add(OnBkgChatItem.frame);
                         }
-                        (OnBkgChatItem.frame.Content as ChatContentView).RefreshChatContent();
+                        var existingChatView = OnBkgChatItem.frame.Content as ChatContentView;
+                        if (existingChatView != null && _cachedMessagesPerGroup.ContainsKey(str))
+                            existingChatView.LoadInitialMessages(_cachedMessagesPerGroup[str]);
+                        else if (existingChatView != null)
+                            existingChatView.RefreshChatContent();
                         //Trace.WriteLine((ContentContainer.Children.Count(), (Application.Current as App).BkgChatList.Count()));
 
                         Page_SizeChanged(null, null);
@@ -1613,7 +1636,10 @@ namespace YunhaiUWP.Pages
                 var ContentFrame = ContentChatInfo.frame;
                 ContentFrame.CornerRadius = new CornerRadius(1);
                 ContentFrame.Navigate(typeof(ChatContentView));
-                (ContentFrame.Content as ChatContentView).LoadChatContent(str);
+                var chatView = ContentFrame.Content as ChatContentView;
+                chatView.LoadChatContent(str);
+                if (_cachedMessagesPerGroup.ContainsKey(str))
+                    chatView.LoadInitialMessages(_cachedMessagesPerGroup[str]);
                 //ContentFrame.Transitions.Add(new PopupThemeTransition());
 
                 (Application.Current as App).BkgChatList.Add(ContentChatInfo);

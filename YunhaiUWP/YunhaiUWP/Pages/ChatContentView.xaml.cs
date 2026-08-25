@@ -19,7 +19,6 @@ namespace YunhaiUWP.Pages
         private ObservableCollection<Class_ChatMessage> _messages = new ObservableCollection<Class_ChatMessage>();
         private string _currentUserId;
         private Dictionary<string, string> _userNameCache = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        private bool _isLoadingHistory;
         private HashSet<string> _readMessageIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private static readonly HttpClientHandler _httpHandler = new HttpClientHandler { ServerCertificateCustomValidationCallback = HttpClientHandler.DangerousAcceptAnyServerCertificateValidator };
 
@@ -29,7 +28,7 @@ namespace YunhaiUWP.Pages
             ChatContent_ListView.ItemsSource = _messages;
         }
 
-        public async void LoadChatContent(string id)
+        public void LoadChatContent(string id)
         {
             thisChatInfo = (Application.Current as App)?.ChatGroupInfo?.FirstOrDefault(x => x.ChatId == id);
             thisChatId = id;
@@ -41,8 +40,6 @@ namespace YunhaiUWP.Pages
                 TitleText.Text = id;
 
             BuildUserNameCache();
-            await LoadMessagesAsync();
-            await MarkVisibleMessagesAsReadAsync();
         }
 
         public void RefreshChatContent()
@@ -54,6 +51,9 @@ namespace YunhaiUWP.Pages
 
         public void OnNewMessagesReceived(List<Class_ChatMessage> newMsgs)
         {
+            System.Diagnostics.Debug.WriteLine($"OnNewMessagesReceived: {newMsgs?.Count ?? 0} msgs, current _messages.Count={_messages.Count}");
+            if (newMsgs == null || newMsgs.Count == 0) return;
+
             foreach (var msg in newMsgs)
             {
                 if (msg.MessageStatus == "deleted") continue;
@@ -71,6 +71,23 @@ namespace YunhaiUWP.Pages
                     UpdateMessageDisplay(msg);
                     _messages.Add(msg);
                 }
+            }
+
+            if (_messages.Count > 0)
+                ChatContent_ListView.ScrollIntoView(_messages[_messages.Count - 1]);
+
+            _ = MarkVisibleMessagesAsReadAsync();
+        }
+
+        public void LoadInitialMessages(List<Class_ChatMessage> msgs)
+        {
+            if (msgs == null || msgs.Count == 0) return;
+            _messages.Clear();
+            foreach (var msg in msgs)
+            {
+                if (msg.MessageStatus == "deleted") continue;
+                UpdateMessageDisplay(msg);
+                _messages.Add(msg);
             }
             if (_messages.Count > 0)
                 ChatContent_ListView.ScrollIntoView(_messages[_messages.Count - 1]);
@@ -240,70 +257,6 @@ namespace YunhaiUWP.Pages
             }
         }
 
-        private async Task LoadMessagesAsync()
-        {
-            if (_isLoadingHistory) return;
-            _isLoadingHistory = true;
-            LoadingRing.IsActive = true;
-
-            try
-            {
-                var app = Application.Current as App;
-                if (app?.CurrentUserInfo == null) return;
-
-                string storedPwd = await GetStoredPasswordAsync();
-                var server = GetServerUrl();
-                if (server == null) return;
-
-                using var http = new HttpClient(_httpHandler, disposeHandler: false);
-                var url = server.TrimEnd('/') + "/api/getChatMessagesForGroup";
-                var req = new { UserId = app.CurrentUserInfo.UserId ?? "", Password = storedPwd, ChatGroupId = thisChatId, BeforeUtc = 0, Limit = 50 };
-                var json = JsonSerializer.Serialize(req, new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase });
-                using var content = new StringContent(json, System.Text.Encoding.UTF8, "application/json");
-                var resp = await http.PostAsync(url, content).ConfigureAwait(false);
-                if (!resp.IsSuccessStatusCode) return;
-                var respText = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
-
-                List<ChatMessageForGroupDto> msgs;
-                try { msgs = JsonSerializer.Deserialize<List<ChatMessageForGroupDto>>(respText) ?? new List<ChatMessageForGroupDto>(); }
-                catch { return; }
-
-                await Dispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Normal, () =>
-                {
-                    _messages.Clear();
-                    foreach (var m in msgs)
-                    {
-                        var msg = new Class_ChatMessage
-                        {
-                            MessageId = m.MessageId ?? "",
-                            MessageSentUtc = m.MessageSentUtc,
-                            FromUserId = m.FromUserId ?? "",
-                            ToChatGroupId = m.ToChatGroupId ?? "",
-                            MessageType = m.MessageType ?? "Text",
-                            MessageContentJson = m.MessageContent ?? "",
-                            MessageQuoteMessageId = m.MessageQuoteMessageId ?? "",
-                            MessageStatus = m.MessageStatus ?? "sent",
-                            ReadMembers = m.ReadMembers ?? "[]",
-                            ToGroupThreadId = m.ToGroupThreadId ?? ""
-                        };
-                        UpdateMessageDisplay(msg);
-                        _messages.Add(msg);
-                    }
-                    if (_messages.Count > 0)
-                        ChatContent_ListView.ScrollIntoView(_messages[_messages.Count - 1]);
-                });
-            }
-            catch { }
-            finally
-            {
-                _isLoadingHistory = false;
-                await Dispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Normal, () =>
-                {
-                    LoadingRing.IsActive = false;
-                });
-            }
-        }
-
         private async Task<bool> SendTextMessageAsync(string text)
         {
             try
@@ -334,9 +287,10 @@ namespace YunhaiUWP.Pages
                 var json = JsonSerializer.Serialize(req, new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase });
                 using var content = new StringContent(json, System.Text.Encoding.UTF8, "application/json");
                 var resp = await http.PostAsync(url, content).ConfigureAwait(false);
+                System.Diagnostics.Debug.WriteLine($"SendTextMessage: {resp.StatusCode}");
                 return resp.IsSuccessStatusCode;
             }
-            catch { return false; }
+            catch (Exception exSend) { System.Diagnostics.Debug.WriteLine($"SendTextMessage error: {exSend}"); return false; }
         }
 
         private static async Task<string> GetStoredPasswordAsync()
@@ -387,7 +341,7 @@ namespace YunhaiUWP.Pages
             };
             UpdateMessageDisplay(optimisticMsg);
             _messages.Add(optimisticMsg);
-            ChatContent_ListView.ScrollIntoView(optimisticMsg);
+            //ChatContent_ListView.ScrollIntoView(optimisticMsg);
 
             var success = await SendTextMessageAsync(text);
             if (!success)
@@ -422,20 +376,6 @@ namespace YunhaiUWP.Pages
         {
             double WindowWidth = Window.Current.Bounds.Width;
         }
-    }
-
-    internal class ChatMessageForGroupDto
-    {
-        public string MessageId { get; set; }
-        public long MessageSentUtc { get; set; }
-        public string FromUserId { get; set; }
-        public string ToChatGroupId { get; set; }
-        public string MessageType { get; set; }
-        public string MessageContent { get; set; }
-        public string MessageQuoteMessageId { get; set; }
-        public string MessageStatus { get; set; }
-        public string ReadMembers { get; set; }
-        public string ToGroupThreadId { get; set; }
     }
 
     internal class Class_ChatMessageDtoToSend

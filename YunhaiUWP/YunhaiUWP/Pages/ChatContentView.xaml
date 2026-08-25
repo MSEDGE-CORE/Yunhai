@@ -11,14 +11,14 @@
     SizeChanged="Page_SizeChanged">
 
     <Page.Resources>
-        <pages:BoolToVisibilityConverter x:Key="BoolToVis" />
-        <pages:CountToVisibilityConverter x:Key="CountToVis" />
+        <pages:BoolToVisibilityConverter x:Key="BoolToVis"/>
+        <pages:CountToVisibilityConverter x:Key="CountToVis"/>
     </Page.Resources>
 
     <Grid>
         <ListView Name="ChatContent_ListView"
                   Padding="0,90,0,72"
-                  ScrollViewer.VerticalScrollBarVisibility="Auto"
+                  ScrollViewer.VerticalScrollBarVisibility="Hidden"
                   SelectionMode="None"
                   IsItemClickEnabled="False"
                   HorizontalAlignment="Stretch"
@@ -26,72 +26,217 @@
                   ScrollViewer.CanContentRenderOutsideBounds="True">
             <ListView.ItemContainerStyle>
                 <Style TargetType="ListViewItem">
-                    <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
-                    <Setter Property="Padding" Value="0,2,0,2"/>
-                    <Setter Property="Margin" Value="0"/>
-                    <Setter Property="MinHeight" Value="0"/>
+                    <Setter Property="HorizontalContentAlignment"
+                            Value="Stretch"/>
+                    <Setter Property="Padding"
+                            Value="0,2,0,2"/>
+                    <Setter Property="Margin"
+                            Value="0"/>
+                    <Setter Property="MinHeight"
+                            Value="0"/>
+
                 </Style>
             </ListView.ItemContainerStyle>
+            <ListView.ItemsPanel>
+                <ItemsPanelTemplate>
+                    <ItemsStackPanel ItemsUpdatingScrollMode="KeepLastItemInView"
+                                     VerticalAlignment="Bottom"/>
+                </ItemsPanelTemplate>
+            </ListView.ItemsPanel>
+
+
+            <ListView.ItemContainerTransitions>
+                <TransitionCollection>
+                    <RepositionThemeTransition IsStaggeringEnabled="False"/>
+                </TransitionCollection>
+            </ListView.ItemContainerTransitions>
             <ListView.ItemTemplate>
                 <DataTemplate x:DataType="local:Class_ChatMessage">
-                    <Grid Padding="8,4,8,4">
-                        <StackPanel HorizontalAlignment="Left" Visibility="{x:Bind IsFromSelf, Converter={StaticResource BoolToVis}, Mode=OneWay}" Opacity="0" />
-                        <StackPanel HorizontalAlignment="Right" Visibility="{x:Bind IsFromSelf, Converter={StaticResource BoolToVis}, Mode=OneWay}">
-                            <TextBlock Text="{x:Bind SenderName, Mode=OneWay}" FontSize="11" Opacity="0.5" HorizontalAlignment="Right" Margin="0,0,0,2" FontFamily="HarmonyOS Sans SC"/>
-                            <Grid Background="{ThemeResource AccentFillColorDefaultBrush}" CornerRadius="8" Padding="10,6,10,6" MaxWidth="360" HorizontalAlignment="Right">
-                                <TextBlock Text="{x:Bind DisplayContent, Mode=OneWay}" FontSize="15" TextWrapping="Wrap" Foreground="{ThemeResource TextOnAccentFillColorPrimaryBrush}" FontFamily="HarmonyOS Sans SC" IsTextSelectionEnabled="True"/>
-                            </Grid>
-                            <TextBlock Text="{x:Bind DisplayTime, Mode=OneWay}" FontSize="11" Opacity="0.4" HorizontalAlignment="Right" Margin="0,2,0,0" FontFamily="HarmonyOS Sans SC"/>
+                    <Grid Padding="20,4,20,4">
+
+                        <!-- 右侧 此用户 /-->
+                        <StackPanel HorizontalAlignment="Right"
+                                    Visibility="{x:Bind IsFromSelf, Converter={StaticResource BoolToVis}, Mode=OneWay}"
+                                    Orientation="Vertical">
+                            <StackPanel Orientation="Horizontal">
+                                <StackPanel VerticalAlignment="Center">
+                                    <Grid Background="{ThemeResource AccentFillColorDefaultBrush}"
+                                          CornerRadius="8"
+                                          Padding="12,8,12,8"
+                                          MaxWidth="360"
+                                          Margin="0,4,0,4"
+                                          HorizontalAlignment="Right">
+                                        <TextBlock Text="{x:Bind DisplayContent, Mode=OneWay}"
+                                                   FontSize="16"
+                                                   TextWrapping="Wrap"
+                                                   Foreground="{ThemeResource TextOnAccentFillColorPrimaryBrush}"
+                                                   FontFamily="HarmonyOS Sans SC"
+                                                   IsTextSelectionEnabled="True"/>
+                                    </Grid>
+
+                                </StackPanel>
+                                <StackPanel Margin="8,0,0,0">
+                                    <Grid Width="40"
+                                          Height="40"
+                                          CornerRadius="20"
+                                          HorizontalAlignment="Left"
+                                          VerticalAlignment="Top"
+                                          Margin="0,2,0,2">
+                                        <Image  Width="40"
+                                                Height="40"
+                                                Stretch="Uniform"
+                                                HorizontalAlignment="Left"
+                                                VerticalAlignment="Center"
+                                                Margin="0,0,0,0"/>
+                                    </Grid>
+                                </StackPanel>
+                            </StackPanel>
+                            <TextBlock Text="{x:Bind DisplayTime, Mode=OneWay}"
+                                       FontSize="12"
+                                       Opacity="0.5"
+                                       HorizontalAlignment="Right"
+                                       Margin="0,0,52,0"
+                                       FontFamily="HarmonyOS Sans SC"/>
                         </StackPanel>
 
-                        <StackPanel HorizontalAlignment="Left" Visibility="{x:Bind IsFromOther, Converter={StaticResource BoolToVis}, Mode=OneWay}">
-                            <TextBlock Text="{x:Bind SenderName, Mode=OneWay}" FontSize="11" Opacity="0.5" HorizontalAlignment="Left" Margin="0,0,0,2" FontFamily="HarmonyOS Sans SC"/>
-                            <Grid Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" CornerRadius="8" Padding="10,6,10,6" MaxWidth="360" HorizontalAlignment="Left">
-                                <TextBlock Text="{x:Bind DisplayContent, Mode=OneWay}" FontSize="15" TextWrapping="Wrap" FontFamily="HarmonyOS Sans SC" IsTextSelectionEnabled="True"/>
-                            </Grid>
-                            <TextBlock Text="{x:Bind DisplayTime, Mode=OneWay}" FontSize="11" Opacity="0.4" HorizontalAlignment="Left" Margin="0,2,0,0" FontFamily="HarmonyOS Sans SC"/>
+                        <!-- 左侧 对方 /-->
+                        <StackPanel HorizontalAlignment="Left"
+                                    Visibility="{x:Bind IsFromOther, Converter={StaticResource BoolToVis}, Mode=OneWay}">
+
+                            <StackPanel Orientation="Horizontal">
+                                <StackPanel Margin="0,0,8,0">
+                                    <Grid Width="40"
+          Height="40"
+          CornerRadius="20"
+          HorizontalAlignment="Left"
+          VerticalAlignment="Top"   
+          Margin="0,2,0,2">
+                                        <Image  Width="40"
+                Height="40" 
+                Stretch="Uniform"
+                HorizontalAlignment="Left"
+                VerticalAlignment="Center"
+                Margin="0,0,0,0"/>
+                                    </Grid>
+                                </StackPanel>
+                                <StackPanel VerticalAlignment="Center">
+
+                                    <TextBlock Text="{x:Bind SenderName, Mode=OneWay}"
+                                       FontSize="12"
+                                       Opacity="0.6"
+                                       HorizontalAlignment="Left"
+                                       Margin="4,0,0,0"
+                                       FontFamily="HarmonyOS Sans SC"/>
+
+                                    <Grid Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                          CornerRadius="8"
+                                          Padding="12,8,12,8"
+                                          MaxWidth="360"
+                                          Margin="0,4,0,4"
+                                  HorizontalAlignment="Left">
+
+                                        <TextBlock Text="{x:Bind DisplayContent, Mode=OneWay}"
+                                           FontSize="16"
+                                           TextWrapping="Wrap"
+                                           FontFamily="HarmonyOS Sans SC"
+                                           IsTextSelectionEnabled="True"/>
+                                    </Grid>
+                                </StackPanel>
+                            </StackPanel>
+                            <TextBlock Text="{x:Bind DisplayTime, Mode=OneWay}"
+                                       FontSize="12"
+                                       Opacity="0.5"
+                                       HorizontalAlignment="Left"
+                                       Margin="52,0,0,0"
+                                       FontFamily="HarmonyOS Sans SC"/>
                         </StackPanel>
 
-                        <TextBlock Text="[消息已撤回]" FontSize="14" Opacity="0.4" HorizontalAlignment="Center" FontFamily="HarmonyOS Sans SC" Visibility="{x:Bind IsRecalled, Converter={StaticResource BoolToVis}, Mode=OneWay}"/>
+                        <TextBlock Text=""
+                                   FontSize="14"
+                                   Opacity="0.5"
+                                   HorizontalAlignment="Center"
+                                   FontFamily="HarmonyOS Sans SC"
+                                   Visibility="{x:Bind IsRecalled, Converter={StaticResource BoolToVis}, Mode=OneWay}"/>
                     </Grid>
                 </DataTemplate>
             </ListView.ItemTemplate>
         </ListView>
 
-        <Grid Margin="0" Background="{ThemeResource SystemControlAltHighAcrylicElementBrush}" HorizontalAlignment="Stretch" VerticalAlignment="Bottom">
-            <Grid HorizontalAlignment="Stretch" VerticalAlignment="Bottom" Margin="8,8,8,8">
-                <TextBox Name="TextBox_InputMessage" MinHeight="36" FontSize="18" MaxHeight="200" FontFamily="HarmonyOS Sans SC" Margin="4,4,156,3" TextWrapping="Wrap" AcceptsReturn="True" IsSpellCheckEnabled="False" KeyDown="TextBox_InputMessage_KeyDown"/>
+        <Grid Margin="0"
+              Background="{ThemeResource SystemControlAltHighAcrylicElementBrush}"
+              HorizontalAlignment="Stretch"
+              VerticalAlignment="Bottom">
+            <Grid HorizontalAlignment="Stretch"
+                  VerticalAlignment="Bottom"
+                  Margin="8,8,8,8">
+                <TextBox Name="TextBox_InputMessage"
+                         MinHeight="36"
+                         FontSize="18"
+                         MaxHeight="200"
+                         FontFamily="HarmonyOS Sans SC"
+                         Margin="4,4,156,3"
+                         TextWrapping="Wrap"
+                         AcceptsReturn="True"
+                         IsSpellCheckEnabled="False"
+                         KeyDown="TextBox_InputMessage_KeyDown"/>
 
-                <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,2,8,0">
-                    <Button ToolTipService.ToolTip="更多" CornerRadius="20" BorderThickness="0" Height="42">
+                <StackPanel Orientation="Horizontal"
+                            Spacing="8"
+                            HorizontalAlignment="Right"
+                            VerticalAlignment="Bottom"
+                            Margin="0,2,8,0">
+                    <Button ToolTipService.ToolTip="更多"
+                            CornerRadius="20"
+                            BorderThickness="0"
+                            Height="42">
                         <Button.Flyout>
                             <MenuFlyout>
-                                <MenuFlyoutItem Text="图片" Name="Button_SendPhoto" Click="Button_SendPhoto_Click">
+                                <MenuFlyoutItem Text="图片"
+                                                Name="Button_SendPhoto"
+                                                Click="Button_SendPhoto_Click">
                                     <MenuFlyoutItem.Icon>
-                                        <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE91B;" />
+                                        <FontIcon FontFamily="Segoe Fluent Icons"
+                                                  Glyph="&#xE91B;"/>
                                     </MenuFlyoutItem.Icon>
                                 </MenuFlyoutItem>
-                                <MenuFlyoutItem Text="文件" Name="Button_SendFile" Click="Button_SendFile_Click">
+                                <MenuFlyoutItem Text="文件"
+                                                Name="Button_SendFile"
+                                                Click="Button_SendFile_Click">
                                     <MenuFlyoutItem.Icon>
-                                        <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE8B7;" />
+                                        <FontIcon FontFamily="Segoe Fluent Icons"
+                                                  Glyph="&#xE8B7;"/>
                                     </MenuFlyoutItem.Icon>
                                 </MenuFlyoutItem>
                             </MenuFlyout>
                         </Button.Flyout>
-                        <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE710;" Margin="2,6,2,6"/>
+                        <FontIcon FontFamily="Segoe Fluent Icons"
+                                  Glyph="&#xE710;"
+                                  Margin="2,6,2,6"/>
                     </Button>
-                    <muxc:SplitButton ToolTipService.ToolTip="发送" x:Name="Button_SendMessage" Height="42" Click="Button_SendMessage_Click" CornerRadius="20">
-                        <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE724;" Margin="4,6,0,6"/>
+                    <muxc:SplitButton ToolTipService.ToolTip="发送"
+                                      x:Name="Button_SendMessage"
+                                      Height="42"
+                                      Click="Button_SendMessage_Click"
+                                      CornerRadius="20">
+                        <FontIcon FontFamily="Segoe Fluent Icons"
+                                  Glyph="&#xE724;"
+                                  Margin="4,6,0,6"/>
                         <muxc:SplitButton.Flyout>
                             <MenuFlyout>
-                                <MenuFlyoutItem Text="暂存发送" Name="Button_DelaySend" Click="Button_DelaySend_Click">
+                                <MenuFlyoutItem Text="暂存发送"
+                                                Name="Button_DelaySend"
+                                                Click="Button_DelaySend_Click">
                                     <MenuFlyoutItem.Icon>
-                                        <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE74A;" />
+                                        <FontIcon FontFamily="Segoe Fluent Icons"
+                                                  Glyph="&#xE74A;"/>
                                     </MenuFlyoutItem.Icon>
                                 </MenuFlyoutItem>
-                                <MenuFlyoutItem Text="动态字号" Name="Button_DynamicFontSize" Click="Button_DynamicFontSize_Click">
+                                <MenuFlyoutItem Text="动态字号"
+                                                Name="Button_DynamicFontSize"
+                                                Click="Button_DynamicFontSize_Click">
                                     <MenuFlyoutItem.Icon>
-                                        <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE1C8;" />
+                                        <FontIcon FontFamily="Segoe Fluent Icons"
+                                                  Glyph="&#xE1C8;"/>
                                     </MenuFlyoutItem.Icon>
                                 </MenuFlyoutItem>
                             </MenuFlyout>
@@ -99,21 +244,58 @@
                     </muxc:SplitButton>
                 </StackPanel>
             </Grid>
-            <Button Background="Transparent" IsEnabled="False" CornerRadius="0" VerticalAlignment="Top" HorizontalAlignment="Stretch" Height="1" Margin="0,0,0,0"/>
+            <Button Background="Transparent"
+                    IsEnabled="False"
+                    CornerRadius="0"
+                    VerticalAlignment="Top"
+                    HorizontalAlignment="Stretch"
+                    Height="1"
+                    Margin="0,0,0,0"/>
         </Grid>
 
-        <Grid Margin="0" Height="86" Background="{ThemeResource SystemControlAltHighAcrylicElementBrush}" HorizontalAlignment="Stretch" VerticalAlignment="Top">
-            <TextBlock Name="TitleText" FontFamily="HarmonyOS Sans SC" FontSize="20" FontWeight="Bold" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="16,0,0,0"/>
-            <Grid HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="4,0,4,6">
-                <CommandBar DefaultLabelPosition="Collapsed" IsOpen="False">
-                    <AppBarButton Name="MoreButton" Visibility="Collapsed" Click="MoreButton_Click" Width="44" LabelPosition="Collapsed" Background="Transparent" BorderBrush="Transparent" HorizontalAlignment="Right">
-                        <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE712;" FontSize="20" Margin="0,0,0,0" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+        <Grid Margin="0"
+              Height="86"
+              Background="{ThemeResource SystemControlAltHighAcrylicElementBrush}"
+              HorizontalAlignment="Stretch"
+              VerticalAlignment="Top">
+            <TextBlock FontFamily="HarmonyOS Sans SC" Name="TitleText" HorizontalAlignment="Left" FontWeight="Bold" VerticalAlignment="Center" FontSize="24" Margin="64,28,0,6"/>
+
+            <Grid HorizontalAlignment="Right"
+                  VerticalAlignment="Bottom"
+                  Margin="4,0,4,6">
+                <CommandBar DefaultLabelPosition="Collapsed"
+                            IsOpen="False">
+                    <AppBarButton Name="MoreButton"
+                                  Visibility="Visible"
+                                  Click="MoreButton_Click"
+                                  Width="44"
+                                  LabelPosition="Collapsed"
+                                  Background="Transparent"
+                                  BorderBrush="Transparent"
+                                  HorizontalAlignment="Right">
+                        <FontIcon FontFamily="Segoe Fluent Icons"
+                                  Glyph="&#xE712;"
+                                  FontSize="20"
+                                  Margin="0,0,0,0"
+                                  HorizontalAlignment="Center"
+                                  VerticalAlignment="Center"/>
                     </AppBarButton>
                 </CommandBar>
             </Grid>
-            <Button Background="Transparent" IsEnabled="False" CornerRadius="0" VerticalAlignment="Bottom" HorizontalAlignment="Stretch" Height="1" Margin="0,0,0,0"/>
+            <Button Background="Transparent"
+                    IsEnabled="False"
+                    CornerRadius="0"
+                    VerticalAlignment="Bottom"
+                    HorizontalAlignment="Stretch"
+                    Height="1"
+                    Margin="0,0,0,0"/>
         </Grid>
 
-        <ProgressRing Name="LoadingRing" IsActive="False" HorizontalAlignment="Center" VerticalAlignment="Center" Width="40" Height="40"/>
+        <ProgressRing Name="LoadingRing"
+                      IsActive="False"
+                      HorizontalAlignment="Center"
+                      VerticalAlignment="Center"
+                      Width="40"
+                      Height="40"/>
     </Grid>
 </Page>
