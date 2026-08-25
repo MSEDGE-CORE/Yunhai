@@ -3,11 +3,17 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
 using System.Net.Http;
+using System.Runtime.InteropServices.WindowsRuntime;
 using System.Text.Json;
 using System.Threading.Tasks;
+using Windows.Storage;
+using Windows.Storage.Pickers;
+using Windows.Storage.Streams;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Input;
+using Windows.UI.Xaml.Media;
+using Windows.UI.Xaml.Media.Imaging;
 using Windows.UI.Xaml.Navigation;
 
 namespace YunhaiUWP.Pages
@@ -19,12 +25,18 @@ namespace YunhaiUWP.Pages
         private ObservableCollection<Class_ChatMessage> _messages = new ObservableCollection<Class_ChatMessage>();
         private string _currentUserId;
         private Dictionary<string, string> _userNameCache = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        private Dictionary<string, BitmapImage> _userImageCache = new Dictionary<string, BitmapImage>(StringComparer.OrdinalIgnoreCase);
         private HashSet<string> _readMessageIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        private HashSet<string> _locallyDeletedIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        private bool _isContactType;
+        private Class_ChatMessage _spacerItem;
         private static readonly HttpClientHandler _httpHandler = new HttpClientHandler { ServerCertificateCustomValidationCallback = HttpClientHandler.DangerousAcceptAnyServerCertificateValidator };
 
         public ChatContentView()
         {
             this.InitializeComponent();
+            _spacerItem = new Class_ChatMessage { MessageId = "__spacer__", IsSpacer = true };
+            _messages.Add(_spacerItem);
             ChatContent_ListView.ItemsSource = _messages;
         }
 
@@ -33,6 +45,7 @@ namespace YunhaiUWP.Pages
             thisChatInfo = (Application.Current as App)?.ChatGroupInfo?.FirstOrDefault(x => x.ChatId == id);
             thisChatId = id;
             _currentUserId = (Application.Current as App)?.CurrentUserInfo?.UserId ?? "";
+            _isContactType = string.Equals(thisChatInfo?.ChatGroupType, "Contact", StringComparison.OrdinalIgnoreCase);
 
             if (thisChatInfo != null)
                 TitleText.Text = thisChatInfo.ChatName ?? id;
@@ -40,23 +53,28 @@ namespace YunhaiUWP.Pages
                 TitleText.Text = id;
 
             BuildUserNameCache();
+            BuildUserImageCache();
         }
 
         public void RefreshChatContent()
         {
             BuildUserNameCache();
+            BuildUserImageCache();
             foreach (var msg in _messages)
-                UpdateMessageDisplay(msg);
+            {
+                if (!msg.IsSpacer)
+                    UpdateMessageDisplay(msg);
+            }
         }
 
         public void OnNewMessagesReceived(List<Class_ChatMessage> newMsgs)
         {
-            System.Diagnostics.Debug.WriteLine($"OnNewMessagesReceived: {newMsgs?.Count ?? 0} msgs, current _messages.Count={_messages.Count}");
             if (newMsgs == null || newMsgs.Count == 0) return;
 
             foreach (var msg in newMsgs)
             {
                 if (msg.MessageStatus == "deleted") continue;
+                if (_locallyDeletedIds.Contains(msg.MessageId ?? "")) continue;
                 var existing = _messages.FirstOrDefault(m => string.Equals(m.MessageId, msg.MessageId, StringComparison.OrdinalIgnoreCase));
                 if (existing != null)
                 {
@@ -69,12 +87,15 @@ namespace YunhaiUWP.Pages
                 else
                 {
                     UpdateMessageDisplay(msg);
-                    _messages.Add(msg);
+                    int spacerIdx = _messages.IndexOf(_spacerItem);
+                    if (spacerIdx >= 0)
+                        _messages.Insert(spacerIdx, msg);
+                    else
+                        _messages.Add(msg);
                 }
             }
 
-            if (_messages.Count > 0)
-                ChatContent_ListView.ScrollIntoView(_messages[_messages.Count - 1]);
+            ScrollToSpacer();
 
             _ = MarkVisibleMessagesAsReadAsync();
         }
@@ -86,11 +107,12 @@ namespace YunhaiUWP.Pages
             foreach (var msg in msgs)
             {
                 if (msg.MessageStatus == "deleted") continue;
+                if (_locallyDeletedIds.Contains(msg.MessageId ?? "")) continue;
                 UpdateMessageDisplay(msg);
                 _messages.Add(msg);
             }
-            if (_messages.Count > 0)
-                ChatContent_ListView.ScrollIntoView(_messages[_messages.Count - 1]);
+            _messages.Add(_spacerItem);
+            ScrollToSpacer();
 
             _ = MarkVisibleMessagesAsReadAsync();
         }
@@ -108,7 +130,23 @@ namespace YunhaiUWP.Pages
                 foreach (var c in app.ContactInfoList)
                 {
                     if (!string.IsNullOrEmpty(c.ContactId))
-                        _userNameCache[c.ContactId] = c.DisplayName ?? c.ContactName ?? c.ContactId;
+                        _userNameCache[c.ContactId] = !string.IsNullOrEmpty(c.RemarkForContact) ? c.RemarkForContact : (c.ContactName ?? c.ContactId);
+                }
+            }
+        }
+
+        private void BuildUserImageCache()
+        {
+            _userImageCache.Clear();
+            var app = Application.Current as App;
+            if (app?.CurrentUserInfo != null && app.CurrentUserInfo.UserImage != null)
+                _userImageCache[app.CurrentUserInfo.UserId ?? ""] = app.CurrentUserInfo.UserImage;
+            if (app?.ContactInfoList != null)
+            {
+                foreach (var c in app.ContactInfoList)
+                {
+                    if (!string.IsNullOrEmpty(c.ContactId) && c.ContactImage != null)
+                        _userImageCache[c.ContactId] = c.ContactImage;
                 }
             }
         }
@@ -122,12 +160,17 @@ namespace YunhaiUWP.Pages
 
         private void UpdateMessageDisplay(Class_ChatMessage msg)
         {
+            if (msg.IsSpacer) return;
             msg.SenderName = GetSenderName(msg.FromUserId);
             msg.IsFromSelf = string.Equals(msg.FromUserId, _currentUserId, StringComparison.OrdinalIgnoreCase);
+            msg.ShowSenderName = !_isContactType;
+            _userImageCache.TryGetValue(msg.FromUserId ?? "", out var img);
+            msg.SenderImage = img;
 
             if (msg.MessageStatus == "recalled")
             {
                 msg.DisplayContent = "";
+                msg.PhotoImage = null;
             }
             else
             {
@@ -135,6 +178,7 @@ namespace YunhaiUWP.Pages
                 {
                     case "Text":
                         msg.DisplayContent = msg.MessageContentJson ?? "";
+                        msg.PhotoImage = null;
                         break;
                     case "DynamicFontSizeText":
                         try
@@ -143,35 +187,59 @@ namespace YunhaiUWP.Pages
                             msg.DisplayContent = parts != null ? string.Join("\n", parts.Select(p => p.Text)) : "[动态字号文本]";
                         }
                         catch { msg.DisplayContent = msg.MessageContentJson ?? ""; }
+                        msg.PhotoImage = null;
                         break;
                     case "Photo":
                         msg.DisplayContent = "[图片]";
+                        _ = LoadPhotoImageAsync(msg);
                         break;
                     case "File":
                     case "Voice":
                     case "VideoCall":
                     case "VoiceCall":
                         msg.DisplayContent = $"[{msg.MessageType}]";
+                        msg.PhotoImage = null;
                         break;
                     case "MultiFiles":
                         msg.DisplayContent = "[多文件]";
+                        msg.PhotoImage = null;
                         break;
                     case "Group":
                         msg.DisplayContent = "[群组消息]";
+                        msg.PhotoImage = null;
                         break;
                     case "ChatHistory":
                         msg.DisplayContent = "[聊天记录]";
+                        msg.PhotoImage = null;
                         break;
                     case "GroupNotice":
                         msg.DisplayContent = "[群公告]";
+                        msg.PhotoImage = null;
                         break;
                     default:
                         msg.DisplayContent = msg.MessageContentJson ?? "";
+                        msg.PhotoImage = null;
                         break;
                 }
             }
 
             msg.DisplayTime = FormatMessageTime(msg.MessageSentUtc);
+        }
+
+        private static async Task LoadPhotoImageAsync(Class_ChatMessage msg)
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(msg.MessageContentJson)) return;
+                var bytes = Convert.FromBase64String(msg.MessageContentJson);
+                using var stream = new InMemoryRandomAccessStream();
+                await stream.WriteAsync(bytes.AsBuffer());
+                stream.Seek(0);
+                var bmp = new BitmapImage();
+                await bmp.SetSourceAsync(stream);
+                msg.PhotoImage = bmp;
+            }
+            catch { msg.PhotoImage = null; }
         }
 
         private static string FormatMessageTime(long utcSeconds)
@@ -191,7 +259,7 @@ namespace YunhaiUWP.Pages
 
         private bool IsMessageUnreadForMe(Class_ChatMessage msg)
         {
-            if (msg.MessageStatus == "recalled" || msg.MessageStatus == "deleted") return false;
+            if (msg.IsSpacer || msg.MessageStatus == "recalled" || msg.MessageStatus == "deleted") return false;
             if (string.Equals(msg.FromUserId, _currentUserId, StringComparison.OrdinalIgnoreCase)) return false;
             try
             {
@@ -257,7 +325,49 @@ namespace YunhaiUWP.Pages
             }
         }
 
-        private async Task<bool> SendTextMessageAsync(string text)
+        private async Task<(bool success, string messageId)> SendMessageAsync(string messageType, string messageContent, string optimisticId, long optimisticUtc)
+        {
+            try
+            {
+                var app = Application.Current as App;
+                if (app?.CurrentUserInfo == null) return (false, null);
+
+                string storedPwd = await GetStoredPasswordAsync();
+                var server = GetServerUrl();
+                if (server == null) return (false, null);
+
+                using var http = new HttpClient(_httpHandler, disposeHandler: false);
+                var url = server.TrimEnd('/') + "/api/sendChatMessage";
+                var readMembers = JsonSerializer.Serialize(new List<string> { _currentUserId });
+                var req = new
+                {
+                    UserId = app.CurrentUserInfo.UserId ?? "",
+                    Password = storedPwd,
+                    Message = new Class_ChatMessageDtoToSend
+                    {
+                        MessageId = optimisticId,
+                        MessageSentUtc = optimisticUtc,
+                        ToChatGroupId = thisChatId,
+                        MessageType = messageType,
+                        MessageContent = messageContent,
+                        MessageStatus = "sent",
+                        ReadMembers = readMembers
+                    }
+                };
+                var json = JsonSerializer.Serialize(req, new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase });
+                using var content = new StringContent(json, System.Text.Encoding.UTF8, "application/json");
+                var resp = await http.PostAsync(url, content).ConfigureAwait(false);
+                if (!resp.IsSuccessStatusCode) return (false, null);
+                var respText = await resp.Content.ReadAsStringAsync();
+                using var doc = JsonDocument.Parse(respText);
+                var msgId = doc.RootElement.TryGetProperty("MessageId", out var idProp) ? idProp.GetString() : null;
+                var success = doc.RootElement.TryGetProperty("Success", out var succProp) && succProp.GetBoolean();
+                return (success, msgId);
+            }
+            catch (Exception) { return (false, null); }
+        }
+
+        private async Task<bool> RecallMessageAsync(string messageId)
         {
             try
             {
@@ -269,28 +379,17 @@ namespace YunhaiUWP.Pages
                 if (server == null) return false;
 
                 using var http = new HttpClient(_httpHandler, disposeHandler: false);
-                var url = server.TrimEnd('/') + "/api/sendChatMessage";
-                var readMembers = JsonSerializer.Serialize(new List<string> { _currentUserId });
-                var req = new
-                {
-                    UserId = app.CurrentUserInfo.UserId ?? "",
-                    Password = storedPwd,
-                    Message = new Class_ChatMessageDtoToSend
-                    {
-                        ToChatGroupId = thisChatId,
-                        MessageType = "Text",
-                        MessageContent = text,
-                        MessageStatus = "sent",
-                        ReadMembers = readMembers
-                    }
-                };
+                var url = server.TrimEnd('/') + "/api/recallChatMessage";
+                var req = new { UserId = app.CurrentUserInfo.UserId ?? "", Password = storedPwd, MessageId = messageId };
                 var json = JsonSerializer.Serialize(req, new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase });
                 using var content = new StringContent(json, System.Text.Encoding.UTF8, "application/json");
                 var resp = await http.PostAsync(url, content).ConfigureAwait(false);
-                System.Diagnostics.Debug.WriteLine($"SendTextMessage: {resp.StatusCode}");
-                return resp.IsSuccessStatusCode;
+                if (!resp.IsSuccessStatusCode) return false;
+                var respText = await resp.Content.ReadAsStringAsync();
+                using var doc = JsonDocument.Parse(respText);
+                return doc.RootElement.TryGetProperty("Success", out var succ) && succ.GetBoolean();
             }
-            catch (Exception exSend) { System.Diagnostics.Debug.WriteLine($"SendTextMessage error: {exSend}"); return false; }
+            catch (Exception) { return false; }
         }
 
         private static async Task<string> GetStoredPasswordAsync()
@@ -314,6 +413,59 @@ namespace YunhaiUWP.Pages
             catch { }
             if (string.IsNullOrEmpty(storedPwd)) storedPwd = app?.CurrentUserInfo?.UserPassword ?? "";
             return storedPwd;
+        }
+
+        private void ScrollToSpacer()
+        {
+            ChatContent_ListView.ScrollIntoView(_spacerItem);
+        }
+
+        private Class_ChatMessage GetMessageFromFlyout(object sender)
+        {
+            var flyoutItem = sender as MenuFlyoutItem;
+            if (flyoutItem == null) return null;
+            DependencyObject current = flyoutItem;
+            while (current != null)
+            {
+                current = VisualTreeHelper.GetParent(current);
+                if (current is ListViewItem lvi && lvi.DataContext is Class_ChatMessage m)
+                    return m;
+            }
+            return null;
+        }
+
+        private async void MenuFlyout_RecallSelf_Click(object sender, RoutedEventArgs e)
+        {
+            var msg = GetMessageFromFlyout(sender);
+            if (msg == null || msg.IsSpacer) return;
+            var success = await RecallMessageAsync(msg.MessageId);
+            if (success)
+            {
+                msg.MessageStatus = "recalled";
+                msg.DisplayContent = "";
+                msg.PhotoImage = null;
+            }
+        }
+
+        private async void MenuFlyout_RecallOther_Click(object sender, RoutedEventArgs e)
+        {
+            var msg = GetMessageFromFlyout(sender);
+            if (msg == null || msg.IsSpacer) return;
+            var success = await RecallMessageAsync(msg.MessageId);
+            if (success)
+            {
+                msg.MessageStatus = "recalled";
+                msg.DisplayContent = "";
+                msg.PhotoImage = null;
+            }
+        }
+
+        private void MenuFlyout_Delete_Click(object sender, RoutedEventArgs e)
+        {
+            var msg = GetMessageFromFlyout(sender);
+            if (msg == null || msg.IsSpacer) return;
+            _locallyDeletedIds.Add(msg.MessageId ?? "");
+            _messages.Remove(msg);
         }
 
         private async void Button_SendMessage_Click(Microsoft.UI.Xaml.Controls.SplitButton sender, Microsoft.UI.Xaml.Controls.SplitButtonClickEventArgs args)
@@ -340,14 +492,79 @@ namespace YunhaiUWP.Pages
                 ReadMembers = readMembers
             };
             UpdateMessageDisplay(optimisticMsg);
-            _messages.Add(optimisticMsg);
-            //ChatContent_ListView.ScrollIntoView(optimisticMsg);
+            int spacerIdx = _messages.IndexOf(_spacerItem);
+            if (spacerIdx >= 0)
+                _messages.Insert(spacerIdx, optimisticMsg);
+            else
+                _messages.Add(optimisticMsg);
+            ScrollToSpacer();
 
-            var success = await SendTextMessageAsync(text);
-            if (!success)
+            var (success, serverMsgId) = await SendMessageAsync("Text", text, optimisticMsg.MessageId, optimisticMsg.MessageSentUtc);
+            if (success && !string.IsNullOrEmpty(serverMsgId))
+            {
+                optimisticMsg.MessageId = serverMsgId;
+            }
+            else if (!success)
             {
                 optimisticMsg.MessageStatus = "failed";
                 optimisticMsg.DisplayContent = text + " [发送失败]";
+            }
+        }
+
+        private async void Button_SendPhoto_Click(object sender, RoutedEventArgs e)
+        {
+            var picker = new FileOpenPicker();
+            picker.SuggestedStartLocation = PickerLocationId.PicturesLibrary;
+            picker.ViewMode = PickerViewMode.Thumbnail;
+            picker.FileTypeFilter.Add(".jpg");
+            picker.FileTypeFilter.Add(".jpeg");
+            picker.FileTypeFilter.Add(".png");
+            picker.FileTypeFilter.Add(".bmp");
+            picker.FileTypeFilter.Add(".gif");
+
+            StorageFile file = null;
+            try { file = await picker.PickSingleFileAsync(); } catch { return; }
+            if (file == null) return;
+
+            string base64;
+            try
+            {
+                using var stream = await file.OpenReadAsync();
+                var buffer = new Windows.Storage.Streams.Buffer((uint)stream.Size);
+                await stream.ReadAsync(buffer, (uint)stream.Size, InputStreamOptions.None);
+                base64 = Convert.ToBase64String(buffer.ToArray());
+            }
+            catch { return; }
+
+            var readMembers = JsonSerializer.Serialize(new List<string> { _currentUserId });
+            var optimisticMsg = new Class_ChatMessage
+            {
+                MessageId = Guid.NewGuid().ToString("D"),
+                MessageSentUtc = DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
+                FromUserId = _currentUserId,
+                ToChatGroupId = thisChatId,
+                MessageType = "Photo",
+                MessageContentJson = base64,
+                MessageStatus = "sent",
+                ReadMembers = readMembers
+            };
+            UpdateMessageDisplay(optimisticMsg);
+            int spacerIdx = _messages.IndexOf(_spacerItem);
+            if (spacerIdx >= 0)
+                _messages.Insert(spacerIdx, optimisticMsg);
+            else
+                _messages.Add(optimisticMsg);
+            ScrollToSpacer();
+
+            var (success, serverMsgId) = await SendMessageAsync("Photo", base64, optimisticMsg.MessageId, optimisticMsg.MessageSentUtc);
+            if (success && !string.IsNullOrEmpty(serverMsgId))
+            {
+                optimisticMsg.MessageId = serverMsgId;
+            }
+            else if (!success)
+            {
+                optimisticMsg.MessageStatus = "failed";
+                optimisticMsg.DisplayContent = "[图片] [发送失败]";
             }
         }
 
@@ -366,9 +583,15 @@ namespace YunhaiUWP.Pages
 
         private void ChatContent_ListView_Loaded(object sender, RoutedEventArgs e) { }
         private void ChatContent_ListView_ItemClick(object sender, ItemClickEventArgs e) { }
-        private void MoreButton_Click(object sender, RoutedEventArgs e) { }
+        private async void MoreButton_Click(object sender, RoutedEventArgs e)
+        {
+            var rootFrame = Window.Current.Content as Frame;
+            var mainPage = rootFrame?.Content as MainPage;
+            var mainFrame = mainPage?.FindName("MainFrame") as Frame;
+            var navPage = mainFrame?.Content as Pages.NavPage;
+            await navPage?.ShowSheetAsync(typeof(EditPages.ChatGroupSettingsView), null);
+        }
         private void Button_SendFile_Click(object sender, RoutedEventArgs e) { }
-        private void Button_SendPhoto_Click(object sender, RoutedEventArgs e) { }
         private void Button_DelaySend_Click(object sender, RoutedEventArgs e) { }
         private void Button_DynamicFontSize_Click(object sender, RoutedEventArgs e) { }
 
@@ -380,6 +603,8 @@ namespace YunhaiUWP.Pages
 
     internal class Class_ChatMessageDtoToSend
     {
+        public string MessageId { get; set; }
+        public long MessageSentUtc { get; set; }
         public string ToChatGroupId { get; set; }
         public string MessageType { get; set; }
         public string MessageContent { get; set; }

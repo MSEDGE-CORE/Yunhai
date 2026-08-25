@@ -49,7 +49,7 @@
                 </CommandBar>
             </Grid>
             <Grid Margin="56,0,56,13" Height="38" VerticalAlignment="Bottom" MaxWidth="500" HorizontalAlignment="Stretch">
-                <TextBox Loaded="SearchBox_Loaded" PlaceholderText="搜索邮箱和e标识名" KeyDown="SearchBox_KeyDown" Name="SearchBox" FontFamily="HarmonyOS Sans SC" FontSize="18" HorizontalAlignment="Stretch" Margin="0,0,0,0"/>
+                <TextBox Loaded="SearchBox_Loaded" PlaceholderText="搜索邮箱和标识名" KeyDown="SearchBox_KeyDown" Name="SearchBox" FontFamily="HarmonyOS Sans SC" FontSize="18" HorizontalAlignment="Stretch" Margin="0,0,0,0"/>
             </Grid>
 
             <Button Background="Transparent" IsEnabled="False" CornerRadius="0" VerticalAlignment="Bottom" HorizontalAlignment="Stretch" Height="1" Margin="0,0,0,0"/>

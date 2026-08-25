@@ -344,8 +344,8 @@ app.MapPost("/api/sendChatMessage", async (HttpContext http) =>
 {
     var req = await http.Request.ReadFromJsonAsync<SendChatMessageRequest>();
     if (req == null) return Results.BadRequest();
-    var ok = ChatGroupStore.SendChatMessage(req.UserId, req.Password, req.Message);
-    return Results.Json(new { Success = ok });
+    var msgId = ChatGroupStore.SendChatMessage(req.UserId, req.Password, req.Message);
+    return Results.Json(new { Success = msgId != null, MessageId = msgId });
 });
 
 // getNewChatMessages

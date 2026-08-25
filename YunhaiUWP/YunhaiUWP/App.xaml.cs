@@ -25,7 +25,8 @@ namespace YunhaiUWP
 
         public String ChatId { get; set; }
         public String ChatName { get; set; }
-        public BitmapImage ChatImage {  get; set; }
+        private BitmapImage _chatImage;
+        public BitmapImage ChatImage { get => _chatImage; set { if (_chatImage != value) { _chatImage = value; OnPropertyChanged(nameof(ChatImage)); } } }
         public String RecentMsg { get; set; }
         public String RecentTime { get; set; }
         public long RecentMsgUtc { get; set; }
@@ -126,7 +127,8 @@ namespace YunhaiUWP
     {
         public String ChatId { get; set; }
         public String ChatName { get; set; }
-        public BitmapImage ChatImage { get; set; }
+        private BitmapImage _chatImage;
+        public BitmapImage ChatImage { get => _chatImage; set { if (_chatImage != value) { _chatImage = value; } } }
         public String GroupMembers { get; set; }
         public String ChatGroupType { get; set; }
     }
@@ -155,17 +157,18 @@ namespace YunhaiUWP
         public string MessageType { get; set; }
         public string MessageContentJson { get; set; }
         public string MessageQuoteMessageId { get; set; }
-        public string MessageStatus { get; set; }
+        private string _messageStatus;
+        public string MessageStatus { get => _messageStatus; set { if (_messageStatus != value) { _messageStatus = value; OnPropertyChanged(nameof(MessageStatus)); OnPropertyChanged(nameof(IsRecalled)); OnPropertyChanged(nameof(IsDeleted)); OnPropertyChanged(nameof(RecalledText)); OnPropertyChanged(nameof(IsFromOther)); OnPropertyChanged(nameof(IsPhotoType)); } } }
         public String ReadMembers { get; set; }
         public string ToGroupThreadId { get; set; }
 
         private string _senderName;
-        public string SenderName { get => _senderName; set { if (_senderName != value) { _senderName = value; OnPropertyChanged(nameof(SenderName)); } } }
+        public string SenderName { get => _senderName; set { if (_senderName != value) { _senderName = value; OnPropertyChanged(nameof(SenderName)); OnPropertyChanged(nameof(RecalledText)); } } }
 
         private bool _isFromSelf;
-        public bool IsFromSelf { get => _isFromSelf; set { if (_isFromSelf != value) { _isFromSelf = value; OnPropertyChanged(nameof(IsFromSelf)); OnPropertyChanged(nameof(IsFromOther)); } } }
+        public bool IsFromSelf { get => _isFromSelf; set { if (_isFromSelf != value) { _isFromSelf = value; OnPropertyChanged(nameof(IsFromSelf)); OnPropertyChanged(nameof(IsFromOther)); OnPropertyChanged(nameof(RecalledText)); } } }
 
-        public bool IsFromOther => !_isFromSelf && !IsRecalled;
+        public bool IsFromOther => !_isFromSelf && !IsRecalled && !IsDeleted && !IsSpacer;
 
         private string _displayContent;
         public string DisplayContent { get => _displayContent; set { if (_displayContent != value) { _displayContent = value; OnPropertyChanged(nameof(DisplayContent)); } } }
@@ -173,7 +176,22 @@ namespace YunhaiUWP
         private string _displayTime;
         public string DisplayTime { get => _displayTime; set { if (_displayTime != value) { _displayTime = value; OnPropertyChanged(nameof(DisplayTime)); } } }
 
+        private bool _showSenderName;
+        public bool ShowSenderName { get => _showSenderName; set { if (_showSenderName != value) { _showSenderName = value; OnPropertyChanged(nameof(ShowSenderName)); } } }
+
+        private BitmapImage _senderImage;
+        public BitmapImage SenderImage { get => _senderImage; set { if (_senderImage != value) { _senderImage = value; OnPropertyChanged(nameof(SenderImage)); } } }
+
+        private BitmapImage _photoImage;
+        public BitmapImage PhotoImage { get => _photoImage; set { if (_photoImage != value) { _photoImage = value; OnPropertyChanged(nameof(PhotoImage)); } } }
+
+        public bool IsSpacer { get; set; }
+
         public bool IsRecalled => MessageStatus == "recalled";
+        public bool IsDeleted => MessageStatus == "deleted";
+        public bool IsPhotoType => MessageType == "Photo" && !IsRecalled && !IsDeleted;
+
+        public string RecalledText => IsRecalled ? (_isFromSelf ? "你撤回了一条消息" : $"{_senderName}撤回了一条消息") : "";
     }
 
     public class Class_DynamicFontSizeText

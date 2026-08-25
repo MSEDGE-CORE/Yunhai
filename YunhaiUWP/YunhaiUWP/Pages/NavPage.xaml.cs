@@ -50,6 +50,16 @@ namespace YunhaiUWP.Pages
         public object ConvertBack(object value, Type targetType, object parameter, string language) { throw new NotImplementedException(); }
     }
 
+    public class InvertBoolToVisibilityConverter : IValueConverter
+    {
+        public object Convert(object value, Type targetType, object parameter, string language)
+        {
+            if (value is bool b && b) return Visibility.Collapsed;
+            return Visibility.Visible;
+        }
+        public object ConvertBack(object value, Type targetType, object parameter, string language) { throw new NotImplementedException(); }
+    }
+
     /// <summary>
     /// 可用于自身或导航至 Frame 内部的空白页。
     /// </summary>
@@ -325,6 +335,7 @@ namespace YunhaiUWP.Pages
                             }
 
                             RefreshContactGroups();
+                            FillContactGroupImages();
                             tcs.SetResult(true);
                         }
                         catch (Exception ex)
@@ -810,6 +821,8 @@ namespace YunhaiUWP.Pages
                 RefreshContactGroups();
             }
 
+            FillContactGroupImages();
+
             // 启动后台消息接收占位循环（1秒一次），保证每次循环在上次完成后再执行
             StartMessageReceiveLoop();
 
@@ -846,6 +859,31 @@ namespace YunhaiUWP.Pages
             // 页面离开时停止后台循环，释放资源
             StopMessageReceiveLoop();
             base.OnNavigatedFrom(e);
+        }
+
+        private void FillContactGroupImages()
+        {
+            var app = Application.Current as App;
+            if (app?.ChatGroupInfo == null || app.ContactInfoList == null) return;
+            var userId = app.CurrentUserInfo?.UserId ?? "";
+            foreach (var gi in app.ChatGroupInfo)
+            {
+                if (gi.ChatGroupType != "Contact" || gi.ChatImage != null) continue;
+                Class_ContactInfo contact = null;
+                if (_cachedGroupInfo.ContainsKey(gi.ChatId))
+                {
+                    var otherId = _cachedGroupInfo[gi.ChatId].Item3.FirstOrDefault(m => m != userId);
+                    if (otherId != null)
+                        contact = app.ContactInfoList.FirstOrDefault(c => c.ContactId == otherId);
+                }
+                if (contact == null)
+                    contact = app.ContactInfoList.FirstOrDefault(c => c.DisplayName == gi.ChatName || c.ContactName == gi.ChatName);
+                if (contact?.ContactImage == null) continue;
+                gi.ChatImage = contact.ContactImage;
+                var chatItem = app.ChatList.FirstOrDefault(cl => cl.ChatId == gi.ChatId);
+                if (chatItem?.ChatImage == null)
+                    chatItem.ChatImage = contact.ContactImage;
+            }
         }
 
         private void StartMessageReceiveLoop()
@@ -1195,6 +1233,17 @@ namespace YunhaiUWP.Pages
                                                         if (_cachedDoNotDisturb.ContainsKey(msg.ToChatGroupId) && existing.DoNotDisturb != _cachedDoNotDisturb[msg.ToChatGroupId])
                                                             existing.DoNotDisturb = _cachedDoNotDisturb[msg.ToChatGroupId];
 
+                                                        if (existing.ChatImage == null && _cachedGroupInfo.ContainsKey(msg.ToChatGroupId) && _cachedGroupInfo[msg.ToChatGroupId].Item2 == "Contact")
+                                                        {
+                                                            var otherId = _cachedGroupInfo[msg.ToChatGroupId].Item3.FirstOrDefault(m => m != app4.CurrentUserInfo?.UserId);
+                                                            if (otherId != null)
+                                                            {
+                                                                var contact = app4.ContactInfoList.FirstOrDefault(c => c.ContactId == otherId);
+                                                                if (contact?.ContactImage != null)
+                                                                    existing.ChatImage = contact.ContactImage;
+                                                            }
+                                                        }
+
                                                         if (msg.MessageSentUtc > existing.RecentMsgUtc)
                                                         {
                                                             existing.RecentMsgUtc = msg.MessageSentUtc;
@@ -1228,6 +1277,7 @@ namespace YunhaiUWP.Pages
                                                         }
                                                         var cached = _cachedGroupInfo.ContainsKey(msg.ToChatGroupId) ? _cachedGroupInfo[msg.ToChatGroupId] : (msg.ToChatGroupId, "", new List<string>());
                                                         var chatName = cached.Item1;
+                                                        BitmapImage chatImage = null;
                                                         if (cached.Item2 == "Contact")
                                                         {
                                                             var otherMemberId = cached.Item3.FirstOrDefault(m => m != app4.CurrentUserInfo?.UserId);
@@ -1235,12 +1285,14 @@ namespace YunhaiUWP.Pages
                                                             {
                                                                 var contact = app4.ContactInfoList.FirstOrDefault(c => c.ContactId == otherMemberId);
                                                                 chatName = contact?.DisplayName ?? chatName;
+                                                                chatImage = contact?.ContactImage;
                                                             }
                                                         }
                                                         var newItem = new Class_ChatList
                                                         {
                                                             ChatId = msg.ToChatGroupId,
                                                             ChatName = chatName,
+                                                            ChatImage = chatImage,
                                                             RecentMsgUtc = msg.MessageSentUtc,
                                                             RecentMsg = displayMsg != null
                                                                 ? (displayMsg.MessageType == "system" ? $"[{displayMsg.MessageContent}]" : displayMsg.MessageContent)
@@ -1257,10 +1309,14 @@ namespace YunhaiUWP.Pages
                                                             {
                                                                 ChatId = msg.ToChatGroupId,
                                                                 ChatName = chatName,
-                                                                ChatImage = null,
+                                                                ChatImage = chatImage,
                                                                 GroupMembers = "",
                                                                 ChatGroupType = cached.Item2
                                                             });
+                                                        }
+                                                        else if (groupInfo.ChatImage == null && chatImage != null)
+                                                        {
+                                                            groupInfo.ChatImage = chatImage;
                                                         }
                                                     }
                                                 }
@@ -1337,23 +1393,22 @@ namespace YunhaiUWP.Pages
                                         try
                                         {
                                             var appBkg = Application.Current as App;
-                                            if (appBkg?.BkgChatList != null && appBkg.BkgChatList.Count > 0)
+                                            if (appBkg?.BkgChatList != null && appBkg.BkgChatList.Count > 0 && allNewClassMsgs.Count > 0)
                                             {
-                                                foreach (var bkg in appBkg.BkgChatList)
+                                                await Dispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Normal, () =>
                                                 {
-                                                    var chatView = bkg.frame?.Content as ChatContentView;
-                                                    if (chatView == null || chatView.thisChatId != bkg.ChatId) continue;
-                                                    var groupMsgs = allNewClassMsgs.Where(m => m.ToChatGroupId == bkg.ChatId).ToList();
-                                                    if (groupMsgs.Count == 0) continue;
-                                                    Debug.WriteLine($"Inject {groupMsgs.Count} msgs to ChatContentView {bkg.ChatId}");
-                                                    await Dispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Normal, () =>
+                                                    foreach (var bkg in appBkg.BkgChatList)
                                                     {
+                                                        var chatView = bkg.frame?.Content as ChatContentView;
+                                                        if (chatView == null || chatView.thisChatId != bkg.ChatId) continue;
+                                                        var groupMsgs = allNewClassMsgs.Where(m => m.ToChatGroupId == bkg.ChatId).ToList();
+                                                        if (groupMsgs.Count == 0) continue;
                                                         chatView.OnNewMessagesReceived(groupMsgs);
-                                                    });
-                                                }
+                                                    }
+                                                });
                                             }
                                         }
-                                        catch (Exception exBkg) { Debug.WriteLine("Inject messages to ChatContentView error: " + exBkg); }
+                                        catch (Exception) { }
                                     }
 
                                     // 更新已处理的最大消息时间戳
@@ -1577,7 +1632,7 @@ namespace YunhaiUWP.Pages
 
             if (ContentContainer.Children.Count == 0 && ActualWidth < 700)
             {
-                ContentOutline.Opacity = 0;
+                ContentOutline.Opacity = 1;
                 ContentTranslate.X = ContentContainer.ActualWidth / 1.0;
                 ShowContentStory.Begin();
             }

@@ -1829,48 +1829,48 @@ public static class ChatGroupStore
         }
     }
 
-    public static bool SendChatMessage(string userId, string password, Class_ChatMessageDto message)
-    {
-        EnsureInitialized();
-        lock (_lock)
-        {
-            var user = UserStore.VerifyCredentialsById(userId, password);
-            if (user == null) return false;
+     public static string SendChatMessage(string userId, string password, Class_ChatMessageDto message)
+     {
+         EnsureInitialized();
+         lock (_lock)
+         {
+             var user = UserStore.VerifyCredentialsById(userId, password);
+             if (user == null) return null;
 
-            var connString = new SqliteConnectionStringBuilder { DataSource = DbPath }.ToString();
-            using var conn = new SqliteConnection(connString);
-            conn.Open();
+             var connString = new SqliteConnectionStringBuilder { DataSource = DbPath }.ToString();
+             using var conn = new SqliteConnection(connString);
+             conn.Open();
 
-            // verify user is a member of the group
-            using (var cmd = conn.CreateCommand())
-            {
-                cmd.CommandText = "SELECT 1 FROM GroupMembers WHERE ChatGroupId=@gid AND UserId=@uid LIMIT 1";
-                cmd.Parameters.AddWithValue("@gid", message.ToChatGroupId);
-                cmd.Parameters.AddWithValue("@uid", user.UserId);
-                using var reader = cmd.ExecuteReader();
-                if (!reader.Read()) return false;
-            }
+             // verify user is a member of the group
+             using (var cmd = conn.CreateCommand())
+             {
+                 cmd.CommandText = "SELECT 1 FROM GroupMembers WHERE ChatGroupId=@gid AND UserId=@uid LIMIT 1";
+                 cmd.Parameters.AddWithValue("@gid", message.ToChatGroupId);
+                 cmd.Parameters.AddWithValue("@uid", user.UserId);
+                 using var reader = cmd.ExecuteReader();
+                 if (!reader.Read()) return null;
+             }
 
-            var msgId = string.IsNullOrEmpty(message.MessageId) ? Guid.NewGuid().ToString("D") : message.MessageId;
-            var sentUtc = message.MessageSentUtc > 0 ? message.MessageSentUtc : DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+             var msgId = string.IsNullOrEmpty(message.MessageId) ? Guid.NewGuid().ToString("D") : message.MessageId;
+             var sentUtc = message.MessageSentUtc > 0 ? message.MessageSentUtc : DateTimeOffset.UtcNow.ToUnixTimeSeconds();
 
-            using var cmd2 = conn.CreateCommand();
-            cmd2.CommandText = "INSERT INTO ChatMessages (MessageId,MessageSentUtc,FromUserId,ToChatGroupId,MessageType,MessageContent,MessageQuoteMessageId,MessageStatus,ReadMembers,ToGroupThreadId) VALUES (@id,@utc,@from,@to,@type,@content,@quote,@status,@read,@thread)";
-            cmd2.Parameters.AddWithValue("@id", msgId);
-            cmd2.Parameters.AddWithValue("@utc", sentUtc);
-            cmd2.Parameters.AddWithValue("@from", user.UserId);
+             using var cmd2 = conn.CreateCommand();
+             cmd2.CommandText = "INSERT INTO ChatMessages (MessageId,MessageSentUtc,FromUserId,ToChatGroupId,MessageType,MessageContent,MessageQuoteMessageId,MessageStatus,ReadMembers,ToGroupThreadId) VALUES (@id,@utc,@from,@to,@type,@content,@quote,@status,@read,@thread)";
+             cmd2.Parameters.AddWithValue("@id", msgId);
+             cmd2.Parameters.AddWithValue("@utc", sentUtc);
+             cmd2.Parameters.AddWithValue("@from", user.UserId);
             cmd2.Parameters.AddWithValue("@to", message.ToChatGroupId);
             cmd2.Parameters.AddWithValue("@type", EncodeDbField(message.MessageType ?? "Text"));
             cmd2.Parameters.AddWithValue("@content", EncodeDbField(message.MessageContent ?? string.Empty));
             cmd2.Parameters.AddWithValue("@quote", EncodeDbField(message.MessageQuoteMessageId ?? string.Empty));
             cmd2.Parameters.AddWithValue("@status", EncodeDbField(message.MessageStatus ?? "sent"));
             cmd2.Parameters.AddWithValue("@read", EncodeDbField(message.ReadMembers ?? "[]"));
-            cmd2.Parameters.AddWithValue("@thread", EncodeDbField(message.ToGroupThreadId ?? string.Empty));
-            cmd2.ExecuteNonQuery();
+             cmd2.Parameters.AddWithValue("@thread", EncodeDbField(message.ToGroupThreadId ?? string.Empty));
+             cmd2.ExecuteNonQuery();
 
-            return true;
-        }
-    }
+             return msgId;
+         }
+     }
 
     public static List<Dictionary<string, object>> GetNewChatMessages(string userId, string password, long lastUtc, long currentUtc)
     {

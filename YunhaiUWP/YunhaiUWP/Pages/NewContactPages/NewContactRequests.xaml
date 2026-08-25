@@ -64,7 +64,7 @@
 
             <Button Background="Transparent" IsEnabled="False" CornerRadius="0" VerticalAlignment="Bottom" HorizontalAlignment="Stretch" Height="1" Margin="0,0,0,0"/>
 
-            <TextBlock FontFamily="HarmonyOS Sans SC" Text="新联系人" HorizontalAlignment="Left" FontWeight="Bold" VerticalAlignment="Center" FontSize="24" Margin="64,28,0,6"/>
+            <TextBlock FontFamily="HarmonyOS Sans SC" Text="新联系人" HorizontalAlignment="Left" FontWeight="Bold" VerticalAlignment="Center" FontSize="24" Margin="64,28,0,7"/>
         </Grid>
     </Grid>
 </Page>
