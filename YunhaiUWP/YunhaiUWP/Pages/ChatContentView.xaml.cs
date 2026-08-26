@@ -227,6 +227,22 @@ namespace YunhaiUWP.Pages
                         msg.DisplayContent = "[群公告]";
                         msg.PhotoImage = null;
                         break;
+                    case "Tickle":
+                        var tickledId = msg.MessageContentJson ?? "";
+                        var senderDisp = GetSenderName(msg.FromUserId);
+                        var tickledDisp = GetSenderName(tickledId);
+                        var isSelfTickle = string.Equals(tickledId, _currentUserId, StringComparison.OrdinalIgnoreCase);
+                        if (msg.IsFromSelf)
+                        {
+                            msg.TickleText = isSelfTickle ? "你拍了拍自己" : $"你拍了拍{tickledDisp}";
+                        }
+                        else
+                        {
+                            msg.TickleText = isSelfTickle ? $"{senderDisp}拍了拍你" : $"{senderDisp}拍了拍{tickledDisp}";
+                        }
+                        msg.DisplayContent = "";
+                        msg.PhotoImage = null;
+                        break;
                     default:
                         msg.DisplayContent = msg.MessageContentJson ?? "";
                         msg.PhotoImage = null;
@@ -461,6 +477,16 @@ namespace YunhaiUWP.Pages
                 msg.PhotoImage = null;
                 UpdateCachedMessageStatus(msg.MessageId, "recalled");
             }
+            else
+            {
+                var dlg = new ContentDialog
+                {
+                    Title = "撤回失败",
+                    Content = "已发送超过2分钟",
+                    CloseButtonText = "关闭"
+                };
+                await dlg.ShowAsync();
+            }
         }
 
         private void Avatar_Click(object sender, RoutedEventArgs e)
@@ -484,6 +510,33 @@ namespace YunhaiUWP.Pages
             var dataPackage = new Windows.ApplicationModel.DataTransfer.DataPackage();
             dataPackage.SetText(text);
             Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(dataPackage);
+        }
+
+        private async void MenuFlyout_Tickle_Click(object sender, RoutedEventArgs e)
+        {
+            var targetUserId = (sender as MenuFlyoutItem)?.Tag as string;
+            if (string.IsNullOrEmpty(targetUserId)) return;
+            var optimisticId = Guid.NewGuid().ToString();
+            var optimisticUtc = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            var (success, _) = await SendMessageAsync("Tickle", targetUserId, optimisticId, optimisticUtc);
+            if (!success) return;
+            var msg = new Class_ChatMessage
+            {
+                MessageId = optimisticId,
+                MessageSentUtc = optimisticUtc,
+                FromUserId = _currentUserId,
+                ToChatGroupId = thisChatId,
+                MessageType = "Tickle",
+                MessageContentJson = targetUserId,
+                MessageStatus = "sent"
+            };
+            UpdateMessageDisplay(msg);
+            var spacerIdx = _messages.IndexOf(_spacerItem);
+            if (spacerIdx >= 0)
+                _messages.Insert(spacerIdx, msg);
+            else
+                _messages.Add(msg);
+            ScrollToSpacer();
         }
 
         private async void MenuFlyout_RecallOther_Click(object sender, RoutedEventArgs e)

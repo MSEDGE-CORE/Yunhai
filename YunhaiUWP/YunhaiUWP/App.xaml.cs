@@ -82,7 +82,7 @@ namespace YunhaiUWP
         public String ContactCustomText { get; set; }
         public String GroupName { get; set; }
 
-        public String DisplayName 
+        public String DisplayName
         {
             get;
             set;
@@ -149,7 +149,7 @@ namespace YunhaiUWP
         public Frame frame { get; set; }
     }
 
-    public class Class_ContactJson 
+    public class Class_ContactJson
     {
         public string UserId { get; set; }
     }
@@ -164,8 +164,10 @@ namespace YunhaiUWP
         public long MessageSentUtc { get; set; }
         public string FromUserId { get; set; }
         public string ToChatGroupId { get; set; }
-        public string MessageType { get; set; }
-        public string MessageContentJson { get; set; }
+        private string _messageType;
+        public string MessageType { get => _messageType; set { if (_messageType != value) { _messageType = value; OnPropertyChanged(nameof(MessageType)); OnPropertyChanged(nameof(IsTickle)); OnPropertyChanged(nameof(IsPhotoType)); } } }
+        private string _messageContentJson;
+        public string MessageContentJson { get => _messageContentJson; set { if (_messageContentJson != value) { _messageContentJson = value; OnPropertyChanged(nameof(MessageContentJson)); } } }
         public string MessageQuoteMessageId { get; set; }
         private string _messageStatus;
         public string MessageStatus { get => _messageStatus; set { if (_messageStatus != value) { _messageStatus = value; OnPropertyChanged(nameof(MessageStatus)); OnPropertyChanged(nameof(IsRecalled)); OnPropertyChanged(nameof(IsDeleted)); OnPropertyChanged(nameof(RecalledText)); OnPropertyChanged(nameof(IsFromOther)); OnPropertyChanged(nameof(IsPhotoType)); OnPropertyChanged(nameof(ShowSelfBubble)); } } }
@@ -178,8 +180,8 @@ namespace YunhaiUWP
         private bool _isFromSelf;
         public bool IsFromSelf { get => _isFromSelf; set { if (_isFromSelf != value) { _isFromSelf = value; OnPropertyChanged(nameof(IsFromSelf)); OnPropertyChanged(nameof(IsFromOther)); OnPropertyChanged(nameof(ShowSelfBubble)); OnPropertyChanged(nameof(RecalledText)); } } }
 
-        public bool IsFromOther => !_isFromSelf && !IsRecalled && !IsDeleted && !IsSpacer;
-        public bool ShowSelfBubble => _isFromSelf && !IsRecalled && !IsDeleted && !IsSpacer;
+        public bool IsFromOther => !_isFromSelf && !IsRecalled && !IsDeleted && !IsSpacer && !IsTickle;
+        public bool ShowSelfBubble => _isFromSelf && !IsRecalled && !IsDeleted && !IsSpacer && !IsTickle;
 
         private string _displayContent;
         public string DisplayContent { get => _displayContent; set { if (_displayContent != value) { _displayContent = value; OnPropertyChanged(nameof(DisplayContent)); } } }
@@ -201,8 +203,15 @@ namespace YunhaiUWP
         public bool IsRecalled => MessageStatus == "recalled";
         public bool IsDeleted => MessageStatus == "deleted";
         public bool IsPhotoType => MessageType == "Photo" && !IsRecalled && !IsDeleted;
+        public bool IsTickle => MessageType == "Tickle";
 
         public string RecalledText => IsRecalled ? (_isFromSelf ? "你撤回了一条消息" : $"{_senderName}撤回了一条消息") : "";
+
+        private string _tickleText;
+        public string TickleText
+        {
+            get => _tickleText; set { if (_tickleText != value) { _tickleText = value; OnPropertyChanged(nameof(TickleText)); } }
+        }
     }
 
     public class Class_DynamicFontSizeText

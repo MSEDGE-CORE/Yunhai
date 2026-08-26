@@ -84,6 +84,7 @@ namespace YunhaiUWP.Pages
         private CancellationTokenSource _messageLoopCts;
         private long _lastMessageUtc = 0;
         private DispatcherTimer _timeRefreshTimer;
+        private HashSet<string> _seenMessageIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private Dictionary<string, (string ChatName, string ChatGroupType, List<string> MemberIds)> _cachedGroupInfo = new Dictionary<string, (string, string, List<string>)>();
 
         private HashSet<string> _knownContactIds = new HashSet<string>();
@@ -489,24 +490,53 @@ namespace YunhaiUWP.Pages
             }
         }
 
-        private static string FormatRecentMsg(string messageType, string messageContent)
+        private static string FormatRecentMsg(string messageType, string messageContent, string fromUserId, string toChatGroupType, List<string> toChatGroupMembers, string currentUserId, ObservableCollection<Class_ContactInfo> contactList)
         {
-            if (string.IsNullOrEmpty(messageContent)) return "[消息已撤回]";
+            if (string.IsNullOrEmpty(messageContent) && messageType != "Tickle") return "[消息已撤回]";
+            string senderName = null;
+            if (toChatGroupType == "Group" && !string.IsNullOrEmpty(fromUserId))
+            {
+                senderName = GetDisplayName(fromUserId, contactList);
+            }
             switch (messageType)
             {
                 case "system": return $"[{messageContent}]";
-                case "Photo": return "[图片]";
-                case "File": return "[文件]";
-                case "Voice": return "[语音]";
-                case "VideoCall": return "[视频通话]";
-                case "VoiceCall": return "[语音通话]";
-                case "MultiFiles": return "[多文件]";
-                case "Group": return "[群组消息]";
-                case "ChatHistory": return "[聊天记录]";
-                case "GroupNotice": return "[群公告]";
-                case "DynamicFontSizeText": return messageContent;
-                default: return messageContent;
+                case "Photo": var photoText = "[图片]"; return senderName != null ? $"{senderName}: {photoText}" : photoText;
+                case "File": var fileText = "[文件]"; return senderName != null ? $"{senderName}: {fileText}" : fileText;
+                case "Voice": var voiceText = "[语音]"; return senderName != null ? $"{senderName}: {voiceText}" : voiceText;
+                case "VideoCall": var vcText = "[视频通话]"; return senderName != null ? $"{senderName}: {vcText}" : vcText;
+                case "VoiceCall": var acText = "[语音通话]"; return senderName != null ? $"{senderName}: {acText}" : acText;
+                case "MultiFiles": var mfText = "[多文件]"; return senderName != null ? $"{senderName}: {mfText}" : mfText;
+                case "Group": var grpText = "[群组消息]"; return senderName != null ? $"{senderName}: {grpText}" : grpText;
+                case "ChatHistory": var histText = "[聊天记录]"; return senderName != null ? $"{senderName}: {histText}" : histText;
+                case "GroupNotice": var noticeText = "[群公告]"; return senderName != null ? $"{senderName}: {noticeText}" : noticeText;
+                case "Tickle":
+                    var tickledName = GetDisplayName(messageContent, contactList);
+                    var tickleSenderName = GetDisplayName(fromUserId, contactList);
+                    var isTickleSelf = string.Equals(messageContent, currentUserId, StringComparison.OrdinalIgnoreCase);
+                    if (string.Equals(fromUserId, currentUserId, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return isTickleSelf ? "你拍了拍自己" : $"你拍了拍{tickledName ?? messageContent}";
+                    }
+                    if (isTickleSelf)
+                    {
+                        return $"{tickleSenderName}拍了拍你";
+                    }
+                    return $"{tickleSenderName}拍了拍{tickledName ?? messageContent}";
+                case "DynamicFontSizeText":
+                default:
+                    var text = messageContent ?? "";
+                    return senderName != null ? $"{senderName}: {text}" : text;
             }
+        }
+
+        private static string GetDisplayName(string userId, ObservableCollection<Class_ContactInfo> contactList)
+        {
+            if (string.IsNullOrEmpty(userId)) return userId;
+            var contact = contactList?.FirstOrDefault(c => c.ContactId == userId);
+            if (contact != null)
+                return !string.IsNullOrEmpty(contact.RemarkForContact) ? contact.RemarkForContact : (contact.ContactName ?? userId);
+            return userId;
         }
 
         internal static string FormatRequestTime(long requestUtc, int handledStatus = 0, string direction = "received")
@@ -1244,7 +1274,7 @@ namespace YunhaiUWP.Pages
                             {
                                 var currentUtc = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
                                 var isFirstFetch = _lastMessageUtc == 0;
-                                var fetchFrom = isFirstFetch ? currentUtc - 86400 : _lastMessageUtc + 1;
+                                var fetchFrom = isFirstFetch ? currentUtc - 86400 : _lastMessageUtc;
                                 var messages = await FetchNewChatMessagesAsync(fetchFrom, currentUtc).ConfigureAwait(false);
 
                                 // 3️⃣ 无消息时跳过整个 UI 回调，直接赋值并进入延时
@@ -1284,7 +1314,8 @@ namespace YunhaiUWP.Pages
                                                     m.MessageStatus != "recalled"
                                                     && m.MessageStatus != "deleted"
                                                     && m.FromUserId != currentUserId
-                                                    && (m.ReadMembers == null || !m.ReadMembers.Contains(currentUserId)))
+                                                    && (m.ReadMembers == null || !m.ReadMembers.Contains(currentUserId))
+                                                    && !_seenMessageIds.Contains(m.MessageId ?? ""))
                                             );
 
                                         // Fetch DoNotDisturb settings for groups not yet cached
@@ -1337,7 +1368,7 @@ namespace YunhaiUWP.Pages
                                                         if (msg.MessageSentUtc > existing.RecentMsgUtc)
                                                         {
                                                             existing.RecentMsgUtc = msg.MessageSentUtc;
-                                                            existing.RecentMsg = displayMsg != null ? FormatRecentMsg(displayMsg.MessageType, displayMsg.MessageContent) : "[消息已撤回]";
+                                                            existing.RecentMsg = displayMsg != null ? FormatRecentMsg(displayMsg.MessageType, displayMsg.MessageContent, displayMsg.FromUserId, msg.ToChatGroupType, msg.ToChatGroupMembers, app4.CurrentUserInfo?.UserId, app4.ContactInfoList) : "[消息已撤回]";
                                                             existing.RecentTime = FormatChatTime(msg.MessageSentUtc);
                                                             if (unreadPerGroup.ContainsKey(msg.ToChatGroupId))
                                                                 existing.UnreadMsgCount += unreadPerGroup[msg.ToChatGroupId];
@@ -1345,7 +1376,7 @@ namespace YunhaiUWP.Pages
                                                         }
                                                         else if (msg.MessageStatus == "recalled" && existing.RecentMsgUtc == msg.MessageSentUtc)
                                                         {
-                                                            existing.RecentMsg = displayMsg != null ? FormatRecentMsg(displayMsg.MessageType, displayMsg.MessageContent) : "[消息已撤回]";
+                                                            existing.RecentMsg = displayMsg != null ? FormatRecentMsg(displayMsg.MessageType, displayMsg.MessageContent, displayMsg.FromUserId, msg.ToChatGroupType, msg.ToChatGroupMembers, app4.CurrentUserInfo?.UserId, app4.ContactInfoList) : "[消息已撤回]";
                                                             updatedItems.Add(existing);
                                                         }
                                                         else if (unreadPerGroup.ContainsKey(msg.ToChatGroupId) && unreadPerGroup[msg.ToChatGroupId] > 0)
@@ -1382,7 +1413,7 @@ namespace YunhaiUWP.Pages
                                                             ChatName = chatName,
                                                             ChatImage = chatImage,
                                                             RecentMsgUtc = msg.MessageSentUtc,
-                                                            RecentMsg = displayMsg != null ? FormatRecentMsg(displayMsg.MessageType, displayMsg.MessageContent) : "[消息已撤回]",
+                                                             RecentMsg = displayMsg != null ? FormatRecentMsg(displayMsg.MessageType, displayMsg.MessageContent, displayMsg.FromUserId, msg.ToChatGroupType, msg.ToChatGroupMembers, app4.CurrentUserInfo?.UserId, app4.ContactInfoList) : "[消息已撤回]",
                                                             RecentTime = FormatChatTime(msg.MessageSentUtc),
                                                             UnreadMsgCount = unreadPerGroup.ContainsKey(msg.ToChatGroupId) ? unreadPerGroup[msg.ToChatGroupId] : 0,
                                                             DoNotDisturb = _cachedDoNotDisturb.ContainsKey(msg.ToChatGroupId) ? _cachedDoNotDisturb[msg.ToChatGroupId] : 0
@@ -1448,6 +1479,12 @@ namespace YunhaiUWP.Pages
                                                 await App.SaveChatListLocallyAsync(appSave.CurrentUserInfo.UserId, appSave.ChatList, appSave.ChatGroupInfo).ConfigureAwait(false);
                                         }
                                         catch (Exception exSave) { Debug.WriteLine("SaveChatListLocally error: " + exSave); }
+
+                                        foreach (var m in messages)
+                                        {
+                                            if (!string.IsNullOrEmpty(m.MessageId))
+                                                _seenMessageIds.Add(m.MessageId);
+                                        }
 
                                         var allNewClassMsgs = messages.Select(m => new Class_ChatMessage
                                         {
@@ -1544,6 +1581,7 @@ namespace YunhaiUWP.Pages
                 _cachedGroupInfo.Clear();
                 _cachedDoNotDisturb.Clear();
                 _cachedMessagesPerGroup.Clear();
+                _seenMessageIds.Clear();
             }
             catch { }
         }
@@ -1741,7 +1779,7 @@ namespace YunhaiUWP.Pages
                 ShowContentStory.Begin();
             }
 
-            while (ContentContainer.Children.Count > 0)
+            while (ContentContainer.Children.Count > 0 && PageType != typeof(ChatContentView))
             {
                 var currentContent = ContentContainer.Children[0] as Frame;
                 (currentContent?.Content as ChatContentView)?.SetActive(false);
