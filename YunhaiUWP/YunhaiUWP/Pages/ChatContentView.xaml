@@ -24,7 +24,9 @@
                   IsItemClickEnabled="False"
                   HorizontalAlignment="Stretch"
                   VerticalAlignment="Stretch"
-                  ScrollViewer.CanContentRenderOutsideBounds="True">
+                  ScrollViewer.CanContentRenderOutsideBounds="True"
+                  Loaded="ChatContent_ListView_Loaded"
+                  SizeChanged="ChatContent_ListView_SizeChanged">
             <ListView.ItemContainerStyle>
                 <Style TargetType="ListViewItem">
                     <Setter Property="HorizontalContentAlignment"
@@ -59,16 +61,16 @@
 
                         <!-- 右侧 此用户 /-->
                         <StackPanel HorizontalAlignment="Right"
-                                    Visibility="{x:Bind IsFromSelf, Converter={StaticResource BoolToVis}, Mode=OneWay}"
+                                    Visibility="{x:Bind ShowSelfBubble, Converter={StaticResource BoolToVis}, Mode=OneWay}"
                                     Orientation="Vertical">
-                            <StackPanel Orientation="Horizontal">
-                                <StackPanel VerticalAlignment="Center">
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                <StackPanel VerticalAlignment="Center" HorizontalAlignment="Right">
                                     <Grid 
                                           CornerRadius="8"
                                           MaxWidth="360"
                                           Margin="0,4,0,4"
                                           HorizontalAlignment="Right">
-                                        <Grid Background="{ThemeResource AccentFillColorDefaultBrush}" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Visibility="{x:Bind IsPhotoType, Converter={StaticResource InvertBoolToVis}, Mode=OneWay}">
+                                        <Grid Background="{ThemeResource AccentFillColorDefaultBrush}" HorizontalAlignment="Right" VerticalAlignment="Stretch" Visibility="{x:Bind IsPhotoType, Converter={StaticResource InvertBoolToVis}, Mode=OneWay}">
                                             <TextBlock Text="{x:Bind DisplayContent, Mode=OneWay}"
                                                        FontSize="16"
                                                        TextWrapping="Wrap"
@@ -82,17 +84,17 @@
                                                                 <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE72D;"/>
                                                             </MenuFlyoutItem.Icon>
                                                         </MenuFlyoutItem>
-                                                        <MenuFlyoutItem Text="复制" Icon="Copy">
-                                                        </MenuFlyoutItem>
+                                                         <MenuFlyoutItem Text="复制" Icon="Copy" Click="MenuFlyout_Copy_Click" Tag="{x:Bind MessageId}">
+                                                         </MenuFlyoutItem>
 
-                                                        <MenuFlyoutItem Text="引用">
+                                                         <MenuFlyoutItem Text="引用">
 
-                                                            <MenuFlyoutItem.Icon>
-                                                                <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE72A;" />
-                                                            </MenuFlyoutItem.Icon>
-                                                        </MenuFlyoutItem>
+                                                             <MenuFlyoutItem.Icon>
+                                                                 <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE72A;" />
+                                                             </MenuFlyoutItem.Icon>
+                                                         </MenuFlyoutItem>
 
-                                                        <MenuFlyoutItem Text="撤回" Click="MenuFlyout_RecallSelf_Click">
+                                                         <MenuFlyoutItem Text="撤回" Click="MenuFlyout_RecallSelf_Click" Tag="{x:Bind MessageId}">
 
                                                             <MenuFlyoutItem.Icon>
                                                                 <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE845;" />
@@ -101,7 +103,7 @@
                                                         <MenuFlyoutSeparator/>
 
 
-                                                        <MenuFlyoutItem Text="删除" Icon="Delete" Click="MenuFlyout_Delete_Click">
+                                                        <MenuFlyoutItem Text="删除" Icon="Delete" Click="MenuFlyout_Delete_Click" Tag="{x:Bind MessageId}">
                                                         </MenuFlyoutItem>
 
 
@@ -141,36 +143,39 @@
                                                HorizontalAlignment="Left"
                                                VerticalAlignment="Center"
                                                Margin="0,0,0,0"/>
-                                    </Grid>
-                                </StackPanel>
-                            </StackPanel>
-                            <TextBlock Text="{x:Bind DisplayTime, Mode=OneWay}"
-                                       FontSize="12"
-                                       Opacity="0.5"
-                                       HorizontalAlignment="Right"
-                                       Margin="0,0,52,0"
-                                       FontFamily="HarmonyOS Sans SC"/>
-                        </StackPanel>
+                                        <!--头像按钮-->
+                                         <Button HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Opacity="0.4"  BorderThickness="0" Background="Transparent" CornerRadius="20" Click="Avatar_Click" Tag="{x:Bind FromUserId}"/>
+                                     </Grid>
+                                 </StackPanel>
+                             </StackPanel>
+                             <TextBlock Text="{x:Bind DisplayTime, Mode=OneWay}"
+                                        FontSize="12"
+                                        Opacity="0.5"
+                                        HorizontalAlignment="Right"
+                                        Margin="0,0,52,0"
+                                        FontFamily="HarmonyOS Sans SC"/>
+                         </StackPanel>
 
-                        <!-- 左侧 对方 /-->
-                        <StackPanel HorizontalAlignment="Left"
-                                    Visibility="{x:Bind IsFromOther, Converter={StaticResource BoolToVis}, Mode=OneWay}">
+                         <!-- 左侧 对方 /-->
+                         <StackPanel HorizontalAlignment="Left"
+                                     Visibility="{x:Bind IsFromOther, Converter={StaticResource BoolToVis}, Mode=OneWay}">
 
-                            <StackPanel Orientation="Horizontal">
-                                <StackPanel Margin="0,0,8,0">
-                                    <Grid Width="40"
-                                          Height="40"
-                                          CornerRadius="20"
-                                          HorizontalAlignment="Left"
-                                          VerticalAlignment="Top"
-                                          Margin="0,2,0,2">
-                                        <Image Source="{x:Bind SenderImage, Mode=OneWay}"
-                                               Width="40"
-                                               Height="40"
-                                               Stretch="UniformToFill"
-                                               HorizontalAlignment="Left"
-                                               VerticalAlignment="Center"
-                                               Margin="0,0,0,0"/>
+                             <StackPanel Orientation="Horizontal">
+                                 <StackPanel Margin="0,0,8,0">
+                                     <Grid Width="40"
+                                           Height="40"
+                                           CornerRadius="20"
+                                           HorizontalAlignment="Left"
+                                           VerticalAlignment="Top"
+                                           Margin="0,2,0,2">
+                                         <Image Source="{x:Bind SenderImage, Mode=OneWay}"
+                                                Width="40"
+                                                Height="40"
+                                                Stretch="UniformToFill"
+                                                HorizontalAlignment="Left"
+                                                VerticalAlignment="Center"
+                                                Margin="0,0,0,0"/>
+                                         <Button HorizontalAlignment="Stretch" VerticalAlignment="Stretch" BorderThickness="0" Opacity="0.4" Background="Transparent" CornerRadius="20" Click="Avatar_Click" Tag="{x:Bind FromUserId}"/>
                                     </Grid>
                                 </StackPanel>
                                 <StackPanel VerticalAlignment="Center">
@@ -204,17 +209,17 @@
                                                                 <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE72D;"/>
                                                             </MenuFlyoutItem.Icon>
                                                         </MenuFlyoutItem>
-                                                        <MenuFlyoutItem Text="复制" Icon="Copy">
-                                                        </MenuFlyoutItem>
+                                                         <MenuFlyoutItem Text="复制" Icon="Copy" Click="MenuFlyout_Copy_Click" Tag="{x:Bind MessageId}">
+                                                         </MenuFlyoutItem>
 
-                                                        <MenuFlyoutItem Text="引用">
+                                                         <MenuFlyoutItem Text="引用">
 
-                                                            <MenuFlyoutItem.Icon>
-                                                                <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE72A;" />
-                                                            </MenuFlyoutItem.Icon>
-                                                        </MenuFlyoutItem>
+                                                             <MenuFlyoutItem.Icon>
+                                                                 <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE72A;" />
+                                                             </MenuFlyoutItem.Icon>
+                                                         </MenuFlyoutItem>
 
-                                                        <MenuFlyoutItem Text="撤回" Visibility="Collapsed" Click="MenuFlyout_RecallOther_Click">
+                                                         <MenuFlyoutItem Text="撤回" Visibility="Collapsed" Click="MenuFlyout_RecallOther_Click" Tag="{x:Bind MessageId}">
 
                                                             <MenuFlyoutItem.Icon>
                                                                 <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE845;" />
@@ -223,7 +228,7 @@
                                                         <MenuFlyoutSeparator/>
 
 
-                                                        <MenuFlyoutItem Text="删除" Icon="Delete" Click="MenuFlyout_Delete_Click">
+                                                        <MenuFlyoutItem Text="删除" Icon="Delete" Click="MenuFlyout_Delete_Click" Tag="{x:Bind MessageId}">
                                                         </MenuFlyoutItem>
 
 
@@ -281,7 +286,7 @@
                          FontFamily="HarmonyOS Sans SC"
                          Margin="4,4,156,3"
                          TextWrapping="Wrap"
-                         AcceptsReturn="True"
+                         AcceptsReturn="False"
                          IsSpellCheckEnabled="False"
                          KeyDown="TextBox_InputMessage_KeyDown"/>
 

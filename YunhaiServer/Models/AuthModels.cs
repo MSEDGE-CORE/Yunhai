@@ -1613,14 +1613,30 @@ public static class ChatGroupStore
             using var conn = new SqliteConnection(connString);
             conn.Open();
 
-            // ensure user is a member
+            string memberRole = "normal";
+            string chatGroupKeyName = "";
+            string chatGroupDescription = "";
+
             using (var cmd = conn.CreateCommand())
             {
-                cmd.CommandText = "SELECT 1 FROM GroupMembers WHERE ChatGroupId=@gid AND UserId=@uid LIMIT 1";
+                cmd.CommandText = "SELECT MemberRole FROM GroupMembers WHERE ChatGroupId=@gid AND UserId=@uid LIMIT 1";
                 cmd.Parameters.AddWithValue("@gid", targetGroupId);
                 cmd.Parameters.AddWithValue("@uid", user.UserId);
                 using var reader = cmd.ExecuteReader();
                 if (!reader.Read()) return null;
+                memberRole = reader.GetString(0);
+            }
+
+            using (var cmd = conn.CreateCommand())
+            {
+                cmd.CommandText = "SELECT ChatGroupKeyName, ChatGroupDescription FROM ChatGroups WHERE ChatGroupId=@gid LIMIT 1";
+                cmd.Parameters.AddWithValue("@gid", targetGroupId);
+                using var reader = cmd.ExecuteReader();
+                if (reader.Read())
+                {
+                    chatGroupKeyName = reader.IsDBNull(0) ? string.Empty : UserStore.DecodeDbFieldInternal(reader.GetString(0));
+                    chatGroupDescription = reader.IsDBNull(1) ? string.Empty : UserStore.DecodeDbFieldInternal(reader.GetString(1));
+                }
             }
 
             using (var cmd = conn.CreateCommand())
@@ -1645,12 +1661,14 @@ public static class ChatGroupStore
                         ["ShowOnTop"] = reader.GetInt32(0) == 1,
                         ["DoNotDisturb"] = reader.IsDBNull(1) ? 0 : reader.GetInt32(1),
                         ["RemarkForGroup"] = reader.IsDBNull(2) ? string.Empty : UserStore.DecodeDbFieldInternal(reader.GetString(2)),
-                        ["MyNickName"] = myNickName
+                        ["MyNickName"] = myNickName,
+                        ["MemberRole"] = memberRole,
+                        ["ChatGroupKeyName"] = chatGroupKeyName,
+                        ["ChatGroupDescription"] = chatGroupDescription
                     };
                 }
             }
 
-            // No settings row yet — get MyNickName from GroupMembers
             {
                 string myNickName = "";
                 using var nickCmd = conn.CreateCommand();
@@ -1666,7 +1684,10 @@ public static class ChatGroupStore
                     ["ShowOnTop"] = false,
                     ["DoNotDisturb"] = 0,
                     ["RemarkForGroup"] = string.Empty,
-                    ["MyNickName"] = myNickName
+                    ["MyNickName"] = myNickName,
+                    ["MemberRole"] = memberRole,
+                    ["ChatGroupKeyName"] = chatGroupKeyName,
+                    ["ChatGroupDescription"] = chatGroupDescription
                 };
             }
         }

@@ -1,45 +1,227 @@
 ﻿using System;
 using System.Collections.Generic;
-using System.IO;
+using System.Diagnostics;
 using System.Linq;
 using System.Runtime.InteropServices.WindowsRuntime;
-using Windows.Foundation;
-using Windows.Foundation.Collections;
+using System.Threading.Tasks;
+using Windows.Storage.Streams;
+using Windows.UI.Core;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
-using Windows.UI.Xaml.Controls.Primitives;
-using Windows.UI.Xaml.Data;
-using Windows.UI.Xaml.Input;
-using Windows.UI.Xaml.Media;
+using Windows.UI.Xaml.Media.Imaging;
 using Windows.UI.Xaml.Navigation;
-
-// https://go.microsoft.com/fwlink/?LinkId=234238 上介绍了“空白页”项模板
 
 namespace YunhaiUWP.Pages.EditPages
 {
-    /// <summary>
-    /// 可用于自身或导航至 Frame 内部的空白页。
-    /// </summary>
     public sealed partial class ChatGroupSettingsView : Page
     {
+        private string _chatGroupId;
+        private bool _isGroupType;
+        private bool _isOwner;
+        private string _otherUserId;
+
         public ChatGroupSettingsView()
         {
             this.InitializeComponent();
+            ToggleSwitch_DoNotDisturb.Toggled += ToggleSwitch_DoNotDisturb_Toggled;
+            Button_GoToContactDetail.Click += Button_GoToContactDetail_Click;
         }
 
-        private void Button_SaveChanges_Click(object sender, RoutedEventArgs e)
+        private void ToggleSwitch_DoNotDisturb_Toggled(object sender, RoutedEventArgs e)
         {
-
+            Grid_CollapseThisGroup.Visibility = ToggleSwitch_DoNotDisturb.IsOn ? Visibility.Visible : Visibility.Collapsed;
+            if (!ToggleSwitch_DoNotDisturb.IsOn)
+                ToggleSwitch_CollapseThisGroupInChatList.IsOn = false;
         }
 
-        private void Button_DeleteChatGroup_Click(object sender, RoutedEventArgs e)
+        protected override void OnNavigatedTo(NavigationEventArgs e)
         {
-
+            base.OnNavigatedTo(e);
+            _chatGroupId = e.Parameter as string ?? "";
+            LoadSettings();
         }
 
-        private void Button_LeaveChatGroup_Click(object sender, RoutedEventArgs e)
+        private async void LoadSettings()
         {
+            var app = Application.Current as App;
+            if (app == null || string.IsNullOrEmpty(_chatGroupId)) return;
 
+            var groupInfo = app.ChatGroupInfo?.FirstOrDefault(g => g.ChatId == _chatGroupId);
+            _isGroupType = string.Equals(groupInfo?.ChatGroupType, "Group", System.StringComparison.OrdinalIgnoreCase);
+
+            if (!_isGroupType && groupInfo != null)
+            {
+                var currentUserId = app.CurrentUserInfo?.UserId ?? "";
+                try
+                {
+                    var members = System.Text.Json.JsonSerializer.Deserialize<List<string>>(groupInfo.GroupMembers ?? "[]");
+                    _otherUserId = members?.FirstOrDefault(m => m != currentUserId);
+                }
+                catch { }
+                if (string.IsNullOrEmpty(_otherUserId))
+                {
+                    var contact = app.ContactInfoList?.FirstOrDefault(c => c.DisplayName == groupInfo.ChatName || c.ContactName == groupInfo.ChatName);
+                    _otherUserId = contact?.ContactId;
+                }
+            }
+
+            if (groupInfo != null)
+            {
+                GroupName.Text = groupInfo.ChatName ?? "";
+                GroupKeyName.Text = groupInfo.ChatGroupKeyName ?? "";
+                GroupDescription.Text = groupInfo.ChatGroupDescription ?? "";
+                if (groupInfo.ChatImage != null)
+                    GroupImage.Source = groupInfo.ChatImage;
+            }
+
+            var chatItem = app.ChatList?.FirstOrDefault(c => c.ChatId == _chatGroupId);
+            if (chatItem != null)
+            {
+                ToggleSwitch_DoNotDisturb.IsOn = chatItem.DoNotDisturb >= 1;
+                if (chatItem.DoNotDisturb >= 2)
+                    ToggleSwitch_CollapseThisGroupInChatList.IsOn = true;
+            }
+
+            var settings = await NavPage.FetchCustomizedChatGroupAsync(_chatGroupId);
+            if (settings != null)
+            {
+                _isOwner = string.Equals(settings.MemberRole, "owner", System.StringComparison.OrdinalIgnoreCase);
+
+                ToggleSwitch_DoNotDisturb.IsOn = settings.DoNotDisturb >= 1;
+                if (settings.DoNotDisturb >= 2)
+                    ToggleSwitch_CollapseThisGroupInChatList.IsOn = true;
+                TextBox_RemarkForGroup.Text = settings.RemarkForGroup ?? "";
+                TextBox_MyNickNameForGroup.Text = settings.MyNickName ?? "";
+                GroupKeyName.Text = settings.ChatGroupKeyName ?? "";
+                GroupDescription.Text = settings.ChatGroupDescription ?? "";
+            }
+
+            UpdateVisibility();
+        }
+
+        private void UpdateVisibility()
+        {
+            var groupVis = _isGroupType ? Visibility.Visible : Visibility.Collapsed;
+
+            GroupKeyName.Visibility = groupVis;
+            GroupDescription.Visibility = groupVis;
+            Button_GoToContactDetail.Visibility = !_isGroupType ? Visibility.Visible : Visibility.Collapsed;
+            Grid_DoNotDisturb.Visibility = Visibility.Visible;
+            Grid_CollapseThisGroup.Visibility = _isGroupType && ToggleSwitch_DoNotDisturb.IsOn ? Visibility.Visible : Visibility.Collapsed;
+            Grid_RemarkForGroup.Visibility = groupVis;
+            Grid_MyNickNameForGroup.Visibility = groupVis;
+
+            Button_DeleteChatGroup.Visibility = (_isGroupType && _isOwner) ? Visibility.Visible : Visibility.Collapsed;
+            Button_LeaveChatGroup.Visibility = (_isGroupType && !_isOwner) ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        private async void Button_SaveChanges_Click(object sender, RoutedEventArgs e)
+        {
+            var app = Application.Current as App;
+            if (app == null || string.IsNullOrEmpty(_chatGroupId)) return;
+
+            int doNotDisturb = 0;
+            if (ToggleSwitch_DoNotDisturb.IsOn)
+                doNotDisturb = ToggleSwitch_CollapseThisGroupInChatList.IsOn ? 2 : 1;
+            string remark = TextBox_RemarkForGroup.Text?.Trim() ?? "";
+            string myNickName = TextBox_MyNickNameForGroup.Text?.Trim() ?? "";
+
+            var success = await NavPage.CustomizeChatGroupForUserAsync(_chatGroupId, doNotDisturb: doNotDisturb, remarkForGroup: remark, myNickName: myNickName);
+            if (success)
+            {
+                var chatItem = app.ChatList?.FirstOrDefault(c => c.ChatId == _chatGroupId);
+                if (chatItem != null)
+                {
+                    chatItem.DoNotDisturb = doNotDisturb;
+                    if (_isGroupType && !string.IsNullOrEmpty(remark))
+                        chatItem.ChatName = remark;
+                }
+
+                var navPage = GetNavPage();
+                navPage?.CloseSheet();
+            }
+        }
+
+        private async void Button_DeleteChatGroup_Click(object sender, RoutedEventArgs e)
+        {
+            var dialog = new ContentDialog
+            {
+                Title = "解散群聊",
+                Content = "确定要解散此群聊吗？此操作不可撤销。",
+                PrimaryButtonText = "解散",
+                CloseButtonText = "取消",
+                DefaultButton = ContentDialogButton.Close
+            };
+            dialog.PrimaryButtonStyle = Application.Current.Resources["AccentButtonStyle"] as Style;
+            var result = await dialog.ShowAsync();
+            if (result != ContentDialogResult.Primary) return;
+
+            var success = await NavPage.DismissChatGroupAsync(_chatGroupId);
+            if (success)
+            {
+                RemoveGroupFromAllCollections();
+                var navPage = GetNavPage();
+                navPage?.ClearContentContainer();
+                navPage?.CloseSheet();
+            }
+        }
+
+        private async void Button_LeaveChatGroup_Click(object sender, RoutedEventArgs e)
+        {
+            var dialog = new ContentDialog
+            {
+                Title = "退出群聊",
+                Content = "确定要退出此群聊吗？",
+                PrimaryButtonText = "退出",
+                CloseButtonText = "取消",
+                DefaultButton = ContentDialogButton.Close
+            };
+            dialog.PrimaryButtonStyle = Application.Current.Resources["AccentButtonStyle"] as Style;
+            var result = await dialog.ShowAsync();
+            if (result != ContentDialogResult.Primary) return;
+
+            var success = await NavPage.LeaveChatGroupAsync(_chatGroupId);
+            if (success)
+            {
+                RemoveGroupFromAllCollections();
+                var navPage = GetNavPage();
+                navPage?.ClearContentContainer();
+                navPage?.CloseSheet();
+            }
+        }
+
+        private void RemoveGroupFromAllCollections()
+        {
+            var app = Application.Current as App;
+            if (app == null) return;
+
+            var chatItem = app.ChatList?.FirstOrDefault(c => c.ChatId == _chatGroupId);
+            if (chatItem != null)
+                app.ChatList.Remove(chatItem);
+
+            var groupInfo = app.ChatGroupInfo?.FirstOrDefault(g => g.ChatId == _chatGroupId);
+            if (groupInfo != null)
+                app.ChatGroupInfo.Remove(groupInfo);
+
+            var bkgItem = app.BkgChatList?.FirstOrDefault(b => b.ChatId == _chatGroupId);
+            if (bkgItem != null)
+                app.BkgChatList.Remove(bkgItem);
+        }
+
+        private NavPage GetNavPage()
+        {
+            var rootFrame = Window.Current.Content as Frame;
+            var mainPage = rootFrame?.Content as MainPage;
+            var mainFrame = mainPage?.FindName("MainFrame") as Frame;
+            return mainFrame?.Content as NavPage;
+        }
+
+        private void Button_GoToContactDetail_Click(object sender, RoutedEventArgs e)
+        {
+            if (_isGroupType || string.IsNullOrEmpty(_otherUserId)) return;
+            var navPage = GetNavPage();
+            navPage?.CloseSheet();
+            navPage?.ContentContainerNavigator(typeof(ContactDetailView), _otherUserId);
         }
     }
 }

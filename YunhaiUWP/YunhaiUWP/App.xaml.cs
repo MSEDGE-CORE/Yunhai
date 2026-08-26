@@ -24,11 +24,19 @@ namespace YunhaiUWP
         private void OnPropertyChanged(string name) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
 
         public String ChatId { get; set; }
-        public String ChatName { get; set; }
+
+        private String _chatName;
+        public String ChatName { get => _chatName; set { if (_chatName != value) { _chatName = value; OnPropertyChanged(nameof(ChatName)); } } }
+
         private BitmapImage _chatImage;
         public BitmapImage ChatImage { get => _chatImage; set { if (_chatImage != value) { _chatImage = value; OnPropertyChanged(nameof(ChatImage)); } } }
-        public String RecentMsg { get; set; }
-        public String RecentTime { get; set; }
+
+        private String _recentMsg;
+        public String RecentMsg { get => _recentMsg; set { if (_recentMsg != value) { _recentMsg = value; OnPropertyChanged(nameof(RecentMsg)); } } }
+
+        private String _recentTime;
+        public String RecentTime { get => _recentTime; set { if (_recentTime != value) { _recentTime = value; OnPropertyChanged(nameof(RecentTime)); } } }
+
         public long RecentMsgUtc { get; set; }
 
         private int _unreadMsgCount;
@@ -131,6 +139,8 @@ namespace YunhaiUWP
         public BitmapImage ChatImage { get => _chatImage; set { if (_chatImage != value) { _chatImage = value; } } }
         public String GroupMembers { get; set; }
         public String ChatGroupType { get; set; }
+        public String ChatGroupKeyName { get; set; }
+        public String ChatGroupDescription { get; set; }
     }
 
     public class Class_BackgroundChatInfo
@@ -158,7 +168,7 @@ namespace YunhaiUWP
         public string MessageContentJson { get; set; }
         public string MessageQuoteMessageId { get; set; }
         private string _messageStatus;
-        public string MessageStatus { get => _messageStatus; set { if (_messageStatus != value) { _messageStatus = value; OnPropertyChanged(nameof(MessageStatus)); OnPropertyChanged(nameof(IsRecalled)); OnPropertyChanged(nameof(IsDeleted)); OnPropertyChanged(nameof(RecalledText)); OnPropertyChanged(nameof(IsFromOther)); OnPropertyChanged(nameof(IsPhotoType)); } } }
+        public string MessageStatus { get => _messageStatus; set { if (_messageStatus != value) { _messageStatus = value; OnPropertyChanged(nameof(MessageStatus)); OnPropertyChanged(nameof(IsRecalled)); OnPropertyChanged(nameof(IsDeleted)); OnPropertyChanged(nameof(RecalledText)); OnPropertyChanged(nameof(IsFromOther)); OnPropertyChanged(nameof(IsPhotoType)); OnPropertyChanged(nameof(ShowSelfBubble)); } } }
         public String ReadMembers { get; set; }
         public string ToGroupThreadId { get; set; }
 
@@ -166,9 +176,10 @@ namespace YunhaiUWP
         public string SenderName { get => _senderName; set { if (_senderName != value) { _senderName = value; OnPropertyChanged(nameof(SenderName)); OnPropertyChanged(nameof(RecalledText)); } } }
 
         private bool _isFromSelf;
-        public bool IsFromSelf { get => _isFromSelf; set { if (_isFromSelf != value) { _isFromSelf = value; OnPropertyChanged(nameof(IsFromSelf)); OnPropertyChanged(nameof(IsFromOther)); OnPropertyChanged(nameof(RecalledText)); } } }
+        public bool IsFromSelf { get => _isFromSelf; set { if (_isFromSelf != value) { _isFromSelf = value; OnPropertyChanged(nameof(IsFromSelf)); OnPropertyChanged(nameof(IsFromOther)); OnPropertyChanged(nameof(ShowSelfBubble)); OnPropertyChanged(nameof(RecalledText)); } } }
 
         public bool IsFromOther => !_isFromSelf && !IsRecalled && !IsDeleted && !IsSpacer;
+        public bool ShowSelfBubble => _isFromSelf && !IsRecalled && !IsDeleted && !IsSpacer;
 
         private string _displayContent;
         public string DisplayContent { get => _displayContent; set { if (_displayContent != value) { _displayContent = value; OnPropertyChanged(nameof(DisplayContent)); } } }

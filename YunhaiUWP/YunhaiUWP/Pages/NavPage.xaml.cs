@@ -83,6 +83,7 @@ namespace YunhaiUWP.Pages
         // Cancellation token for message receive loop
         private CancellationTokenSource _messageLoopCts;
         private long _lastMessageUtc = 0;
+        private DispatcherTimer _timeRefreshTimer;
         private Dictionary<string, (string ChatName, string ChatGroupType, List<string> MemberIds)> _cachedGroupInfo = new Dictionary<string, (string, string, List<string>)>();
 
         private HashSet<string> _knownContactIds = new HashSet<string>();
@@ -447,7 +448,7 @@ namespace YunhaiUWP.Pages
 
         private record JoinedChatGroupDto { public string ChatGroupId { get; set; } public string ChatGroupName { get; set; } public string ChatGroupType { get; set; } public string ChatGroupKeyName { get; set; } public string ChatGroupDescription { get; set; } }
 
-        internal record CustomizedChatGroupDto { public bool ShowOnTop { get; set; } public int DoNotDisturb { get; set; } public string RemarkForGroup { get; set; } public string MyNickName { get; set; } }
+        internal record CustomizedChatGroupDto { public bool ShowOnTop { get; set; } public int DoNotDisturb { get; set; } public string RemarkForGroup { get; set; } public string MyNickName { get; set; } public string MemberRole { get; set; } public string ChatGroupKeyName { get; set; } public string ChatGroupDescription { get; set; } }
 
         private Dictionary<string, int> _cachedDoNotDisturb = new Dictionary<string, int>();
         private Dictionary<string, List<Class_ChatMessage>> _cachedMessagesPerGroup = new Dictionary<string, List<Class_ChatMessage>>();
@@ -485,6 +486,26 @@ namespace YunhaiUWP.Pages
             {
                 Debug.WriteLine("FetchCustomizedChatGroupAsync error: " + ex);
                 return null;
+            }
+        }
+
+        private static string FormatRecentMsg(string messageType, string messageContent)
+        {
+            if (string.IsNullOrEmpty(messageContent)) return "[消息已撤回]";
+            switch (messageType)
+            {
+                case "system": return $"[{messageContent}]";
+                case "Photo": return "[图片]";
+                case "File": return "[文件]";
+                case "Voice": return "[语音]";
+                case "VideoCall": return "[视频通话]";
+                case "VoiceCall": return "[语音通话]";
+                case "MultiFiles": return "[多文件]";
+                case "Group": return "[群组消息]";
+                case "ChatHistory": return "[聊天记录]";
+                case "GroupNotice": return "[群公告]";
+                case "DynamicFontSizeText": return messageContent;
+                default: return messageContent;
             }
         }
 
@@ -796,6 +817,42 @@ namespace YunhaiUWP.Pages
             }
         }
 
+        internal static async Task<bool> DismissChatGroupAsync(string targetGroupId)
+        {
+            try
+            {
+                var app = Application.Current as App;
+                if (app?.CurrentUserInfo == null) return false;
+                string storedPwd = string.Empty;
+                try { if (!string.IsNullOrEmpty(app.CurrentUserInfo.UserEmail)) { var vault = new Windows.Security.Credentials.PasswordVault(); try { var cred = vault.Retrieve("YunhaiUWP", app.CurrentUserInfo.UserEmail); cred?.RetrievePassword(); storedPwd = cred?.Password ?? string.Empty; } catch { } } }
+                catch { }
+                if (string.IsNullOrEmpty(storedPwd)) storedPwd = app.CurrentUserInfo.UserPassword ?? string.Empty;
+
+                var local = Windows.Storage.ApplicationData.Current.LocalSettings;
+                var server = local.Values.ContainsKey("serverAddress") ? local.Values["serverAddress"] as string : "https://127.0.0.1:5001";
+                if (string.IsNullOrWhiteSpace(server)) server = "https://127.0.0.1:5001";
+                if (!server.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) return false;
+
+                var handler = new System.Net.Http.HttpClientHandler();
+                handler.ServerCertificateCustomValidationCallback = System.Net.Http.HttpClientHandler.DangerousAcceptAnyServerCertificateValidator;
+                using var http = new System.Net.Http.HttpClient(handler);
+                var url = server.TrimEnd('/') + "/api/dismissChatGroup";
+                var req = new { UserId = app.CurrentUserInfo.UserId ?? string.Empty, Password = storedPwd, TargetGroupId = targetGroupId };
+                var json = System.Text.Json.JsonSerializer.Serialize(req, new System.Text.Json.JsonSerializerOptions { PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase });
+                using var content = new System.Net.Http.StringContent(json, System.Text.Encoding.UTF8, "application/json");
+                var resp = await http.PostAsync(url, content).ConfigureAwait(false);
+                if (!resp.IsSuccessStatusCode) return false;
+                var respText = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
+                var result = System.Text.Json.JsonSerializer.Deserialize<System.Collections.Generic.Dictionary<string, object>>(respText);
+                return result != null && result.TryGetValue("Success", out var val) && val?.ToString() == "True";
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("DismissChatGroupAsync error: " + ex);
+                return false;
+            }
+        }
+
         public void Menu_AddFriend_Click(object sender, RoutedEventArgs e)
         {
             ContentContainerNavigator(typeof(NewContactPages.SearchForUser), "");
@@ -823,11 +880,34 @@ namespace YunhaiUWP.Pages
 
             FillContactGroupImages();
 
-            // 启动后台消息接收占位循环（1秒一次），保证每次循环在上次完成后再执行
+            _timeRefreshTimer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(1) };
+            _timeRefreshTimer.Tick += TimeRefreshTimer_Tick;
+            _timeRefreshTimer.Start();
+
             StartMessageReceiveLoop();
 
             //
             Window.Current.CoreWindow.Dispatcher.AcceleratorKeyActivated += Dispatcher_AcceleratorKeyActivated;
+        }
+
+        public void UpdateCachedMessageStatus(string chatGroupId, string messageId, string newStatus)
+        {
+            if (!_cachedMessagesPerGroup.ContainsKey(chatGroupId)) return;
+            var cache = _cachedMessagesPerGroup[chatGroupId];
+            var idx = cache.FindIndex(c => string.Equals(c.MessageId, messageId, StringComparison.OrdinalIgnoreCase));
+            if (idx >= 0)
+                cache[idx].MessageStatus = newStatus;
+        }
+
+        private void TimeRefreshTimer_Tick(object sender, object e)
+        {
+            var app = Application.Current as App;
+            if (app?.ChatList == null) return;
+            foreach (var item in app.ChatList)
+            {
+                if (item.RecentMsgUtc > 0)
+                    item.RecentTime = FormatChatTime(item.RecentMsgUtc);
+            }
         }
 
         private void Dispatcher_AcceleratorKeyActivated(Windows.UI.Core.CoreDispatcher sender, Windows.UI.Core.AcceleratorKeyEventArgs args)
@@ -856,7 +936,7 @@ namespace YunhaiUWP.Pages
 
         protected override void OnNavigatedFrom(NavigationEventArgs e)
         {
-            // 页面离开时停止后台循环，释放资源
+            _timeRefreshTimer?.Stop();
             StopMessageReceiveLoop();
             base.OnNavigatedFrom(e);
         }
@@ -868,7 +948,7 @@ namespace YunhaiUWP.Pages
             var userId = app.CurrentUserInfo?.UserId ?? "";
             foreach (var gi in app.ChatGroupInfo)
             {
-                if (gi.ChatGroupType != "Contact" || gi.ChatImage != null) continue;
+                if (gi.ChatGroupType != "Contact") continue;
                 Class_ContactInfo contact = null;
                 if (_cachedGroupInfo.ContainsKey(gi.ChatId))
                 {
@@ -878,11 +958,19 @@ namespace YunhaiUWP.Pages
                 }
                 if (contact == null)
                     contact = app.ContactInfoList.FirstOrDefault(c => c.DisplayName == gi.ChatName || c.ContactName == gi.ChatName);
-                if (contact?.ContactImage == null) continue;
-                gi.ChatImage = contact.ContactImage;
+                if (contact == null) continue;
+                if (gi.ChatImage == null && contact.ContactImage != null)
+                    gi.ChatImage = contact.ContactImage;
+                if (contact.DisplayName != null)
+                    gi.ChatName = contact.DisplayName;
                 var chatItem = app.ChatList.FirstOrDefault(cl => cl.ChatId == gi.ChatId);
-                if (chatItem?.ChatImage == null)
-                    chatItem.ChatImage = contact.ContactImage;
+                if (chatItem != null)
+                {
+                    if (chatItem.ChatImage == null && contact.ContactImage != null)
+                        chatItem.ChatImage = contact.ContactImage;
+                    if (contact.DisplayName != null)
+                        chatItem.ChatName = contact.DisplayName;
+                }
             }
         }
 
@@ -1241,13 +1329,15 @@ namespace YunhaiUWP.Pages
                                                                 var contact = app4.ContactInfoList.FirstOrDefault(c => c.ContactId == otherId);
                                                                 if (contact?.ContactImage != null)
                                                                     existing.ChatImage = contact.ContactImage;
+                                                                if (contact?.DisplayName != null)
+                                                                    existing.ChatName = contact.DisplayName;
                                                             }
                                                         }
 
                                                         if (msg.MessageSentUtc > existing.RecentMsgUtc)
                                                         {
                                                             existing.RecentMsgUtc = msg.MessageSentUtc;
-                                                            existing.RecentMsg = displayMsg?.MessageType == "system" ? $"[{displayMsg?.MessageContent}]" : displayMsg?.MessageContent ?? "[消息已撤回]";
+                                                            existing.RecentMsg = displayMsg != null ? FormatRecentMsg(displayMsg.MessageType, displayMsg.MessageContent) : "[消息已撤回]";
                                                             existing.RecentTime = FormatChatTime(msg.MessageSentUtc);
                                                             if (unreadPerGroup.ContainsKey(msg.ToChatGroupId))
                                                                 existing.UnreadMsgCount += unreadPerGroup[msg.ToChatGroupId];
@@ -1255,9 +1345,7 @@ namespace YunhaiUWP.Pages
                                                         }
                                                         else if (msg.MessageStatus == "recalled" && existing.RecentMsgUtc == msg.MessageSentUtc)
                                                         {
-                                                            existing.RecentMsg = displayMsg != null
-                                                                ? (displayMsg.MessageType == "system" ? $"[{displayMsg.MessageContent}]" : displayMsg.MessageContent)
-                                                                : "[消息已撤回]";
+                                                            existing.RecentMsg = displayMsg != null ? FormatRecentMsg(displayMsg.MessageType, displayMsg.MessageContent) : "[消息已撤回]";
                                                             updatedItems.Add(existing);
                                                         }
                                                         else if (unreadPerGroup.ContainsKey(msg.ToChatGroupId) && unreadPerGroup[msg.ToChatGroupId] > 0)
@@ -1294,9 +1382,7 @@ namespace YunhaiUWP.Pages
                                                             ChatName = chatName,
                                                             ChatImage = chatImage,
                                                             RecentMsgUtc = msg.MessageSentUtc,
-                                                            RecentMsg = displayMsg != null
-                                                                ? (displayMsg.MessageType == "system" ? $"[{displayMsg.MessageContent}]" : displayMsg.MessageContent)
-                                                                : "[消息已撤回]",
+                                                            RecentMsg = displayMsg != null ? FormatRecentMsg(displayMsg.MessageType, displayMsg.MessageContent) : "[消息已撤回]",
                                                             RecentTime = FormatChatTime(msg.MessageSentUtc),
                                                             UnreadMsgCount = unreadPerGroup.ContainsKey(msg.ToChatGroupId) ? unreadPerGroup[msg.ToChatGroupId] : 0,
                                                             DoNotDisturb = _cachedDoNotDisturb.ContainsKey(msg.ToChatGroupId) ? _cachedDoNotDisturb[msg.ToChatGroupId] : 0
@@ -1413,6 +1499,14 @@ namespace YunhaiUWP.Pages
 
                                     // 更新已处理的最大消息时间戳
                                     _lastMessageUtc = messages.Max(m => m.MessageSentUtc);
+
+                                    await Dispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Normal, () =>
+                                    {
+                                        if ((Application.Current as App).ChatList.Count > 0)
+                                        {
+                                            (Application.Current as App).ChatList.Move(0, 0);
+                                        }
+                                    });
                                 }
                             }
                             catch (Exception exMsg)
@@ -1622,6 +1716,16 @@ namespace YunhaiUWP.Pages
             ContentContainerNavigator(typeof(ChatContentView), (e.ClickedItem as Class_ChatList).ChatId);
         }
 
+        public void ClearContentContainer()
+        {
+            while (ContentContainer.Children.Count > 0)
+            {
+                var frame = ContentContainer.Children[0] as Frame;
+                (frame?.Content as ChatContentView)?.SetActive(false);
+                ContentContainer.Children.RemoveAt(0);
+            }
+        }
+
         public void ContentContainerNavigator(Type PageType = null, String str = "")
         {
             //此处实现后台管理。
@@ -1640,6 +1744,7 @@ namespace YunhaiUWP.Pages
             while (ContentContainer.Children.Count > 0)
             {
                 var currentContent = ContentContainer.Children[0] as Frame;
+                (currentContent?.Content as ChatContentView)?.SetActive(false);
                 if (currentContent.Content.GetType() != typeof(ChatContentView))
                 {
                     ContentContainer.Children.RemoveAt(0);
@@ -1675,6 +1780,7 @@ namespace YunhaiUWP.Pages
                             existingChatView.LoadInitialMessages(_cachedMessagesPerGroup[str]);
                         else if (existingChatView != null)
                             existingChatView.RefreshChatContent();
+                        existingChatView?.SetActive(true);
                         //Trace.WriteLine((ContentContainer.Children.Count(), (Application.Current as App).BkgChatList.Count()));
 
                         Page_SizeChanged(null, null);
@@ -1695,6 +1801,7 @@ namespace YunhaiUWP.Pages
                 chatView.LoadChatContent(str);
                 if (_cachedMessagesPerGroup.ContainsKey(str))
                     chatView.LoadInitialMessages(_cachedMessagesPerGroup[str]);
+                chatView.SetActive(true);
                 //ContentFrame.Transitions.Add(new PopupThemeTransition());
 
                 (Application.Current as App).BkgChatList.Add(ContentChatInfo);
@@ -1749,7 +1856,7 @@ namespace YunhaiUWP.Pages
                 }
                 else if (currentContent.Content.GetType() == typeof(ChatContentView) && (currentContent.Content as ChatContentView).TryGoBack() == 1)
                 {
-
+                    (currentContent.Content as ChatContentView)?.SetActive(false);
                     ContentContainer.Children.RemoveAt(0);
                 }
                 else
@@ -1757,6 +1864,7 @@ namespace YunhaiUWP.Pages
 
                     if (currentContent.GetType() != typeof(ChatContentView))
                     {
+                        (currentContent.Content as ChatContentView)?.SetActive(false);
                         ContentContainer.Children.RemoveAt(0);
                         currentContent = null;
                     }

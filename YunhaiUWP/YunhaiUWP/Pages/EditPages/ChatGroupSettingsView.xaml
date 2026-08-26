@@ -16,35 +16,36 @@
                 <Grid  VerticalAlignment="Top" HorizontalAlignment="Center">
                     <Grid CornerRadius="1000" Width="144" Height="144" VerticalAlignment="Top" HorizontalAlignment="Center" Margin="20,24,24,16">
                         <Image Name="GroupImage" HorizontalAlignment="Center" VerticalAlignment="Center" Stretch="UniformToFill"/>
+                        <!--头像按钮-->
+                        <Button x:Name="Button_GoToContactDetail" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Opacity="0.4" Background="Transparent" CornerRadius="200"/>
                     </Grid>
                 </Grid>
                 <TextBlock Name="GroupName" HorizontalAlignment="Center"  FontFamily="HarmonyOS Sans SC"  FontSize="24" FontWeight="Bold" TextWrapping="WrapWholeWords" Margin="24,0,24,4" />
                 <TextBlock Name="GroupKeyName" HorizontalAlignment="Center"  FontFamily="HarmonyOS Sans SC"  FontSize="16" FontWeight="Medium" TextWrapping="WrapWholeWords" Margin="24,0,24,4" Opacity="0.8"/>
                 <TextBlock Name="GroupDescription" HorizontalAlignment="Center"  FontFamily="HarmonyOS Sans SC"  FontSize="16" FontWeight="Medium" TextWrapping="WrapWholeWords" Margin="24,0,24,4" Opacity="0.8"/>
                 <Grid Height="16"/>
-                <Grid Margin="0,2">
+                <Grid Margin="0,2" Name="Grid_DoNotDisturb">
                     <controls:SettingsCard IsClickEnabled="False" VerticalAlignment="Stretch" VerticalContentAlignment="Stretch" HorizontalAlignment="Stretch" />
                     <Grid Height="64" Margin="18,0,18,0">
                         <TextBlock Text="免打扰" FontFamily="HarmonyOS Sans SC" HorizontalAlignment="Left" VerticalAlignment="Center"/>
                         <ToggleSwitch Name="ToggleSwitch_DoNotDisturb" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,-84,0"/>
                     </Grid>
                 </Grid>
-                <!--免打扰=1才显示这条，这条是让它=2-->
-                <Grid Margin="0,2" Visibility="Collapsed">
+                <Grid Margin="0,2" Name="Grid_CollapseThisGroup" Visibility="Collapsed">
                     <controls:SettingsCard IsClickEnabled="False" VerticalAlignment="Stretch" VerticalContentAlignment="Stretch" HorizontalAlignment="Stretch"  />
                     <Grid Height="64" Margin="18,0,18,0">
                         <TextBlock Text="折叠此聊天" FontFamily="HarmonyOS Sans SC" HorizontalAlignment="Left" VerticalAlignment="Center"/>
                         <ToggleSwitch Name="ToggleSwitch_CollapseThisGroupInChatList" HorizontalAlignment="Right" VerticalAlignment="Center"  Margin="0,0,-84,0"/>
                     </Grid>
                 </Grid>
-                <Grid Margin="0,2">
+                <Grid Margin="0,2" Name="Grid_RemarkForGroup">
                     <controls:SettingsCard IsClickEnabled="False" VerticalAlignment="Stretch" VerticalContentAlignment="Stretch" HorizontalAlignment="Stretch" />
                     <Grid Height="64" Margin="18,0,18,0">
                         <TextBlock Text="备注" FontFamily="HarmonyOS Sans SC" HorizontalAlignment="Left" VerticalAlignment="Center"/>
                         <TextBox Name="TextBox_RemarkForGroup" MinWidth="160" Margin="100,0,0,0" FontFamily="HarmonyOS Sans SC" HorizontalAlignment="Right" VerticalAlignment="Center"/>
                     </Grid>
                 </Grid>
-                <Grid Margin="0,2">
+                <Grid Margin="0,2" Name="Grid_MyNickNameForGroup">
                     <controls:SettingsCard IsClickEnabled="False" VerticalAlignment="Stretch" VerticalContentAlignment="Stretch" HorizontalAlignment="Stretch" />
                     <Grid Height="64" Margin="18,0,18,0">
                         <TextBlock Text="在本群的昵称" FontFamily="HarmonyOS Sans SC" HorizontalAlignment="Left" VerticalAlignment="Center"/>

@@ -1,6 +1,8 @@
-﻿using System;
+﻿using CommunityToolkit.WinUI;
+using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Diagnostics;
 using System.Linq;
 using System.Net.Http;
 using System.Runtime.InteropServices.WindowsRuntime;
@@ -12,7 +14,6 @@ using Windows.Storage.Streams;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Input;
-using Windows.UI.Xaml.Media;
 using Windows.UI.Xaml.Media.Imaging;
 using Windows.UI.Xaml.Navigation;
 
@@ -29,7 +30,9 @@ namespace YunhaiUWP.Pages
         private HashSet<string> _readMessageIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private HashSet<string> _locallyDeletedIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private bool _isContactType;
+        private bool _isActive;
         private Class_ChatMessage _spacerItem;
+        private bool _isNearBottom = true;
         private static readonly HttpClientHandler _httpHandler = new HttpClientHandler { ServerCertificateCustomValidationCallback = HttpClientHandler.DangerousAcceptAnyServerCertificateValidator };
 
         public ChatContentView()
@@ -103,6 +106,7 @@ namespace YunhaiUWP.Pages
         public void LoadInitialMessages(List<Class_ChatMessage> msgs)
         {
             if (msgs == null || msgs.Count == 0) return;
+            _isNearBottom = true;
             _messages.Clear();
             foreach (var msg in msgs)
             {
@@ -118,6 +122,13 @@ namespace YunhaiUWP.Pages
         }
 
         public int TryGoBack() => 1;
+
+        public void SetActive(bool active)
+        {
+            _isActive = active;
+            if (active)
+                _ = MarkVisibleMessagesAsReadAsync();
+        }
 
         private void BuildUserNameCache()
         {
@@ -280,6 +291,7 @@ namespace YunhaiUWP.Pages
 
         private async Task MarkVisibleMessagesAsReadAsync()
         {
+            if (!_isActive || ((FindScrollViewer(ChatContent_ListView) != null && FindScrollViewer(ChatContent_ListView).VerticalOffset <= FindScrollViewer(ChatContent_ListView).ScrollableHeight - 160))) return;
             var unreadMsgs = _messages.Where(m => IsMessageUnreadForMe(m) && !_readMessageIds.Contains(m.MessageId)).ToList();
             if (unreadMsgs.Count == 0) return;
 
@@ -417,26 +429,29 @@ namespace YunhaiUWP.Pages
 
         private void ScrollToSpacer()
         {
-            ChatContent_ListView.ScrollIntoView(_spacerItem);
+            if (_isNearBottom)
+                ChatContent_ListView.ScrollIntoView(_spacerItem);
         }
 
-        private Class_ChatMessage GetMessageFromFlyout(object sender)
+        private Class_ChatMessage FindMessageById(string messageId)
         {
-            var flyoutItem = sender as MenuFlyoutItem;
-            if (flyoutItem == null) return null;
-            DependencyObject current = flyoutItem;
-            while (current != null)
-            {
-                current = VisualTreeHelper.GetParent(current);
-                if (current is ListViewItem lvi && lvi.DataContext is Class_ChatMessage m)
-                    return m;
-            }
-            return null;
+            if (string.IsNullOrEmpty(messageId)) return null;
+            return _messages.FirstOrDefault(m => string.Equals(m.MessageId, messageId, StringComparison.OrdinalIgnoreCase));
+        }
+
+        private void UpdateCachedMessageStatus(string messageId, string newStatus)
+        {
+            var rootFrame = Window.Current.Content as Frame;
+            var mainPage = rootFrame?.Content as MainPage;
+            var mainFrame = mainPage?.FindName("MainFrame") as Frame;
+            var navPage = mainFrame?.Content as NavPage;
+            navPage?.UpdateCachedMessageStatus(thisChatId, messageId, newStatus);
         }
 
         private async void MenuFlyout_RecallSelf_Click(object sender, RoutedEventArgs e)
         {
-            var msg = GetMessageFromFlyout(sender);
+            var msgId = (sender as MenuFlyoutItem)?.Tag as string;
+            var msg = FindMessageById(msgId);
             if (msg == null || msg.IsSpacer) return;
             var success = await RecallMessageAsync(msg.MessageId);
             if (success)
@@ -444,12 +459,37 @@ namespace YunhaiUWP.Pages
                 msg.MessageStatus = "recalled";
                 msg.DisplayContent = "";
                 msg.PhotoImage = null;
+                UpdateCachedMessageStatus(msg.MessageId, "recalled");
             }
+        }
+
+        private void Avatar_Click(object sender, RoutedEventArgs e)
+        {
+            var userId = (sender as Button)?.Tag as string;
+            if (string.IsNullOrEmpty(userId)) return;
+            var rootFrame = Window.Current.Content as Frame;
+            var mainPage = rootFrame?.Content as MainPage;
+            var mainFrame = mainPage?.FindName("MainFrame") as Frame;
+            var navPage = mainFrame?.Content as NavPage;
+            navPage?.ContentContainerNavigator(typeof(ContactDetailView), userId);
+        }
+
+        private void MenuFlyout_Copy_Click(object sender, RoutedEventArgs e)
+        {
+            var msgId = (sender as MenuFlyoutItem)?.Tag as string;
+            var msg = FindMessageById(msgId);
+            if (msg == null || msg.IsSpacer) return;
+            var text = msg.DisplayContent;
+            if (string.IsNullOrEmpty(text)) return;
+            var dataPackage = new Windows.ApplicationModel.DataTransfer.DataPackage();
+            dataPackage.SetText(text);
+            Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(dataPackage);
         }
 
         private async void MenuFlyout_RecallOther_Click(object sender, RoutedEventArgs e)
         {
-            var msg = GetMessageFromFlyout(sender);
+            var msgId = (sender as MenuFlyoutItem)?.Tag as string;
+            var msg = FindMessageById(msgId);
             if (msg == null || msg.IsSpacer) return;
             var success = await RecallMessageAsync(msg.MessageId);
             if (success)
@@ -457,13 +497,26 @@ namespace YunhaiUWP.Pages
                 msg.MessageStatus = "recalled";
                 msg.DisplayContent = "";
                 msg.PhotoImage = null;
+                UpdateCachedMessageStatus(msg.MessageId, "recalled");
             }
         }
 
-        private void MenuFlyout_Delete_Click(object sender, RoutedEventArgs e)
+        private async void MenuFlyout_Delete_Click(object sender, RoutedEventArgs e)
         {
-            var msg = GetMessageFromFlyout(sender);
+            var msgId = (sender as MenuFlyoutItem)?.Tag as string;
+            var msg = FindMessageById(msgId);
             if (msg == null || msg.IsSpacer) return;
+
+            var dlg = new ContentDialog
+            {
+                Title = "删除消息",
+                Content = "",
+                CloseButtonText = "取消",
+                SecondaryButtonText = "删除"
+            };
+            var result = await dlg.ShowAsync();
+            if (result != ContentDialogResult.Secondary) return;
+
             _locallyDeletedIds.Add(msg.MessageId ?? "");
             _messages.Remove(msg);
         }
@@ -497,6 +550,7 @@ namespace YunhaiUWP.Pages
                 _messages.Insert(spacerIdx, optimisticMsg);
             else
                 _messages.Add(optimisticMsg);
+            _isNearBottom = true;
             ScrollToSpacer();
 
             var (success, serverMsgId) = await SendMessageAsync("Text", text, optimisticMsg.MessageId, optimisticMsg.MessageSentUtc);
@@ -554,6 +608,7 @@ namespace YunhaiUWP.Pages
                 _messages.Insert(spacerIdx, optimisticMsg);
             else
                 _messages.Add(optimisticMsg);
+            _isNearBottom = true;
             ScrollToSpacer();
 
             var (success, serverMsgId) = await SendMessageAsync("Photo", base64, optimisticMsg.MessageId, optimisticMsg.MessageSentUtc);
@@ -570,18 +625,54 @@ namespace YunhaiUWP.Pages
 
         private void TextBox_InputMessage_KeyDown(object sender, KeyRoutedEventArgs e)
         {
+            
             if (e.Key == Windows.System.VirtualKey.Enter)
             {
-                var shiftDown = Window.Current.CoreWindow.GetKeyState(Windows.System.VirtualKey.Shift).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
-                if (!shiftDown)
+                var ControlDown = Window.Current.CoreWindow.GetKeyState(Windows.System.VirtualKey.Control).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
+                if (!ControlDown)
                 {
                     e.Handled = true;
                     _ = DoSendTextAsync();
                 }
+                else
+                {
+                    TextBox_InputMessage.Text += "\n";
+                    TextBox_InputMessage.Select(TextBox_InputMessage.Text.Length,0);
+                }
             }
         }
 
-        private void ChatContent_ListView_Loaded(object sender, RoutedEventArgs e) { }
+        private void ChatContent_ListView_Loaded(object sender, RoutedEventArgs e)
+        {
+            var scrollViewer = FindScrollViewer(ChatContent_ListView);
+            if (scrollViewer != null)
+            {
+                scrollViewer.ViewChanged -= ScrollViewer_ViewChanged;
+                scrollViewer.ViewChanged += ScrollViewer_ViewChanged;
+            }
+        }
+
+        private void ScrollViewer_ViewChanged(object sender, ScrollViewerViewChangedEventArgs e)
+        {
+            var sv = sender as ScrollViewer;
+            if (sv == null) return;
+            //Trace.WriteLine(sv.VerticalOffset);
+            _isNearBottom = sv.VerticalOffset >= sv.ScrollableHeight - 160;
+        }
+
+        private static ScrollViewer FindScrollViewer(DependencyObject parent)
+        {
+            if (parent == null) return null;
+            var count = Windows.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(parent);
+            for (int i = 0; i < count; i++)
+            {
+                var child = Windows.UI.Xaml.Media.VisualTreeHelper.GetChild(parent, i);
+                if (child is ScrollViewer sv) return sv;
+                var result = FindScrollViewer(child);
+                if (result != null) return result;
+            }
+            return null;
+        }
         private void ChatContent_ListView_ItemClick(object sender, ItemClickEventArgs e) { }
         private async void MoreButton_Click(object sender, RoutedEventArgs e)
         {
@@ -589,11 +680,21 @@ namespace YunhaiUWP.Pages
             var mainPage = rootFrame?.Content as MainPage;
             var mainFrame = mainPage?.FindName("MainFrame") as Frame;
             var navPage = mainFrame?.Content as Pages.NavPage;
-            await navPage?.ShowSheetAsync(typeof(EditPages.ChatGroupSettingsView), null);
+            await navPage?.ShowSheetAsync(typeof(EditPages.ChatGroupSettingsView), thisChatId);
         }
         private void Button_SendFile_Click(object sender, RoutedEventArgs e) { }
         private void Button_DelaySend_Click(object sender, RoutedEventArgs e) { }
         private void Button_DynamicFontSize_Click(object sender, RoutedEventArgs e) { }
+
+        private void ChatContent_ListView_SizeChanged(object sender, SizeChangedEventArgs e)
+        {
+            var scrollViewer = FindScrollViewer(ChatContent_ListView);
+            if (scrollViewer != null)
+            {
+                scrollViewer.ViewChanged -= ScrollViewer_ViewChanged;
+                scrollViewer.ViewChanged += ScrollViewer_ViewChanged;
+            }
+        }
 
         private void Page_SizeChanged(object sender, SizeChangedEventArgs e)
         {
