@@ -125,6 +125,8 @@ namespace YunhaiUWP.Pages
                 else
                 {
                     var userInfo = await FetchUserInfoAsync(UserId);
+                    if (userInfo == null)
+                        return;
                     _ToAddContactInfo = new Class_ContactInfo() { ContactId = userInfo.UserId, ContactName = userInfo.UserName, ContactCustomText = userInfo.UserCustomText, RemarkForContact = "" , ContactKeyName = userInfo.UserKeyName,  ContactImage = null};
                     if (userInfo != null)
                     {
@@ -275,14 +277,20 @@ namespace YunhaiUWP.Pages
             LoadContact((Application.Current as App).CurrentUserInfo.UserId);
         }
 
-        private void Button_GoToChat_Click(object sender, RoutedEventArgs e)
+        private async void Button_GoToChat_Click(object sender, RoutedEventArgs e)
         {
             if (string.IsNullOrEmpty(UserIdOnDisplay)) return;
             var rootFrame = Window.Current.Content as Frame;
             var mainPage = rootFrame?.Content as MainPage;
             var mainFrame = mainPage?.FindName("MainFrame") as Frame;
             var navPage = mainFrame?.Content as NavPage;
-            navPage?.ContentContainerNavigator(typeof(ChatContentView), "GroupId");
+            if (navPage == null) return;
+
+            var groupId = await navPage.FindOrFetchContactChatGroupIdAsync(UserIdOnDisplay);
+            if (!string.IsNullOrEmpty(groupId))
+            {
+                navPage.ContentContainerNavigator(typeof(ChatContentView), groupId);
+            }
         }
 
         private void Button_GoToCall_Click(object sender, RoutedEventArgs e)

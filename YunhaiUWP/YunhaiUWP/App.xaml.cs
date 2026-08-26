@@ -24,6 +24,7 @@ namespace YunhaiUWP
         private void OnPropertyChanged(string name) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
 
         public String ChatId { get; set; }
+        public String ContactId { get; set; }
 
         private String _chatName;
         public String ChatName { get => _chatName; set { if (_chatName != value) { _chatName = value; OnPropertyChanged(nameof(ChatName)); } } }
@@ -131,12 +132,19 @@ namespace YunhaiUWP
         public object Key { get; set; }
     }
 
-    public class Class_ChatGroupInfo //聊天组
+    public class Class_ChatGroupInfo : INotifyPropertyChanged
     {
+        public event PropertyChangedEventHandler PropertyChanged;
+        private void OnPropertyChanged(string name) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+
         public String ChatId { get; set; }
-        public String ChatName { get; set; }
+
+        private String _chatName;
+        public String ChatName { get => _chatName; set { if (_chatName != value) { _chatName = value; OnPropertyChanged(nameof(ChatName)); } } }
+
         private BitmapImage _chatImage;
-        public BitmapImage ChatImage { get => _chatImage; set { if (_chatImage != value) { _chatImage = value; } } }
+        public BitmapImage ChatImage { get => _chatImage; set { if (_chatImage != value) { _chatImage = value; OnPropertyChanged(nameof(ChatImage)); } } }
+
         public String GroupMembers { get; set; }
         public String ChatGroupType { get; set; }
         public String ChatGroupKeyName { get; set; }
@@ -167,6 +175,8 @@ namespace YunhaiUWP
         public string MessageStatus { get; set; }
         public string ReadMembers { get; set; }
         public string ToGroupThreadId { get; set; }
+        public bool IsFailedHint { get; set; }
+        public string FromUserNickName { get; set; }
     }
 
     public class Class_ChatMessage : INotifyPropertyChanged
@@ -184,9 +194,10 @@ namespace YunhaiUWP
         public string MessageContentJson { get => _messageContentJson; set { if (_messageContentJson != value) { _messageContentJson = value; OnPropertyChanged(nameof(MessageContentJson)); } } }
         public string MessageQuoteMessageId { get; set; }
         private string _messageStatus;
-        public string MessageStatus { get => _messageStatus; set { if (_messageStatus != value) { _messageStatus = value; OnPropertyChanged(nameof(MessageStatus)); OnPropertyChanged(nameof(IsRecalled)); OnPropertyChanged(nameof(IsDeleted)); OnPropertyChanged(nameof(RecalledText)); OnPropertyChanged(nameof(IsFromOther)); OnPropertyChanged(nameof(IsPhotoType)); OnPropertyChanged(nameof(ShowSelfBubble)); } } }
+        public string MessageStatus { get => _messageStatus; set { if (_messageStatus != value) { _messageStatus = value; OnPropertyChanged(nameof(MessageStatus)); OnPropertyChanged(nameof(IsRecalled)); OnPropertyChanged(nameof(IsDeleted)); OnPropertyChanged(nameof(IsFailed)); OnPropertyChanged(nameof(RecalledText)); OnPropertyChanged(nameof(IsFromOther)); OnPropertyChanged(nameof(IsPhotoType)); OnPropertyChanged(nameof(ShowSelfBubble)); } } }
         public String ReadMembers { get; set; }
         public string ToGroupThreadId { get; set; }
+        public string FromUserNickName { get; set; }
 
         private string _senderName;
         public string SenderName { get => _senderName; set { if (_senderName != value) { _senderName = value; OnPropertyChanged(nameof(SenderName)); OnPropertyChanged(nameof(RecalledText)); } } }
@@ -194,8 +205,8 @@ namespace YunhaiUWP
         private bool _isFromSelf;
         public bool IsFromSelf { get => _isFromSelf; set { if (_isFromSelf != value) { _isFromSelf = value; OnPropertyChanged(nameof(IsFromSelf)); OnPropertyChanged(nameof(IsFromOther)); OnPropertyChanged(nameof(ShowSelfBubble)); OnPropertyChanged(nameof(RecalledText)); } } }
 
-        public bool IsFromOther => !_isFromSelf && !IsRecalled && !IsDeleted && !IsSpacer && !IsTickle;
-        public bool ShowSelfBubble => _isFromSelf && !IsRecalled && !IsDeleted && !IsSpacer && !IsTickle;
+        public bool IsFromOther => !_isFromSelf && !IsRecalled && !IsDeleted && !IsSpacer && !IsTickle && !IsFailedHint;
+        public bool ShowSelfBubble => _isFromSelf && !IsRecalled && !IsDeleted && !IsSpacer && !IsTickle && !IsFailedHint;
 
         private string _displayContent;
         public string DisplayContent { get => _displayContent; set { if (_displayContent != value) { _displayContent = value; OnPropertyChanged(nameof(DisplayContent)); } } }
@@ -213,9 +224,11 @@ namespace YunhaiUWP
         public BitmapImage PhotoImage { get => _photoImage; set { if (_photoImage != value) { _photoImage = value; OnPropertyChanged(nameof(PhotoImage)); } } }
 
         public bool IsSpacer { get; set; }
+        public bool IsFailedHint { get; set; }
 
         public bool IsRecalled => MessageStatus == "recalled";
         public bool IsDeleted => MessageStatus == "deleted";
+        public bool IsFailed => MessageStatus == "failed";
         public bool IsPhotoType => MessageType == "Photo" && !IsRecalled && !IsDeleted;
         public bool IsTickle => MessageType == "Tickle";
 
@@ -393,6 +406,7 @@ namespace YunhaiUWP
                 var dtoList = chatList.Select(c => new Class_ChatList
                 {
                     ChatId = c.ChatId ?? string.Empty,
+                    ContactId = c.ContactId ?? string.Empty,
                     ChatName = c.ChatName ?? string.Empty,
                     RecentMsg = c.RecentMsg ?? string.Empty,
                     RecentTime = c.RecentTime ?? string.Empty,
@@ -517,7 +531,8 @@ namespace YunhaiUWP
                     MessageQuoteMessageId = m.MessageQuoteMessageId ?? string.Empty,
                     MessageStatus = m.MessageStatus ?? "sent",
                     ReadMembers = m.ReadMembers ?? "[]",
-                    ToGroupThreadId = m.ToGroupThreadId ?? string.Empty
+                    ToGroupThreadId = m.ToGroupThreadId ?? string.Empty,
+                    IsFailedHint = m.IsFailedHint
                 }).ToList();
                 var json = System.Text.Json.JsonSerializer.Serialize(dtoList, _pascalCaseOptions);
                 var userFolder = await ApplicationData.Current.LocalFolder.CreateFolderAsync(userId, CreationCollisionOption.OpenIfExists);
@@ -559,7 +574,8 @@ namespace YunhaiUWP
                             MessageQuoteMessageId = d.MessageQuoteMessageId ?? string.Empty,
                             MessageStatus = d.MessageStatus ?? "sent",
                             ReadMembers = d.ReadMembers ?? "[]",
-                            ToGroupThreadId = d.ToGroupThreadId ?? string.Empty
+                            ToGroupThreadId = d.ToGroupThreadId ?? string.Empty,
+                            IsFailedHint = d.IsFailedHint
                         }).ToList();
                         result[gid] = msgs;
                     }

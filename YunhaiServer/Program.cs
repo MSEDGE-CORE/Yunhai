@@ -295,7 +295,7 @@ app.MapPost("/api/inviteChatGroupMember", async (HttpContext http) =>
 });
 
 // getNewChatGroupInvitation
-app.MapPost("/api/getNewChatGroupInvitation", async (HttpContext http) =>
+app.MapPost("/api/getNewChatGroupInvitations", async (HttpContext http) =>
 {
     var req = await http.Request.ReadFromJsonAsync<GetNewChatGroupInvitationRequest>();
     if (req == null) return Results.BadRequest();

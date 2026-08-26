@@ -443,15 +443,16 @@ namespace YunhaiUWP.Pages
 
         private record ContactRequestDto { public string RequestId { get; set; } public string FromUser { get; set; } public string ToUser { get; set; } public string FirstMessage { get; set; } public long RequestUtc { get; set; } public int HandledStatus { get; set; } public string Direction { get; set; } }
 
-        private record GroupInvitationDto { public string InvitationId { get; set; } public string ChatGroupId { get; set; } public string FromUser { get; set; } public long InvitationUtc { get; set; } public int HandledStatus { get; set; } }
+        private record GroupInvitationDto { public string InvitationId { get; set; } public string ChatGroupId { get; set; } public string FromUser { get; set; } public long InvitationUtc { get; set; } public int HandledStatus { get; set; } public string ChatGroupName { get; set; } public string ChatGroupDescription { get; set; } public string GroupImageBase64 { get; set; } }
 
-        private record ChatMessageDto { public string MessageId { get; set; } public long MessageSentUtc { get; set; } public string FromUserId { get; set; } public string ToChatGroupId { get; set; } public string MessageType { get; set; } public string MessageContent { get; set; } public string MessageStatus { get; set; } public string ReadMembers { get; set; } public string ToChatGroupName { get; set; } public string ToChatGroupType { get; set; } public List<string> ToChatGroupMembers { get; set; } }
+        private record ChatMessageDto { public string MessageId { get; set; } public long MessageSentUtc { get; set; } public string FromUserId { get; set; } public string ToChatGroupId { get; set; } public string MessageType { get; set; } public string MessageContent { get; set; } public string MessageStatus { get; set; } public string ReadMembers { get; set; } public string ToChatGroupName { get; set; } public string ToChatGroupType { get; set; } public List<string> ToChatGroupMembers { get; set; } public string FromUserNickName { get; set; } }
 
-        private record JoinedChatGroupDto { public string ChatGroupId { get; set; } public string ChatGroupName { get; set; } public string ChatGroupType { get; set; } public string ChatGroupKeyName { get; set; } public string ChatGroupDescription { get; set; } }
+        private record JoinedChatGroupDto { public string ChatGroupId { get; set; } public string ChatGroupName { get; set; } public string ChatGroupType { get; set; } public string ChatGroupKeyName { get; set; } public string ChatGroupDescription { get; set; } public List<string> GroupMembers { get; set; } }
 
         internal record CustomizedChatGroupDto { public bool ShowOnTop { get; set; } public int DoNotDisturb { get; set; } public string RemarkForGroup { get; set; } public string MyNickName { get; set; } public string MemberRole { get; set; } public string ChatGroupKeyName { get; set; } public string ChatGroupDescription { get; set; } }
 
         private Dictionary<string, int> _cachedDoNotDisturb = new Dictionary<string, int>();
+        private Dictionary<string, string> _cachedMyNickName = new Dictionary<string, string>();
         private Dictionary<string, List<Class_ChatMessage>> _cachedMessagesPerGroup = new Dictionary<string, List<Class_ChatMessage>>();
 
         internal static async Task<CustomizedChatGroupDto> FetchCustomizedChatGroupAsync(string targetGroupId)
@@ -490,13 +491,29 @@ namespace YunhaiUWP.Pages
             }
         }
 
-        private static string FormatRecentMsg(string messageType, string messageContent, string fromUserId, string toChatGroupType, List<string> toChatGroupMembers, string currentUserId, ObservableCollection<Class_ContactInfo> contactList)
+        private static string FormatRecentMsg(string messageType, string messageContent, string fromUserId, string toChatGroupType, List<string> toChatGroupMembers, string currentUserId, ObservableCollection<Class_ContactInfo> contactList, string currentUserName, Dictionary<string, string> cachedMyNickName, string toChatGroupId, string fromUserNickName)
         {
             if (string.IsNullOrEmpty(messageContent) && messageType != "Tickle") return "[消息已撤回]";
             string senderName = null;
             if (toChatGroupType == "Group" && !string.IsNullOrEmpty(fromUserId))
             {
-                senderName = GetDisplayName(fromUserId, contactList);
+                if (string.Equals(fromUserId, currentUserId, StringComparison.OrdinalIgnoreCase))
+                {
+                    if (toChatGroupId != null && cachedMyNickName != null && cachedMyNickName.TryGetValue(toChatGroupId, out var nick) && !string.IsNullOrEmpty(nick))
+                        senderName = nick;
+                    else
+                        senderName = currentUserName ?? fromUserId;
+                }
+                else
+                {
+                    var contact = contactList?.FirstOrDefault(c => c.ContactId == fromUserId);
+                    if (contact != null)
+                        senderName = !string.IsNullOrEmpty(contact.RemarkForContact) ? contact.RemarkForContact : (!string.IsNullOrEmpty(fromUserNickName) ? fromUserNickName : (contact.ContactName ?? fromUserId));
+                    else if (!string.IsNullOrEmpty(fromUserNickName))
+                        senderName = fromUserNickName;
+                    else
+                        senderName = fromUserId;
+                }
             }
             switch (messageType)
             {
@@ -511,18 +528,17 @@ namespace YunhaiUWP.Pages
                 case "ChatHistory": var histText = "[聊天记录]"; return senderName != null ? $"{senderName}: {histText}" : histText;
                 case "GroupNotice": var noticeText = "[群公告]"; return senderName != null ? $"{senderName}: {noticeText}" : noticeText;
                 case "Tickle":
-                    var tickledName = GetDisplayName(messageContent, contactList);
-                    var tickleSenderName = GetDisplayName(fromUserId, contactList);
-                    var isTickleSelf = string.Equals(messageContent, currentUserId, StringComparison.OrdinalIgnoreCase);
-                    if (string.Equals(fromUserId, currentUserId, StringComparison.OrdinalIgnoreCase))
-                    {
-                        return isTickleSelf ? "你拍了拍自己" : $"你拍了拍{tickledName ?? messageContent}";
-                    }
-                    if (isTickleSelf)
-                    {
-                        return $"{tickleSenderName}拍了拍你";
-                    }
-                    return $"{tickleSenderName}拍了拍{tickledName ?? messageContent}";
+                     var tickledName = GetDisplayName(messageContent, contactList);
+                     var isTickleSelf = string.Equals(messageContent, currentUserId, StringComparison.OrdinalIgnoreCase);
+                     if (string.Equals(fromUserId, currentUserId, StringComparison.OrdinalIgnoreCase))
+                     {
+                         return isTickleSelf ? "你拍了拍自己" : $"你拍了拍{tickledName ?? messageContent}";
+                     }
+                     if (isTickleSelf)
+                     {
+                         return $"{senderName ?? GetDisplayName(fromUserId, contactList)}拍了拍你";
+                     }
+                     return $"{senderName ?? GetDisplayName(fromUserId, contactList)}拍了拍{tickledName ?? messageContent}";
                 case "DynamicFontSizeText":
                 default:
                     var text = messageContent ?? "";
@@ -688,9 +704,15 @@ namespace YunhaiUWP.Pages
                 var req = new { UserId = app.CurrentUserInfo.UserId ?? string.Empty, Password = storedPwd, LastUtc = lastUtc, CurrentUtc = currentUtc };
                 var json = System.Text.Json.JsonSerializer.Serialize(req, new System.Text.Json.JsonSerializerOptions { PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase });
                 using var content = new System.Net.Http.StringContent(json, System.Text.Encoding.UTF8, "application/json");
+
                 var resp = await http.PostAsync(url, content).ConfigureAwait(false);
-                if (!resp.IsSuccessStatusCode) return new List<GroupInvitationDto>();
+                if (!resp.IsSuccessStatusCode)
+                {
+                    var errBody = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
+                    return new List<GroupInvitationDto>();
+                }
                 var respText = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
+                //Trace.WriteLine(respText);
                 try { return System.Text.Json.JsonSerializer.Deserialize<List<GroupInvitationDto>>(respText) ?? new List<GroupInvitationDto>(); }
                 catch (Exception ex) { Debug.WriteLine("FetchGroupInvitationsAsync parse error: " + ex); return new List<GroupInvitationDto>(); }
             }
@@ -962,7 +984,7 @@ namespace YunhaiUWP.Pages
             var dlg = new ContentDialog
             {
                 Title = "删除 " + (item.ChatName ?? item.ChatId),
-                Content = "删除后聊天记录将从本地移除",
+                Content = "聊天记录将从本地删除",
                 CloseButtonText = "取消",
                 SecondaryButtonText = "删除"
             };
@@ -991,8 +1013,9 @@ namespace YunhaiUWP.Pages
             var groupInfo = app.ChatGroupInfo.FirstOrDefault(g => g.ChatId == groupId);
             if (groupInfo != null) app.ChatGroupInfo.Remove(groupInfo);
             _cachedMessagesPerGroup.Remove(groupId);
-            _cachedGroupInfo.Remove(groupId);
-            _cachedDoNotDisturb.Remove(groupId);
+             _cachedGroupInfo.Remove(groupId);
+             _cachedDoNotDisturb.Remove(groupId);
+             _cachedMyNickName.Remove(groupId);
 
             try { await App.SaveChatListLocallyAsync(app.CurrentUserInfo.UserId, app.ChatList, app.ChatGroupInfo); }
             catch (Exception ex) { Debug.WriteLine("DeleteChatListItem save error: " + ex); }
@@ -1005,6 +1028,87 @@ namespace YunhaiUWP.Pages
                 await file.DeleteAsync();
             }
             catch { }
+        }
+
+        public string FindOtherUserIdInGroup(string chatGroupId)
+        {
+            if (string.IsNullOrEmpty(chatGroupId)) return null;
+            var app = Application.Current as App;
+            var chatItem = app?.ChatList?.FirstOrDefault(cl => cl.ChatId == chatGroupId);
+            if (!string.IsNullOrEmpty(chatItem?.ContactId)) return chatItem.ContactId;
+            var currentUserId = app?.CurrentUserInfo?.UserId ?? "";
+            if (_cachedGroupInfo.TryGetValue(chatGroupId, out var cached) && cached.Item3 != null)
+            {
+                var otherId = cached.Item3.FirstOrDefault(m => m != currentUserId);
+                if (!string.IsNullOrEmpty(otherId)) return otherId;
+            }
+            return null;
+        }
+
+        public async Task<string> FindOrFetchContactChatGroupIdAsync(string contactUserId)
+        {
+            var found = FindContactChatGroupId(contactUserId);
+            if (!string.IsNullOrEmpty(found)) return found;
+
+            try
+            {
+                var groups = await FetchJoinedChatGroupsAsync();
+                if (groups != null && groups.Count > 0)
+                {
+                    var app = Application.Current as App;
+                    var currentUserId = app?.CurrentUserInfo?.UserId ?? "";
+                    foreach (var g in groups)
+                    {
+                        if (g.ChatGroupType != "Contact" || g.GroupMembers == null) continue;
+                        _cachedGroupInfo[g.ChatGroupId] = (g.ChatGroupName ?? g.ChatGroupId, g.ChatGroupType, g.GroupMembers);
+                        if (g.GroupMembers.Contains(currentUserId) && g.GroupMembers.Contains(contactUserId))
+                            found = g.ChatGroupId;
+
+                        if (app?.ChatGroupInfo != null && !app.ChatGroupInfo.Any(ci => ci.ChatId == g.ChatGroupId))
+                        {
+                            app.ChatGroupInfo.Add(new Class_ChatGroupInfo
+                            {
+                                ChatId = g.ChatGroupId,
+                                ChatName = g.ChatGroupName ?? "",
+                                ChatGroupType = g.ChatGroupType ?? "",
+                                ChatGroupKeyName = g.ChatGroupKeyName ?? "",
+                                ChatGroupDescription = g.ChatGroupDescription ?? "",
+                                GroupMembers = ""
+                            });
+                        }
+                    }
+                    if (!string.IsNullOrEmpty(found))
+                    {
+                        var chatItem = app?.ChatList?.FirstOrDefault(cl => cl.ChatId == found);
+                        if (chatItem != null) chatItem.ContactId = contactUserId;
+                        FillContactGroupImages();
+                    }
+                }
+            }
+            catch (Exception ex) { Debug.WriteLine("FindOrFetchContactChatGroupIdAsync error: " + ex); }
+
+            return found;
+        }
+
+        public string FindContactChatGroupId(string contactUserId)
+        {
+            if (string.IsNullOrEmpty(contactUserId)) return null;
+            var app = Application.Current as App;
+            if (app?.ChatList == null) return null;
+            var chatItem = app.ChatList.FirstOrDefault(cl => cl.ContactId == contactUserId);
+            if (chatItem != null) return chatItem.ChatId;
+            var currentUserId = app.CurrentUserInfo?.UserId ?? "";
+            if (app.ChatGroupInfo == null) return null;
+            foreach (var gi in app.ChatGroupInfo)
+            {
+                if (gi.ChatGroupType != "Contact") continue;
+                if (_cachedGroupInfo.TryGetValue(gi.ChatId, out var cached) && cached.Item3 != null)
+                {
+                    if (cached.Item3.Contains(currentUserId) && cached.Item3.Contains(contactUserId))
+                        return gi.ChatId;
+                }
+            }
+            return null;
         }
 
         public void Menu_AddFriend_Click(object sender, RoutedEventArgs e)
@@ -1103,27 +1207,27 @@ namespace YunhaiUWP.Pages
             foreach (var gi in app.ChatGroupInfo)
             {
                 if (gi.ChatGroupType != "Contact") continue;
-                Class_ContactInfo contact = null;
+                string otherId = null;
                 if (_cachedGroupInfo.ContainsKey(gi.ChatId))
+                    otherId = _cachedGroupInfo[gi.ChatId].Item3.FirstOrDefault(m => m != userId);
+                if (otherId == null)
                 {
-                    var otherId = _cachedGroupInfo[gi.ChatId].Item3.FirstOrDefault(m => m != userId);
-                    if (otherId != null)
-                        contact = app.ContactInfoList.FirstOrDefault(c => c.ContactId == otherId);
+                    var chatItem0 = app.ChatList.FirstOrDefault(cl => cl.ChatId == gi.ChatId);
+                    if (!string.IsNullOrEmpty(chatItem0?.ContactId)) otherId = chatItem0.ContactId;
                 }
-                if (contact == null)
-                    contact = app.ContactInfoList.FirstOrDefault(c => c.DisplayName == gi.ChatName || c.ContactName == gi.ChatName);
+                if (otherId == null) continue;
+                var contact = app.ContactInfoList.FirstOrDefault(c => c.ContactId == otherId);
                 if (contact == null) continue;
-                if (gi.ChatImage == null && contact.ContactImage != null)
+                if (contact.ContactImage != null)
                     gi.ChatImage = contact.ContactImage;
-                if (contact.DisplayName != null)
-                    gi.ChatName = contact.DisplayName;
+                gi.ChatName = contact.DisplayName;
                 var chatItem = app.ChatList.FirstOrDefault(cl => cl.ChatId == gi.ChatId);
                 if (chatItem != null)
                 {
-                    if (chatItem.ChatImage == null && contact.ContactImage != null)
+                    if (contact.ContactImage != null)
                         chatItem.ChatImage = contact.ContactImage;
-                    if (contact.DisplayName != null)
-                        chatItem.ChatName = contact.DisplayName;
+                    chatItem.ChatName = contact.DisplayName;
+                    chatItem.ContactId = otherId;
                 }
             }
         }
@@ -1292,7 +1396,21 @@ namespace YunhaiUWP.Pages
 
                                 foreach (var inv in allInvitations)
                                 {
-                                    if (existingInvIds.Contains(inv.InvitationId)) continue;
+                                    if (existingInvIds.Contains(inv.InvitationId))
+                                    {
+                                        var existing = app2.NewGroupInvitationInfoList.FirstOrDefault(x => x.InvitationId == inv.InvitationId);
+                                        if (existing != null)
+                                        {
+                                            existing.HandledStatus = inv.HandledStatus;
+                                            if (!string.IsNullOrEmpty(inv.ChatGroupName) && (existing.GroupName == existing.ChatGroupId || string.IsNullOrEmpty(existing.GroupName)))
+                                                existing.GroupName = inv.ChatGroupName;
+                                            if (!string.IsNullOrEmpty(inv.ChatGroupDescription) && string.IsNullOrEmpty(existing.GroupDescription))
+                                                existing.GroupDescription = inv.ChatGroupDescription;
+                                            if (!string.IsNullOrEmpty(inv.GroupImageBase64) && existing.GroupImage == null)
+                                                invImageBase64Map[inv.InvitationId] = inv.GroupImageBase64;
+                                        }
+                                        continue;
+                                    }
 
                                     var info = new Class_NewGroupInvitationInfo
                                     {
@@ -1305,16 +1423,10 @@ namespace YunhaiUWP.Pages
                                         InvitationTime = FormatRequestTime(inv.InvitationUtc, inv.HandledStatus, "received")
                                     };
 
-                                    // fetch group info
-                                    try
-                                    {
-                                        var local2 = Windows.Storage.ApplicationData.Current.LocalSettings;
-                                        var server2 = local2.Values.ContainsKey("serverAddress") ? local2.Values["serverAddress"] as string : "https://127.0.0.1:5001";
-                                        if (string.IsNullOrWhiteSpace(server2)) server2 = "https://127.0.0.1:5001";
-                                        // We don't have a getChatGroupInfo API yet, so set group name from ID for now
-                                        info.GroupName = inv.ChatGroupId;
-                                    }
-                                    catch { }
+                                    info.GroupName = !string.IsNullOrEmpty(inv.ChatGroupName) ? inv.ChatGroupName : inv.ChatGroupId;
+                                    info.GroupDescription = inv.ChatGroupDescription ?? "";
+                                    if (!string.IsNullOrEmpty(inv.GroupImageBase64))
+                                        invImageBase64Map[inv.InvitationId] = inv.GroupImageBase64;
 
                                     // fetch inviter user info
                                     try
@@ -1379,6 +1491,20 @@ namespace YunhaiUWP.Pages
                                                 var bmp = new BitmapImage();
                                                 await bmp.SetSourceAsync(stream);
                                                 entry.ContactImage = bmp;
+                                            }
+                                            catch { }
+                                        }
+                                        if (invImageBase64Map.TryGetValue(entry.InvitationId, out var gB64))
+                                        {
+                                            try
+                                            {
+                                                var bytes = Convert.FromBase64String(gB64);
+                                                var stream = new Windows.Storage.Streams.InMemoryRandomAccessStream();
+                                                await stream.WriteAsync(bytes.AsBuffer());
+                                                stream.Seek(0);
+                                                var bmp = new BitmapImage();
+                                                await bmp.SetSourceAsync(stream);
+                                                entry.GroupImage = bmp;
                                             }
                                             catch { }
                                         }
@@ -1451,6 +1577,8 @@ namespace YunhaiUWP.Pages
                                                 {
                                                     var settings = await FetchCustomizedChatGroupAsync(gid).ConfigureAwait(false);
                                                     _cachedDoNotDisturb[gid] = settings?.DoNotDisturb ?? 0;
+                                                    if (!string.IsNullOrEmpty(settings?.MyNickName))
+                                                        _cachedMyNickName[gid] = settings.MyNickName;
                                                 }
                                                 catch { _cachedDoNotDisturb[gid] = 0; }
                                             }
@@ -1486,13 +1614,14 @@ namespace YunhaiUWP.Pages
                                                                     existing.ChatImage = contact.ContactImage;
                                                                 if (contact?.DisplayName != null)
                                                                     existing.ChatName = contact.DisplayName;
+                                                                existing.ContactId = otherId;
                                                             }
                                                         }
 
                                                         if (msg.MessageSentUtc > existing.RecentMsgUtc)
                                                         {
                                                             existing.RecentMsgUtc = msg.MessageSentUtc;
-                                                            existing.RecentMsg = displayMsg != null ? FormatRecentMsg(displayMsg.MessageType, displayMsg.MessageContent, displayMsg.FromUserId, msg.ToChatGroupType, msg.ToChatGroupMembers, app4.CurrentUserInfo?.UserId, app4.ContactInfoList) : "[消息已撤回]";
+                                                            existing.RecentMsg = displayMsg != null ? FormatRecentMsg(displayMsg.MessageType, displayMsg.MessageContent, displayMsg.FromUserId, msg.ToChatGroupType, msg.ToChatGroupMembers, app4.CurrentUserInfo?.UserId, app4.ContactInfoList, app4.CurrentUserInfo?.UserName, _cachedMyNickName, msg.ToChatGroupId, msg.FromUserNickName) : "[消息已撤回]";
                                                             existing.RecentTime = FormatChatTime(msg.MessageSentUtc);
                                                             if (unreadPerGroup.ContainsKey(msg.ToChatGroupId))
                                                                 existing.UnreadMsgCount += unreadPerGroup[msg.ToChatGroupId];
@@ -1500,7 +1629,7 @@ namespace YunhaiUWP.Pages
                                                         }
                                                         else if (msg.MessageStatus == "recalled" && existing.RecentMsgUtc == msg.MessageSentUtc)
                                                         {
-                                                            existing.RecentMsg = displayMsg != null ? FormatRecentMsg(displayMsg.MessageType, displayMsg.MessageContent, displayMsg.FromUserId, msg.ToChatGroupType, msg.ToChatGroupMembers, app4.CurrentUserInfo?.UserId, app4.ContactInfoList) : "[消息已撤回]";
+                                                            existing.RecentMsg = displayMsg != null ? FormatRecentMsg(displayMsg.MessageType, displayMsg.MessageContent, displayMsg.FromUserId, msg.ToChatGroupType, msg.ToChatGroupMembers, app4.CurrentUserInfo?.UserId, app4.ContactInfoList, app4.CurrentUserInfo?.UserName, _cachedMyNickName, msg.ToChatGroupId, msg.FromUserNickName) : "[消息已撤回]";
                                                             updatedItems.Add(existing);
                                                         }
                                                         else if (unreadPerGroup.ContainsKey(msg.ToChatGroupId) && unreadPerGroup[msg.ToChatGroupId] > 0)
@@ -1534,10 +1663,11 @@ namespace YunhaiUWP.Pages
                                                         var newItem = new Class_ChatList
                                                         {
                                                             ChatId = msg.ToChatGroupId,
+                                                            ContactId = msg.ToChatGroupType == "Contact" ? msg.ToChatGroupMembers?.FirstOrDefault(m => m != app4.CurrentUserInfo?.UserId) ?? "" : "",
                                                             ChatName = chatName,
                                                             ChatImage = chatImage,
                                                             RecentMsgUtc = msg.MessageSentUtc,
-                                                             RecentMsg = displayMsg != null ? FormatRecentMsg(displayMsg.MessageType, displayMsg.MessageContent, displayMsg.FromUserId, msg.ToChatGroupType, msg.ToChatGroupMembers, app4.CurrentUserInfo?.UserId, app4.ContactInfoList) : "[消息已撤回]",
+                                                             RecentMsg = displayMsg != null ? FormatRecentMsg(displayMsg.MessageType, displayMsg.MessageContent, displayMsg.FromUserId, msg.ToChatGroupType, msg.ToChatGroupMembers, app4.CurrentUserInfo?.UserId, app4.ContactInfoList, app4.CurrentUserInfo?.UserName, _cachedMyNickName, msg.ToChatGroupId, msg.FromUserNickName) : "[消息已撤回]",
                                                             RecentTime = FormatChatTime(msg.MessageSentUtc),
                                                             UnreadMsgCount = unreadPerGroup.ContainsKey(msg.ToChatGroupId) ? unreadPerGroup[msg.ToChatGroupId] : 0,
                                                             DoNotDisturb = _cachedDoNotDisturb.ContainsKey(msg.ToChatGroupId) ? _cachedDoNotDisturb[msg.ToChatGroupId] : 0
@@ -1629,7 +1759,8 @@ namespace YunhaiUWP.Pages
                                             MessageQuoteMessageId = "",
                                             MessageStatus = m.MessageStatus ?? "sent",
                                             ReadMembers = m.ReadMembers ?? "[]",
-                                            ToGroupThreadId = ""
+                                            ToGroupThreadId = "",
+                                            FromUserNickName = m.FromUserNickName ?? ""
                                         }).ToList();
 
                                         foreach (var msg in allNewClassMsgs)
@@ -1718,6 +1849,7 @@ namespace YunhaiUWP.Pages
                 _messageLoopCts = null;
                 _cachedGroupInfo.Clear();
                 _cachedDoNotDisturb.Clear();
+                _cachedMyNickName.Clear();
                 _cachedMessagesPerGroup.Clear();
                 _seenMessageIds.Clear();
             }

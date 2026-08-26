@@ -55,10 +55,18 @@
             </ListView.ItemContainerTransitions>
             <ListView.ItemTemplate>
                 <DataTemplate x:DataType="local:Class_ChatMessage">
-                    <Grid Padding="20,4,20,4">
+                    <Grid Padding="20,4,20,4" MaxHeight="600">
 
                         <!-- Spacer: 底部常驻项，用于抬高底部内容 -->
                         <Grid Height="60" Visibility="{x:Bind IsSpacer, Converter={StaticResource BoolToVis}, Mode=OneWay}" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" />
+
+                        <TextBlock Text="发送失败"
+                                   FontSize="12"
+                                   Foreground="{ThemeResource SystemFillColorCriticalBrush}"
+                                   HorizontalAlignment="Right"
+                                   Margin="0,0,52,0"
+                                   FontFamily="HarmonyOS Sans SC"
+                                   Visibility="{x:Bind IsFailedHint, Converter={StaticResource BoolToVis}, Mode=OneWay}"/>
 
                         <!-- 右侧 此用户 /-->
                         <StackPanel HorizontalAlignment="Right"

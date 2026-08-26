@@ -74,6 +74,8 @@ namespace YunhaiUWP.Pages
         {
             if (newMsgs == null || newMsgs.Count == 0) return;
 
+            ApplyNickNamesFromMessages(newMsgs);
+
             foreach (var msg in newMsgs)
             {
                 if (msg.MessageStatus == "deleted") continue;
@@ -108,6 +110,7 @@ namespace YunhaiUWP.Pages
             if (msgs == null || msgs.Count == 0) return;
             _isNearBottom = true;
             _messages.Clear();
+            ApplyNickNamesFromMessages(msgs);
             foreach (var msg in msgs)
             {
                 if (msg.MessageStatus == "deleted") continue;
@@ -143,6 +146,35 @@ namespace YunhaiUWP.Pages
                     if (!string.IsNullOrEmpty(c.ContactId))
                         _userNameCache[c.ContactId] = !string.IsNullOrEmpty(c.RemarkForContact) ? c.RemarkForContact : (c.ContactName ?? c.ContactId);
                 }
+            }
+            foreach (var msg in _messages)
+            {
+                if (msg == null || string.IsNullOrEmpty(msg.FromUserId) || msg.IsSpacer || msg.IsFailedHint) continue;
+                if (!string.IsNullOrEmpty(msg.FromUserNickName) && _userNameCache.ContainsKey(msg.FromUserId))
+                {
+                    var existing = _userNameCache[msg.FromUserId];
+                    if (string.IsNullOrEmpty(existing) || existing == msg.FromUserId)
+                        _userNameCache[msg.FromUserId] = msg.FromUserNickName;
+                }
+            }
+        }
+
+        internal void ApplyNickNamesFromMessages(List<Class_ChatMessage> msgs)
+        {
+            foreach (var msg in msgs)
+            {
+                if (msg == null || string.IsNullOrEmpty(msg.FromUserId) || string.IsNullOrEmpty(msg.FromUserNickName)) continue;
+                if (!_userNameCache.ContainsKey(msg.FromUserId) || string.IsNullOrEmpty(_userNameCache[msg.FromUserId]) || _userNameCache[msg.FromUserId] == msg.FromUserId)
+                    _userNameCache[msg.FromUserId] = msg.FromUserNickName;
+                var hasRemark = false;
+                var app = Application.Current as App;
+                if (app?.ContactInfoList != null)
+                {
+                    var contact = app.ContactInfoList.FirstOrDefault(c => c.ContactId == msg.FromUserId);
+                    hasRemark = contact != null && !string.IsNullOrEmpty(contact.RemarkForContact);
+                }
+                if (!hasRemark)
+                    _userNameCache[msg.FromUserId] = msg.FromUserNickName;
             }
         }
 
@@ -286,7 +318,7 @@ namespace YunhaiUWP.Pages
 
         private bool IsMessageUnreadForMe(Class_ChatMessage msg)
         {
-            if (msg.IsSpacer || msg.MessageStatus == "recalled" || msg.MessageStatus == "deleted") return false;
+            if (msg.IsSpacer || msg.IsFailedHint || msg.MessageStatus == "recalled" || msg.MessageStatus == "deleted") return false;
             if (string.Equals(msg.FromUserId, _currentUserId, StringComparison.OrdinalIgnoreCase)) return false;
             try
             {
@@ -492,7 +524,7 @@ namespace YunhaiUWP.Pages
         private void Avatar_Click(object sender, RoutedEventArgs e)
         {
             var userId = (sender as Button)?.Tag as string;
-            if (string.IsNullOrEmpty(userId)) return;
+            if (string.IsNullOrEmpty(userId) || userId == "system") return;
             var rootFrame = Window.Current.Content as Frame;
             var mainPage = rootFrame?.Content as MainPage;
             var mainFrame = mainPage?.FindName("MainFrame") as Frame;
@@ -519,7 +551,6 @@ namespace YunhaiUWP.Pages
             var optimisticId = Guid.NewGuid().ToString();
             var optimisticUtc = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
             var (success, _) = await SendMessageAsync("Tickle", targetUserId, optimisticId, optimisticUtc);
-            if (!success) return;
             var msg = new Class_ChatMessage
             {
                 MessageId = optimisticId,
@@ -528,7 +559,7 @@ namespace YunhaiUWP.Pages
                 ToChatGroupId = thisChatId,
                 MessageType = "Tickle",
                 MessageContentJson = targetUserId,
-                MessageStatus = "sent"
+                MessageStatus = success ? "sent" : "failed"
             };
             UpdateMessageDisplay(msg);
             var spacerIdx = _messages.IndexOf(_spacerItem);
@@ -536,6 +567,23 @@ namespace YunhaiUWP.Pages
                 _messages.Insert(spacerIdx, msg);
             else
                 _messages.Add(msg);
+            if (!success)
+            {
+                var hint = new Class_ChatMessage
+                {
+                    MessageId = "__failed__" + optimisticId,
+                    MessageSentUtc = optimisticUtc,
+                    FromUserId = _currentUserId,
+                    ToChatGroupId = thisChatId,
+                    MessageType = "Tickle",
+                    MessageContentJson = "",
+                    MessageStatus = "failed",
+                    IsFailedHint = true
+                };
+                var hintIdx = _messages.IndexOf(msg);
+                if (hintIdx >= 0) _messages.Insert(hintIdx + 1, hint);
+                else { var si = _messages.IndexOf(_spacerItem); if (si >= 0) _messages.Insert(si, hint); else _messages.Add(hint); }
+            }
             ScrollToSpacer();
         }
 
@@ -614,7 +662,28 @@ namespace YunhaiUWP.Pages
             else if (!success)
             {
                 optimisticMsg.MessageStatus = "failed";
-                optimisticMsg.DisplayContent = text + " [发送失败]";
+                var hint = new Class_ChatMessage
+                {
+                    MessageId = "__failed__" + optimisticMsg.MessageId,
+                    MessageSentUtc = optimisticMsg.MessageSentUtc,
+                    FromUserId = _currentUserId,
+                    ToChatGroupId = thisChatId,
+                    MessageType = "Text",
+                    MessageContentJson = "",
+                    MessageStatus = "failed",
+                    IsFailedHint = true
+                };
+                var hintIdx = _messages.IndexOf(optimisticMsg);
+                if (hintIdx >= 0)
+                {
+                    _messages.Insert(hintIdx + 1, hint);
+                }
+                else
+                {
+                    var si = _messages.IndexOf(_spacerItem);
+                    if (si >= 0) _messages.Insert(si, hint);
+                    else _messages.Add(hint);
+                }
             }
         }
 
@@ -672,7 +741,28 @@ namespace YunhaiUWP.Pages
             else if (!success)
             {
                 optimisticMsg.MessageStatus = "failed";
-                optimisticMsg.DisplayContent = "[图片] [发送失败]";
+                var hint = new Class_ChatMessage
+                {
+                    MessageId = "__failed__" + optimisticMsg.MessageId,
+                    MessageSentUtc = optimisticMsg.MessageSentUtc,
+                    FromUserId = _currentUserId,
+                    ToChatGroupId = thisChatId,
+                    MessageType = "Photo",
+                    MessageContentJson = "",
+                    MessageStatus = "failed",
+                    IsFailedHint = true
+                };
+                var hintIdx = _messages.IndexOf(optimisticMsg);
+                if (hintIdx >= 0)
+                {
+                    _messages.Insert(hintIdx + 1, hint);
+                }
+                else
+                {
+                    var si = _messages.IndexOf(_spacerItem);
+                    if (si >= 0) _messages.Insert(si, hint);
+                    else _messages.Add(hint);
+                }
             }
         }
 

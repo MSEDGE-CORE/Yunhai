@@ -160,7 +160,7 @@ namespace YunhaiUWP.Pages
             var dlg = new ContentDialog
             {
                 Title = "删除 " + (UserName.Text ?? _targetUserId),
-                Content = "",
+                Content = "将无法发送消息",
                 CloseButtonText = "取消",
                 SecondaryButtonText = "删除"
             };

@@ -21,9 +21,27 @@
                     </Grid>
                 </Grid>
                 <TextBlock Name="GroupName" HorizontalAlignment="Center"  FontFamily="HarmonyOS Sans SC"  FontSize="24" FontWeight="Bold" TextWrapping="WrapWholeWords" Margin="24,0,24,4" />
-                <TextBlock Name="GroupKeyName" HorizontalAlignment="Center"  FontFamily="HarmonyOS Sans SC"  FontSize="16" FontWeight="Medium" TextWrapping="WrapWholeWords" Margin="24,0,24,4" Opacity="0.8"/>
-                <TextBlock Name="GroupDescription" HorizontalAlignment="Center"  FontFamily="HarmonyOS Sans SC"  FontSize="16" FontWeight="Medium" TextWrapping="WrapWholeWords" Margin="24,0,24,4" Opacity="0.8"/>
+                <TextBlock Name="GroupKeyName" HorizontalAlignment="Center"  FontFamily="HarmonyOS Sans SC"  FontSize="16" FontWeight="Medium" TextWrapping="WrapWholeWords" Margin="24,0,24,4" Opacity="0.8" Visibility="Collapsed"/>
+                <TextBlock Name="GroupDescription" HorizontalAlignment="Center"  FontFamily="HarmonyOS Sans SC"  FontSize="16" FontWeight="Medium" TextWrapping="WrapWholeWords" Margin="24,0,24,4" Opacity="0.8" Visibility="Collapsed"/>
                 <Grid Height="16"/>
+                <StackPanel Name="Grid_GroupOwnerSetting">
+                    <Grid Margin="0,2" Name="Grid_GroupNameSetting">
+                        <controls:SettingsCard IsClickEnabled="False" VerticalAlignment="Stretch" VerticalContentAlignment="Stretch" HorizontalAlignment="Stretch" />
+                        <Grid Height="64" Margin="18,0,18,0">
+                            <TextBlock Text="群组名称" FontFamily="HarmonyOS Sans SC" HorizontalAlignment="Left" VerticalAlignment="Center"/>
+                            <TextBox Name="TextBox_GroupNameSetting" MinWidth="160" Margin="100,0,0,0" FontFamily="HarmonyOS Sans SC" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                        </Grid>
+                    </Grid>
+                    <Grid Margin="0,2" Name="Grid_GroupDescriptionSetting">
+                        <controls:SettingsCard IsClickEnabled="False" VerticalAlignment="Stretch" VerticalContentAlignment="Stretch" HorizontalAlignment="Stretch" />
+                        <Grid Height="64" Margin="18,0,18,0">
+                            <TextBlock Text="群组描述" FontFamily="HarmonyOS Sans SC" HorizontalAlignment="Left" VerticalAlignment="Center"/>
+                            <TextBox Name="TextBox_GroupDescriptionSetting" MinWidth="160" Margin="100,0,0,0" FontFamily="HarmonyOS Sans SC" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                        </Grid>
+                    </Grid>
+                    <Grid Height="8"/>
+                </StackPanel>
+                
                 <Grid Margin="0,2" Name="Grid_DoNotDisturb">
                     <controls:SettingsCard IsClickEnabled="False" VerticalAlignment="Stretch" VerticalContentAlignment="Stretch" HorizontalAlignment="Stretch" />
                     <Grid Height="64" Margin="18,0,18,0">

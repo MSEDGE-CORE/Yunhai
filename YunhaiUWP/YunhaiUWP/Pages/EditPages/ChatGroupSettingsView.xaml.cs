@@ -51,25 +51,20 @@ namespace YunhaiUWP.Pages.EditPages
 
             if (!_isGroupType && groupInfo != null)
             {
-                var currentUserId = app.CurrentUserInfo?.UserId ?? "";
-                try
-                {
-                    var members = System.Text.Json.JsonSerializer.Deserialize<List<string>>(groupInfo.GroupMembers ?? "[]");
-                    _otherUserId = members?.FirstOrDefault(m => m != currentUserId);
-                }
-                catch { }
-                if (string.IsNullOrEmpty(_otherUserId))
-                {
-                    var contact = app.ContactInfoList?.FirstOrDefault(c => c.DisplayName == groupInfo.ChatName || c.ContactName == groupInfo.ChatName);
-                    _otherUserId = contact?.ContactId;
-                }
+                var rootFrame = Window.Current.Content as Frame;
+                var mainPage = rootFrame?.Content as MainPage;
+                var mainFrame = mainPage?.FindName("MainFrame") as Frame;
+                var navPage = mainFrame?.Content as NavPage;
+                _otherUserId = navPage?.FindOtherUserIdInGroup(_chatGroupId);
             }
 
             if (groupInfo != null)
             {
                 GroupName.Text = groupInfo.ChatName ?? "";
-                GroupKeyName.Text = groupInfo.ChatGroupKeyName ?? "";
-                GroupDescription.Text = groupInfo.ChatGroupDescription ?? "";
+                GroupKeyName.Text = "标识名：" + (groupInfo.ChatGroupKeyName ?? "");
+                GroupKeyName.Visibility = _isGroupType && !string.IsNullOrEmpty(groupInfo.ChatGroupKeyName) ? Visibility.Visible : Visibility.Collapsed;
+                GroupDescription.Text = "描述：" + (groupInfo.ChatGroupDescription ?? "");
+                GroupDescription.Visibility = _isGroupType && !string.IsNullOrEmpty(groupInfo.ChatGroupDescription) ? Visibility.Visible : Visibility.Collapsed;
                 if (groupInfo.ChatImage != null)
                     GroupImage.Source = groupInfo.ChatImage;
             }
@@ -92,8 +87,10 @@ namespace YunhaiUWP.Pages.EditPages
                     ToggleSwitch_CollapseThisGroupInChatList.IsOn = true;
                 TextBox_RemarkForGroup.Text = settings.RemarkForGroup ?? "";
                 TextBox_MyNickNameForGroup.Text = settings.MyNickName ?? "";
-                GroupKeyName.Text = settings.ChatGroupKeyName ?? "";
-                GroupDescription.Text = settings.ChatGroupDescription ?? "";
+                GroupKeyName.Text = "标识名：" + (settings.ChatGroupKeyName ?? "");
+                GroupKeyName.Visibility = _isGroupType && !string.IsNullOrEmpty(settings.ChatGroupKeyName) ? Visibility.Visible : Visibility.Collapsed;
+                GroupDescription.Text = "描述：" + (settings.ChatGroupDescription ?? "");
+                GroupDescription.Visibility = _isGroupType && !string.IsNullOrEmpty(settings.ChatGroupDescription) ? Visibility.Visible : Visibility.Collapsed;
             }
 
             UpdateVisibility();
@@ -103,8 +100,11 @@ namespace YunhaiUWP.Pages.EditPages
         {
             var groupVis = _isGroupType ? Visibility.Visible : Visibility.Collapsed;
 
-            GroupKeyName.Visibility = groupVis;
-            GroupDescription.Visibility = groupVis;
+            if (!_isGroupType)
+            {
+                GroupKeyName.Visibility = Visibility.Collapsed;
+                GroupDescription.Visibility = Visibility.Collapsed;
+            }
             Button_GoToContactDetail.Visibility = !_isGroupType ? Visibility.Visible : Visibility.Collapsed;
             Grid_DoNotDisturb.Visibility = Visibility.Visible;
             Grid_CollapseThisGroup.Visibility = _isGroupType && ToggleSwitch_DoNotDisturb.IsOn ? Visibility.Visible : Visibility.Collapsed;
