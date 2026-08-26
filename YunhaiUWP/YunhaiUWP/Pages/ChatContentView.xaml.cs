@@ -131,6 +131,11 @@ namespace YunhaiUWP.Pages
             _isActive = active;
             if (active)
                 _ = MarkVisibleMessagesAsReadAsync();
+
+            if (thisChatInfo != null)
+                TitleText.Text = thisChatInfo.ChatName ?? thisChatId;
+            else
+                TitleText.Text = thisChatId;
         }
 
         private void BuildUserNameCache()

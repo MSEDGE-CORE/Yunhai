@@ -403,5 +403,22 @@ app.MapPost("/api/getCustomizedChatGroupForUser", async (HttpContext http) =>
     return Results.Json(result);
 });
 
+app.MapPost("/api/getChatGroupDetail", async (HttpContext http) =>
+{
+    var req = await http.Request.ReadFromJsonAsync<GetChatGroupDetailRequest>();
+    if (req == null) return Results.BadRequest();
+    var result = ChatGroupStore.GetChatGroupDetail(req.UserId, req.Password, req.TargetGroupId);
+    if (result == null) return Results.StatusCode(401);
+    return Results.Json(result);
+});
+
+app.MapPost("/api/setChatGroupDetail", async (HttpContext http) =>
+{
+    var req = await http.Request.ReadFromJsonAsync<SetChatGroupDetailRequest>();
+    if (req == null) return Results.BadRequest();
+    var ok = ChatGroupStore.SetChatGroupDetail(req.UserId, req.Password, req.TargetGroupId, req.ChatGroupName, req.ChatGroupDescription);
+    return Results.Json(new { Success = ok });
+});
+
 app.Run();
 
