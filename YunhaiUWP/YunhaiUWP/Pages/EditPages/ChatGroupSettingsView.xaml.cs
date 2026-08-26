@@ -18,6 +18,7 @@ namespace YunhaiUWP.Pages.EditPages
         private string _chatGroupId;
         private bool _isGroupType;
         private bool _isOwner;
+        private bool _isAdmin;
         private string _otherUserId;
 
         public ChatGroupSettingsView()
@@ -81,6 +82,7 @@ namespace YunhaiUWP.Pages.EditPages
             if (settings != null)
             {
                 _isOwner = string.Equals(settings.MemberRole, "owner", System.StringComparison.OrdinalIgnoreCase);
+                _isAdmin = string.Equals(settings.MemberRole, "admin", System.StringComparison.OrdinalIgnoreCase);
 
                 ToggleSwitch_DoNotDisturb.IsOn = settings.DoNotDisturb >= 1;
                 if (settings.DoNotDisturb >= 2)
@@ -93,23 +95,32 @@ namespace YunhaiUWP.Pages.EditPages
                 GroupDescription.Visibility = _isGroupType && !string.IsNullOrEmpty(settings.ChatGroupDescription) ? Visibility.Visible : Visibility.Collapsed;
             }
 
+            if (_isGroupType && (_isOwner || _isAdmin))
+            {
+                var detail = await NavPage.FetchChatGroupDetailAsync(_chatGroupId);
+                if (detail != null)
+                {
+                    TextBox_GroupNameSetting.Text = detail.ChatGroupName ?? "";
+                    TextBox_GroupDescriptionSetting.Text = detail.ChatGroupDescription ?? "";
+                }
+            }
+
             UpdateVisibility();
         }
 
         private void UpdateVisibility()
         {
-            var groupVis = _isGroupType ? Visibility.Visible : Visibility.Collapsed;
-
             if (!_isGroupType)
             {
                 GroupKeyName.Visibility = Visibility.Collapsed;
                 GroupDescription.Visibility = Visibility.Collapsed;
             }
+            Grid_GroupOwnerSetting.Visibility = _isGroupType && (_isOwner || _isAdmin) ? Visibility.Visible : Visibility.Collapsed;
             Button_GoToContactDetail.Visibility = !_isGroupType ? Visibility.Visible : Visibility.Collapsed;
             Grid_DoNotDisturb.Visibility = Visibility.Visible;
             Grid_CollapseThisGroup.Visibility = _isGroupType && ToggleSwitch_DoNotDisturb.IsOn ? Visibility.Visible : Visibility.Collapsed;
-            Grid_RemarkForGroup.Visibility = groupVis;
-            Grid_MyNickNameForGroup.Visibility = groupVis;
+            Grid_RemarkForGroup.Visibility = _isGroupType ? Visibility.Visible : Visibility.Collapsed;
+            Grid_MyNickNameForGroup.Visibility = _isGroupType ? Visibility.Visible : Visibility.Collapsed;
 
             Button_DeleteChatGroup.Visibility = (_isGroupType && _isOwner) ? Visibility.Visible : Visibility.Collapsed;
             Button_LeaveChatGroup.Visibility = (_isGroupType && !_isOwner) ? Visibility.Visible : Visibility.Collapsed;
@@ -125,16 +136,35 @@ namespace YunhaiUWP.Pages.EditPages
                 doNotDisturb = ToggleSwitch_CollapseThisGroupInChatList.IsOn ? 2 : 1;
             string remark = TextBox_RemarkForGroup.Text?.Trim() ?? "";
             string myNickName = TextBox_MyNickNameForGroup.Text?.Trim() ?? "";
+            string newName = TextBox_GroupNameSetting.Text?.Trim() ?? "";
+            string newDesc = TextBox_GroupDescriptionSetting.Text?.Trim() ?? "";
 
             var success = await NavPage.CustomizeChatGroupForUserAsync(_chatGroupId, doNotDisturb: doNotDisturb, remarkForGroup: remark, myNickName: myNickName);
+
+            if (_isGroupType && (_isOwner || _isAdmin))
+            {
+                var detailSuccess = await NavPage.SetChatGroupDetailAsync(_chatGroupId, newName, newDesc);
+                if (detailSuccess)
+                {
+                    var groupInfo = app.ChatGroupInfo?.FirstOrDefault(g => g.ChatId == _chatGroupId);
+                    if (groupInfo != null)
+                    {
+                        groupInfo.ChatName = newName;
+                        groupInfo.ChatGroupDescription = newDesc;
+                    }
+                    GroupDescription.Text = "描述：" + newDesc;
+                    GroupDescription.Visibility = !string.IsNullOrEmpty(newDesc) ? Visibility.Visible : Visibility.Collapsed;
+                }
+            }
+
             if (success)
             {
                 var chatItem = app.ChatList?.FirstOrDefault(c => c.ChatId == _chatGroupId);
                 if (chatItem != null)
                 {
                     chatItem.DoNotDisturb = doNotDisturb;
-                    if (_isGroupType && !string.IsNullOrEmpty(remark))
-                        chatItem.ChatName = remark;
+                    if (_isGroupType)
+                        chatItem.ChatName = !string.IsNullOrEmpty(remark) ? remark : newName;
                 }
 
                 var navPage = GetNavPage();

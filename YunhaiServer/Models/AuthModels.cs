@@ -1105,6 +1105,9 @@ VALUES (@id,@email,@username,@hash,@salt,@iterations,@custom,@friends,@image,@ke
 // DTOs for getUserInfo
 public record GetUserInfoRequest(string UserId, string Password, string? TargetUserId, string? TargetUserEmail, string? TargetUserKeyName);
 
+public record GetChatGroupDetailRequest(string UserId, string Password, string TargetGroupId);
+public record SetChatGroupDetailRequest(string UserId, string Password, string TargetGroupId, string? ChatGroupName, string? ChatGroupDescription);
+
 public class Class_UserInfo
 {
     public string UserId { get; set; } = string.Empty;
@@ -1156,6 +1159,84 @@ public static class ChatGroupStore
     private static void EnsureInitialized() => UserStore.EnsureInitialized();
 
     private static string EncodeDbField(string? s) => UserStore.EncodeDbFieldInternal(s);
+
+    public static Dictionary<string, object>? GetChatGroupDetail(string userId, string password, string targetGroupId)
+    {
+        EnsureInitialized();
+        lock (_lock)
+        {
+            var user = UserStore.VerifyCredentialsById(userId, password);
+            if (user == null) return null;
+
+            var connString = new SqliteConnectionStringBuilder { DataSource = DbPath }.ToString();
+            using var conn = new SqliteConnection(connString);
+            conn.Open();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = "SELECT ChatGroupId,ChatGroupName,ChatGroupType,ChatGroupKeyName,ChatGroupDescription,GroupImageBase64,GroupMembers,GroupThreads FROM ChatGroups WHERE ChatGroupId=@gid LIMIT 1";
+            cmd.Parameters.AddWithValue("@gid", targetGroupId);
+            using var reader = cmd.ExecuteReader();
+            if (!reader.Read()) return null;
+
+            var decodedMembers = UserStore.DecodeDbFieldInternal(reader.GetString(6));
+            List<string> memberIds;
+            try { memberIds = System.Text.Json.JsonSerializer.Deserialize<List<string>>(decodedMembers) ?? new List<string>(); } catch { memberIds = new List<string>(); }
+
+            return new Dictionary<string, object>
+            {
+                ["ChatGroupId"] = reader.GetString(0),
+                ["ChatGroupName"] = UserStore.DecodeDbFieldInternal(reader.GetString(1)),
+                ["ChatGroupType"] = reader.GetString(2),
+                ["ChatGroupKeyName"] = UserStore.DecodeDbFieldInternal(reader.GetString(3)),
+                ["ChatGroupDescription"] = UserStore.DecodeDbFieldInternal(reader.GetString(4)),
+                ["GroupImageBase64"] = reader.GetString(5),
+                ["GroupMembers"] = memberIds
+            };
+        }
+    }
+
+    public static bool SetChatGroupDetail(string userId, string password, string targetGroupId, string? chatGroupName, string? chatGroupDescription)
+    {
+        EnsureInitialized();
+        lock (_lock)
+        {
+            var user = UserStore.VerifyCredentialsById(userId, password);
+            if (user == null) return false;
+
+            var connString = new SqliteConnectionStringBuilder { DataSource = DbPath }.ToString();
+            using var conn = new SqliteConnection(connString);
+            conn.Open();
+
+            using var roleCmd = conn.CreateCommand();
+            roleCmd.CommandText = "SELECT MemberRole FROM GroupMembers WHERE ChatGroupId=@gid AND UserId=@uid LIMIT 1";
+            roleCmd.Parameters.AddWithValue("@gid", targetGroupId);
+            roleCmd.Parameters.AddWithValue("@uid", user.UserId);
+            using var roleReader = roleCmd.ExecuteReader();
+            if (!roleReader.Read()) return false;
+            var role = roleReader.GetString(0);
+            if (role != "owner" && role != "admin") return false;
+            roleReader.Close();
+
+            if (chatGroupName != null)
+            {
+                using var updName = conn.CreateCommand();
+                updName.CommandText = "UPDATE ChatGroups SET ChatGroupName=@val WHERE ChatGroupId=@gid";
+                updName.Parameters.AddWithValue("@val", EncodeDbField(chatGroupName));
+                updName.Parameters.AddWithValue("@gid", targetGroupId);
+                updName.ExecuteNonQuery();
+            }
+
+            if (chatGroupDescription != null)
+            {
+                using var updDesc = conn.CreateCommand();
+                updDesc.CommandText = "UPDATE ChatGroups SET ChatGroupDescription=@val WHERE ChatGroupId=@gid";
+                updDesc.Parameters.AddWithValue("@val", EncodeDbField(chatGroupDescription));
+                updDesc.Parameters.AddWithValue("@gid", targetGroupId);
+                updDesc.ExecuteNonQuery();
+            }
+
+            return true;
+        }
+    }
 
     public static (bool success, string groupId) CreateChatGroup(string userId, string password, string groupName, string groupDescription, string groupMembersJson)
     {

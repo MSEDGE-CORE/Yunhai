@@ -451,8 +451,11 @@ namespace YunhaiUWP.Pages
 
         internal record CustomizedChatGroupDto { public bool ShowOnTop { get; set; } public int DoNotDisturb { get; set; } public string RemarkForGroup { get; set; } public string MyNickName { get; set; } public string MemberRole { get; set; } public string ChatGroupKeyName { get; set; } public string ChatGroupDescription { get; set; } }
 
+        internal record ChatGroupDetailDto { public string ChatGroupId { get; set; } public string ChatGroupName { get; set; } public string ChatGroupType { get; set; } public string ChatGroupKeyName { get; set; } public string ChatGroupDescription { get; set; } public string GroupImageBase64 { get; set; } public List<string> GroupMembers { get; set; } }
+
         private Dictionary<string, int> _cachedDoNotDisturb = new Dictionary<string, int>();
         private Dictionary<string, string> _cachedMyNickName = new Dictionary<string, string>();
+        private Dictionary<string, string> _cachedRemarkForGroup = new Dictionary<string, string>();
         private Dictionary<string, List<Class_ChatMessage>> _cachedMessagesPerGroup = new Dictionary<string, List<Class_ChatMessage>>();
 
         internal static async Task<CustomizedChatGroupDto> FetchCustomizedChatGroupAsync(string targetGroupId)
@@ -488,6 +491,82 @@ namespace YunhaiUWP.Pages
             {
                 Debug.WriteLine("FetchCustomizedChatGroupAsync error: " + ex);
                 return null;
+            }
+        }
+
+        internal static async Task<ChatGroupDetailDto> FetchChatGroupDetailAsync(string targetGroupId)
+        {
+            try
+            {
+                var app = Application.Current as App;
+                if (app?.CurrentUserInfo == null) return null;
+                string storedPwd = string.Empty;
+                try { if (!string.IsNullOrEmpty(app.CurrentUserInfo.UserEmail)) { var vault = new Windows.Security.Credentials.PasswordVault(); try { var cred = vault.Retrieve("YunhaiUWP", app.CurrentUserInfo.UserEmail); cred?.RetrievePassword(); storedPwd = cred?.Password ?? string.Empty; } catch { } } }
+                catch { }
+                if (string.IsNullOrEmpty(storedPwd)) storedPwd = app.CurrentUserInfo.UserPassword ?? string.Empty;
+
+                var local = Windows.Storage.ApplicationData.Current.LocalSettings;
+                var server = local.Values.ContainsKey("serverAddress") ? local.Values["serverAddress"] as string : "https://127.0.0.1:5001";
+                if (string.IsNullOrWhiteSpace(server)) server = "https://127.0.0.1:5001";
+                if (!server.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) return null;
+
+                var handler = new System.Net.Http.HttpClientHandler();
+                handler.ServerCertificateCustomValidationCallback = System.Net.Http.HttpClientHandler.DangerousAcceptAnyServerCertificateValidator;
+                using var http = new System.Net.Http.HttpClient(handler);
+                var url = server.TrimEnd('/') + "/api/getChatGroupDetail";
+                var req = new { UserId = app.CurrentUserInfo.UserId ?? string.Empty, Password = storedPwd, TargetGroupId = targetGroupId };
+                var json = System.Text.Json.JsonSerializer.Serialize(req, new System.Text.Json.JsonSerializerOptions { PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase });
+                using var content = new System.Net.Http.StringContent(json, System.Text.Encoding.UTF8, "application/json");
+                var resp = await http.PostAsync(url, content).ConfigureAwait(false);
+                if (!resp.IsSuccessStatusCode) return null;
+                var respText = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
+                try { return System.Text.Json.JsonSerializer.Deserialize<ChatGroupDetailDto>(respText); }
+                catch (Exception ex) { Debug.WriteLine("FetchChatGroupDetailAsync parse error: " + ex); return null; }
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("FetchChatGroupDetailAsync error: " + ex);
+                return null;
+            }
+        }
+
+        internal static async Task<bool> SetChatGroupDetailAsync(string targetGroupId, string chatGroupName, string chatGroupDescription)
+        {
+            try
+            {
+                var app = Application.Current as App;
+                if (app?.CurrentUserInfo == null) return false;
+                string storedPwd = string.Empty;
+                try { if (!string.IsNullOrEmpty(app.CurrentUserInfo.UserEmail)) { var vault = new Windows.Security.Credentials.PasswordVault(); try { var cred = vault.Retrieve("YunhaiUWP", app.CurrentUserInfo.UserEmail); cred?.RetrievePassword(); storedPwd = cred?.Password ?? string.Empty; } catch { } } }
+                catch { }
+                if (string.IsNullOrEmpty(storedPwd)) storedPwd = app.CurrentUserInfo.UserPassword ?? string.Empty;
+
+                var local = Windows.Storage.ApplicationData.Current.LocalSettings;
+                var server = local.Values.ContainsKey("serverAddress") ? local.Values["serverAddress"] as string : "https://127.0.0.1:5001";
+                if (string.IsNullOrWhiteSpace(server)) server = "https://127.0.0.1:5001";
+                if (!server.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) return false;
+
+                var handler = new System.Net.Http.HttpClientHandler();
+                handler.ServerCertificateCustomValidationCallback = System.Net.Http.HttpClientHandler.DangerousAcceptAnyServerCertificateValidator;
+                using var http = new System.Net.Http.HttpClient(handler);
+                var url = server.TrimEnd('/') + "/api/setChatGroupDetail";
+                var req = new { UserId = app.CurrentUserInfo.UserId ?? string.Empty, Password = storedPwd, TargetGroupId = targetGroupId, ChatGroupName = chatGroupName, ChatGroupDescription = chatGroupDescription };
+                var json = System.Text.Json.JsonSerializer.Serialize(req, new System.Text.Json.JsonSerializerOptions { PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase });
+                using var content = new System.Net.Http.StringContent(json, System.Text.Encoding.UTF8, "application/json");
+                var resp = await http.PostAsync(url, content).ConfigureAwait(false);
+                if (!resp.IsSuccessStatusCode) return false;
+                var respText = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
+                try
+                {
+                    using var doc = System.Text.Json.JsonDocument.Parse(respText);
+                    return doc.RootElement.TryGetProperty("Success", out var prop) && prop.GetBoolean();
+                }
+                catch { return false; }
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("SetChatGroupDetailAsync error: " + ex);
+                return false;
             }
         }
 
@@ -1016,6 +1095,7 @@ namespace YunhaiUWP.Pages
              _cachedGroupInfo.Remove(groupId);
              _cachedDoNotDisturb.Remove(groupId);
              _cachedMyNickName.Remove(groupId);
+             _cachedRemarkForGroup.Remove(groupId);
 
             try { await App.SaveChatListLocallyAsync(app.CurrentUserInfo.UserId, app.ChatList, app.ChatGroupInfo); }
             catch (Exception ex) { Debug.WriteLine("DeleteChatListItem save error: " + ex); }
@@ -1579,6 +1659,8 @@ namespace YunhaiUWP.Pages
                                                     _cachedDoNotDisturb[gid] = settings?.DoNotDisturb ?? 0;
                                                     if (!string.IsNullOrEmpty(settings?.MyNickName))
                                                         _cachedMyNickName[gid] = settings.MyNickName;
+                                                    if (settings?.RemarkForGroup != null)
+                                                        _cachedRemarkForGroup[gid] = settings.RemarkForGroup;
                                                 }
                                                 catch { _cachedDoNotDisturb[gid] = 0; }
                                             }
@@ -1616,6 +1698,16 @@ namespace YunhaiUWP.Pages
                                                                     existing.ChatName = contact.DisplayName;
                                                                 existing.ContactId = otherId;
                                                             }
+                                                        }
+
+                                                        if (msg.ToChatGroupType == "Group" && !string.IsNullOrEmpty(msg.ToChatGroupName))
+                                                        {
+                                                            var groupInfo = app4.ChatGroupInfo.FirstOrDefault(g => g.ChatId == msg.ToChatGroupId);
+                                                            if (groupInfo != null && groupInfo.ChatName != msg.ToChatGroupName)
+                                                                groupInfo.ChatName = msg.ToChatGroupName;
+                                                            var hasRemark = _cachedRemarkForGroup.ContainsKey(msg.ToChatGroupId) && !string.IsNullOrEmpty(_cachedRemarkForGroup[msg.ToChatGroupId]);
+                                                            if (!hasRemark && existing.ChatName != msg.ToChatGroupName)
+                                                                existing.ChatName = msg.ToChatGroupName;
                                                         }
 
                                                         if (msg.MessageSentUtc > existing.RecentMsgUtc)
@@ -1850,6 +1942,7 @@ namespace YunhaiUWP.Pages
                 _cachedGroupInfo.Clear();
                 _cachedDoNotDisturb.Clear();
                 _cachedMyNickName.Clear();
+                _cachedRemarkForGroup.Clear();
                 _cachedMessagesPerGroup.Clear();
                 _seenMessageIds.Clear();
             }
