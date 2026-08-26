@@ -39,12 +39,12 @@
                             </ListView.Transitions>
                             <ListView.ItemContainerTransitions>
                                 <TransitionCollection>
-                                    <RepositionThemeTransition IsStaggeringEnabled="True"/>
+                                    <RepositionThemeTransition IsStaggeringEnabled="False"/>
                                 </TransitionCollection>
                             </ListView.ItemContainerTransitions>
                             <ListView.ItemTemplate>
                                 <DataTemplate x:DataType="local:Class_ChatList">
-                                    <Grid Height="64" Visibility="{Binding ShowInList, Converter={StaticResource BoolToVisibilityConverter}, Mode=OneWay}">
+                                    <Grid Background="Transparent" Height="64" Visibility="{Binding ShowInList, Converter={StaticResource BoolToVisibilityConverter}, Mode=OneWay}">
 
                                         <Grid Width="40" Height="40" CornerRadius="20" HorizontalAlignment="Left" VerticalAlignment="Center" >
                                             <Image Source="{Binding ChatImage}" Width="40" Height="40" Stretch="Uniform" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="0,0,0,0"/>
@@ -54,7 +54,20 @@
                                         <TextBlock Text="{Binding RecentTime}" FontFamily="HarmonyOS Sans SC" FontSize="12" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,14,8,0" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
                                         <muxc:InfoBadge Visibility="{Binding ShowValueBadge, Mode=OneWay}" Style="{StaticResource AttentionValueInfoBadgeStyle}" Value="{Binding UnreadMsgCount, Mode=OneWay}" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,20,8,0" FontFamily="HarmonyOS Sans SC" />
                                         <muxc:InfoBadge Visibility="{Binding ShowDotBadge, Mode=OneWay}" Style="{StaticResource AttentionDotInfoBadgeStyle}" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,20,8,0" />
-
+                                        <Grid.ContextFlyout>
+                                            <MenuFlyout>
+                                                <MenuFlyoutItem FontFamily="HarmonyOS Sans SC" Text="标为已读" Click="Menu_MarkChatListAsRead_Click">
+                                                    <MenuFlyoutItem.Icon>
+                                                        <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE73A;" />
+                                                    </MenuFlyoutItem.Icon>
+                                                </MenuFlyoutItem>
+                                                <MenuFlyoutItem FontFamily="HarmonyOS Sans SC" Text="删除" Click="Menu_DeleteChatListItem_Click">
+                                                    <MenuFlyoutItem.Icon>
+                                                        <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE74D;" />
+                                                    </MenuFlyoutItem.Icon>
+                                                </MenuFlyoutItem>
+                                            </MenuFlyout>
+                                        </Grid.ContextFlyout>
                                     </Grid>
                                 </DataTemplate>
                             </ListView.ItemTemplate>
@@ -126,7 +139,7 @@
                             </ListView.Transitions>
                             <ListView.ItemContainerTransitions>
                                 <TransitionCollection>
-                                    <RepositionThemeTransition IsStaggeringEnabled="True"/>
+                                    <RepositionThemeTransition IsStaggeringEnabled="False"/>
                                 </TransitionCollection>
                             </ListView.ItemContainerTransitions>
                             <ListView.Header>

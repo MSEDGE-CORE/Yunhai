@@ -277,7 +277,12 @@ namespace YunhaiUWP.Pages
 
         private void Button_GoToChat_Click(object sender, RoutedEventArgs e)
         {
-
+            if (string.IsNullOrEmpty(UserIdOnDisplay)) return;
+            var rootFrame = Window.Current.Content as Frame;
+            var mainPage = rootFrame?.Content as MainPage;
+            var mainFrame = mainPage?.FindName("MainFrame") as Frame;
+            var navPage = mainFrame?.Content as NavPage;
+            navPage?.ContentContainerNavigator(typeof(ChatContentView), "GroupId");
         }
 
         private void Button_GoToCall_Click(object sender, RoutedEventArgs e)

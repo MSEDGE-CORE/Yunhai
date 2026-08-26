@@ -18,7 +18,7 @@
 
     <Grid>
         <ListView Name="ChatContent_ListView"
-                  Padding="0,90,0,0" Margin="0,0,0,0"
+                  Padding="0,100,0,0" Margin="0,0,0,0"
                   ScrollViewer.VerticalScrollBarVisibility="Hidden"
                   SelectionMode="None"
                   IsItemClickEnabled="False"
@@ -50,6 +50,7 @@
 
             <ListView.ItemContainerTransitions>
                 <TransitionCollection>
+                    <RepositionThemeTransition IsStaggeringEnabled="False"/>
                 </TransitionCollection>
             </ListView.ItemContainerTransitions>
             <ListView.ItemTemplate>

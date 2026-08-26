@@ -155,6 +155,20 @@ namespace YunhaiUWP
     }
 
 
+    public class Class_ChatMessageDto
+    {
+        public string MessageId { get; set; }
+        public long MessageSentUtc { get; set; }
+        public string FromUserId { get; set; }
+        public string ToChatGroupId { get; set; }
+        public string MessageType { get; set; }
+        public string MessageContentJson { get; set; }
+        public string MessageQuoteMessageId { get; set; }
+        public string MessageStatus { get; set; }
+        public string ReadMembers { get; set; }
+        public string ToGroupThreadId { get; set; }
+    }
+
     public class Class_ChatMessage : INotifyPropertyChanged
     {
         public event PropertyChangedEventHandler PropertyChanged;
@@ -485,6 +499,77 @@ namespace YunhaiUWP
                 Debug.WriteLine($"LoadContactsLocallyAsync error: {ex}");
                 return null;
             }
+        }
+
+        public static async Task SaveChatContentLocallyAsync(string userId, string groupId, List<Class_ChatMessage> messages)
+        {
+            if (string.IsNullOrEmpty(userId) || string.IsNullOrEmpty(groupId) || messages == null) return;
+            try
+            {
+                var dtoList = messages.Where(m => !m.IsSpacer).Select(m => new Class_ChatMessageDto
+                {
+                    MessageId = m.MessageId ?? string.Empty,
+                    MessageSentUtc = m.MessageSentUtc,
+                    FromUserId = m.FromUserId ?? string.Empty,
+                    ToChatGroupId = m.ToChatGroupId ?? string.Empty,
+                    MessageType = m.MessageType ?? "Text",
+                    MessageContentJson = m.MessageContentJson ?? string.Empty,
+                    MessageQuoteMessageId = m.MessageQuoteMessageId ?? string.Empty,
+                    MessageStatus = m.MessageStatus ?? "sent",
+                    ReadMembers = m.ReadMembers ?? "[]",
+                    ToGroupThreadId = m.ToGroupThreadId ?? string.Empty
+                }).ToList();
+                var json = System.Text.Json.JsonSerializer.Serialize(dtoList, _pascalCaseOptions);
+                var userFolder = await ApplicationData.Current.LocalFolder.CreateFolderAsync(userId, CreationCollisionOption.OpenIfExists);
+                var contentFolder = await userFolder.CreateFolderAsync("ChatContent", CreationCollisionOption.OpenIfExists);
+                var file = await contentFolder.CreateFileAsync(groupId + ".json", CreationCollisionOption.ReplaceExisting);
+                await FileIO.WriteTextAsync(file, json);
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"SaveChatContentLocallyAsync error: {ex}");
+            }
+        }
+
+        public static async Task<Dictionary<string, List<Class_ChatMessage>>> LoadAllChatContentLocallyAsync(string userId, List<string> groupIds)
+        {
+            var result = new Dictionary<string, List<Class_ChatMessage>>();
+            if (string.IsNullOrEmpty(userId) || groupIds == null) return result;
+            try
+            {
+                var userFolder = await ApplicationData.Current.LocalFolder.GetFolderAsync(userId);
+                var contentFolder = await userFolder.GetFolderAsync("ChatContent");
+                foreach (var gid in groupIds)
+                {
+                    try
+                    {
+                        var file = await contentFolder.GetFileAsync(gid + ".json");
+                        var json = await FileIO.ReadTextAsync(file);
+                        if (string.IsNullOrEmpty(json)) continue;
+                        var dtoList = System.Text.Json.JsonSerializer.Deserialize<List<Class_ChatMessageDto>>(json, _pascalCaseOptions);
+                        if (dtoList == null) continue;
+                        var msgs = dtoList.Select(d => new Class_ChatMessage
+                        {
+                            MessageId = d.MessageId ?? string.Empty,
+                            MessageSentUtc = d.MessageSentUtc,
+                            FromUserId = d.FromUserId ?? string.Empty,
+                            ToChatGroupId = d.ToChatGroupId ?? string.Empty,
+                            MessageType = d.MessageType ?? "Text",
+                            MessageContentJson = d.MessageContentJson ?? string.Empty,
+                            MessageQuoteMessageId = d.MessageQuoteMessageId ?? string.Empty,
+                            MessageStatus = d.MessageStatus ?? "sent",
+                            ReadMembers = d.ReadMembers ?? "[]",
+                            ToGroupThreadId = d.ToGroupThreadId ?? string.Empty
+                        }).ToList();
+                        result[gid] = msgs;
+                    }
+                    catch (FileNotFoundException) { }
+                    catch (Exception ex) { Debug.WriteLine($"LoadChatContentLocallyAsync [{gid}] error: {ex}"); }
+                }
+            }
+            catch (FileNotFoundException) { }
+            catch (Exception ex) { Debug.WriteLine($"LoadAllChatContentLocallyAsync error: {ex}"); }
+            return result;
         }
 
         public static async Task<BitmapImage> Base64ToBitmapImageAsync(string base64)

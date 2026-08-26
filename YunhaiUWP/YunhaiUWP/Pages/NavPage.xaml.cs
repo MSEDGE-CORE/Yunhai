@@ -883,6 +883,130 @@ namespace YunhaiUWP.Pages
             }
         }
 
+        private Class_ChatList GetChatListFromContextFlyout(object sender)
+        {
+            var menuItem = sender as MenuFlyoutItem;
+            if (menuItem == null) return null;
+            try
+            {
+                var flyout = menuItem.Parent as MenuFlyout;
+                if (flyout?.Target is FrameworkElement fe && fe.DataContext is Class_ChatList item) return item;
+            }
+            catch { }
+            try
+            {
+                if (menuItem.DataContext is Class_ChatList item2) return item2;
+            }
+            catch { }
+            return null;
+        }
+
+        private async void Menu_MarkChatListAsRead_Click(object sender, RoutedEventArgs e)
+        {
+            var item = GetChatListFromContextFlyout(sender);
+            if (item == null) return;
+            var app = Application.Current as App;
+            if (app?.CurrentUserInfo == null) return;
+
+            var groupId = item.ChatId;
+            if (_cachedMessagesPerGroup.TryGetValue(groupId, out var msgs))
+            {
+                var unreadMsgs = msgs.Where(m =>
+                    m.MessageStatus != "recalled" && m.MessageStatus != "deleted" &&
+                    m.FromUserId != app.CurrentUserInfo.UserId &&
+                    (m.ReadMembers == null || !m.ReadMembers.Contains(app.CurrentUserInfo.UserId))).ToList();
+
+                if (unreadMsgs.Count > 0)
+                {
+                    string storedPwd = string.Empty;
+                    try { if (!string.IsNullOrEmpty(app.CurrentUserInfo.UserEmail)) { var vault = new Windows.Security.Credentials.PasswordVault(); try { var cred = vault.Retrieve("YunhaiUWP", app.CurrentUserInfo.UserEmail); cred?.RetrievePassword(); storedPwd = cred?.Password ?? string.Empty; } catch { } } }
+                    catch { }
+                    if (string.IsNullOrEmpty(storedPwd)) storedPwd = app.CurrentUserInfo.UserPassword ?? string.Empty;
+
+                    var local = Windows.Storage.ApplicationData.Current.LocalSettings;
+                    var server = local.Values.ContainsKey("serverAddress") ? local.Values["serverAddress"] as string : "https://127.0.0.1:5001";
+                    if (string.IsNullOrWhiteSpace(server)) server = "https://127.0.0.1:5001";
+
+                    var handler = new System.Net.Http.HttpClientHandler();
+                    handler.ServerCertificateCustomValidationCallback = System.Net.Http.HttpClientHandler.DangerousAcceptAnyServerCertificateValidator;
+                    using var http = new System.Net.Http.HttpClient(handler);
+                    var url = server.TrimEnd('/') + "/api/setMessageRead";
+                    var camelCase = new System.Text.Json.JsonSerializerOptions { PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase };
+
+                    foreach (var msg in unreadMsgs)
+                    {
+                        try
+                        {
+                            var req = new { UserId = app.CurrentUserInfo.UserId ?? string.Empty, Password = storedPwd, MessageId = msg.MessageId };
+                            var json = System.Text.Json.JsonSerializer.Serialize(req, camelCase);
+                            using var content = new System.Net.Http.StringContent(json, System.Text.Encoding.UTF8, "application/json");
+                            await http.PostAsync(url, content);
+                        }
+                        catch { }
+                    }
+                }
+            }
+
+            item.UnreadMsgCount = 0;
+            try { await App.SaveChatListLocallyAsync(app.CurrentUserInfo.UserId, app.ChatList, app.ChatGroupInfo); }
+            catch (Exception ex) { Debug.WriteLine("MarkChatListAsRead save error: " + ex); }
+        }
+
+        private async void Menu_DeleteChatListItem_Click(object sender, RoutedEventArgs e)
+        {
+            var item = GetChatListFromContextFlyout(sender);
+            if (item == null) return;
+            var app = Application.Current as App;
+            if (app?.CurrentUserInfo == null) return;
+
+            var dlg = new ContentDialog
+            {
+                Title = "删除 " + (item.ChatName ?? item.ChatId),
+                Content = "删除后聊天记录将从本地移除",
+                CloseButtonText = "取消",
+                SecondaryButtonText = "删除"
+            };
+            var result = await dlg.ShowAsync();
+            if (result != ContentDialogResult.Secondary) return;
+
+            var groupId = item.ChatId;
+
+            var bkgList = (Application.Current as App).BkgChatList;
+            for (int i = bkgList.Count - 1; i >= 0; i--)
+            {
+                var item2 = bkgList[i];
+                if (item2.ChatId == groupId)
+                {
+                    if (ContentContainer.Children.Count != 0 &&
+                        ((ContentContainer.Children[0] as Frame)?.Content as ChatContentView)?.thisChatId == groupId)
+                    {
+                        ContentContainer.Children.RemoveAt(0);
+                        bkgList[i] = null;
+                        bkgList.RemoveAt(i);
+                    }
+                }
+            }
+
+            app.ChatList.Remove(item);
+            var groupInfo = app.ChatGroupInfo.FirstOrDefault(g => g.ChatId == groupId);
+            if (groupInfo != null) app.ChatGroupInfo.Remove(groupInfo);
+            _cachedMessagesPerGroup.Remove(groupId);
+            _cachedGroupInfo.Remove(groupId);
+            _cachedDoNotDisturb.Remove(groupId);
+
+            try { await App.SaveChatListLocallyAsync(app.CurrentUserInfo.UserId, app.ChatList, app.ChatGroupInfo); }
+            catch (Exception ex) { Debug.WriteLine("DeleteChatListItem save error: " + ex); }
+
+            try
+            {
+                var userFolder = await Windows.Storage.ApplicationData.Current.LocalFolder.GetFolderAsync(app.CurrentUserInfo.UserId);
+                var contentFolder = await userFolder.GetFolderAsync("ChatContent");
+                var file = await contentFolder.GetFileAsync(groupId + ".json");
+                await file.DeleteAsync();
+            }
+            catch { }
+        }
+
         public void Menu_AddFriend_Click(object sender, RoutedEventArgs e)
         {
             ContentContainerNavigator(typeof(NewContactPages.SearchForUser), "");
@@ -1456,12 +1580,20 @@ namespace YunhaiUWP.Pages
                                                     if (insertAt > idx) insertAt--;
                                                     if (insertAt != idx)
                                                     {
+                                                        bool isSelected = false;
+                                                        if(ChatList_ListView.SelectedIndex == idx)
+                                                        {
+                                                            isSelected = true;
+                                                        }
                                                         app4.ChatList.RemoveAt(idx);
                                                         app4.ChatList.Insert(insertAt, item);
+                                                        if(isSelected)
+                                                        {
+                                                            ChatList_ListView.SelectedIndex = 0;
+                                                        }
                                                     }
                                                 }
 
-                                                if (app4.ChatList.Count > 0) app4.ChatList.Move(0, 0);
                                                 tcs4.TrySetResult(true);
                                             }
                                             catch (Exception ex4)
@@ -1515,6 +1647,20 @@ namespace YunhaiUWP.Pages
 
                                         try
                                         {
+                                            var appSave2 = Application.Current as App;
+                                            if (appSave2?.CurrentUserInfo != null)
+                                            {
+                                                foreach (var gid in allNewClassMsgs.Select(m => m.ToChatGroupId).Distinct())
+                                                {
+                                                    if (_cachedMessagesPerGroup.TryGetValue(gid, out var cacheMsgs))
+                                                        await App.SaveChatContentLocallyAsync(appSave2.CurrentUserInfo.UserId, gid, cacheMsgs).ConfigureAwait(false);
+                                                }
+                                            }
+                                        }
+                                        catch (Exception exSave2) { Debug.WriteLine("SaveChatContentLocally error: " + exSave2); }
+
+                                        try
+                                        {
                                             var appBkg = Application.Current as App;
                                             if (appBkg?.BkgChatList != null && appBkg.BkgChatList.Count > 0 && allNewClassMsgs.Count > 0)
                                             {
@@ -1536,14 +1682,6 @@ namespace YunhaiUWP.Pages
 
                                     // 更新已处理的最大消息时间戳
                                     _lastMessageUtc = messages.Max(m => m.MessageSentUtc);
-
-                                    await Dispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Normal, () =>
-                                    {
-                                        if ((Application.Current as App).ChatList.Count > 0)
-                                        {
-                                            (Application.Current as App).ChatList.Move(0, 0);
-                                        }
-                                    });
                                 }
                             }
                             catch (Exception exMsg)
@@ -1772,6 +1910,12 @@ namespace YunhaiUWP.Pages
                 return;
             }
 
+            foreach (var child in ContentContainer.Children.ToList())
+            {
+                var cv = (child as Frame)?.Content as ChatContentView;
+                if (cv != null) cv.SetActive(false);
+            }
+
             if (ContentContainer.Children.Count == 0 && ActualWidth < 700)
             {
                 ContentOutline.Opacity = 1;
@@ -1782,7 +1926,6 @@ namespace YunhaiUWP.Pages
             while (ContentContainer.Children.Count > 0 && PageType != typeof(ChatContentView))
             {
                 var currentContent = ContentContainer.Children[0] as Frame;
-                (currentContent?.Content as ChatContentView)?.SetActive(false);
                 if (currentContent.Content.GetType() != typeof(ChatContentView))
                 {
                     ContentContainer.Children.RemoveAt(0);
@@ -1801,11 +1944,20 @@ namespace YunhaiUWP.Pages
                     ContactList_ListView.SelectedIndex = -1;
                     if (OnBkgChatItem.ChatId == str)
                     {
-                        if (ContentContainer.Children.Count() != 0 && ((ContentContainer.Children[0] as Frame).Content as ChatContentView).thisChatId != str)
+                        if (ContentContainer.Children.Count() != 0 && ((ContentContainer.Children[0] as Frame)?.Content as ChatContentView)?.thisChatId != str)
                         {
                             while (ContentContainer.Children.Count > 0)
                             {
-                                ContentContainer.Children.RemoveAt(0);
+                                var currentContent = ContentContainer.Children[0] as Frame;
+                                if (currentContent.Content.GetType() != typeof(ChatContentView))
+                                {
+                                    ContentContainer.Children.RemoveAt(0);
+                                    currentContent = null;
+                                }
+                                else
+                                {
+                                    ContentContainer.Children.RemoveAt(0);
+                                }
                             }
                             ContentContainer.Children.Add(OnBkgChatItem.frame);
                         }
@@ -1826,7 +1978,19 @@ namespace YunhaiUWP.Pages
                     }
                 }
 
-
+                while (ContentContainer.Children.Count > 0)
+                {
+                    var currentContent = ContentContainer.Children[0] as Frame;
+                    if (currentContent.Content.GetType() != typeof(ChatContentView))
+                    {
+                        ContentContainer.Children.RemoveAt(0);
+                        currentContent = null;
+                    }
+                    else
+                    {
+                        ContentContainer.Children.RemoveAt(0);
+                    }
+                }
 
                 //新增Frame
                 Class_BackgroundChatInfo ContentChatInfo = new Class_BackgroundChatInfo { ChatId = str, frame = new Frame() };
@@ -1913,9 +2077,21 @@ namespace YunhaiUWP.Pages
 
         private async void LoadChatAndContactViews()
         {
-            //根据新消息，整理recent时间到ChatList。
-            //
-
+            var app = Application.Current as App;
+            if (app?.CurrentUserInfo != null && app.ChatList != null)
+            {
+                var groupIds = app.ChatList.Select(c => c.ChatId).Where(id => !string.IsNullOrEmpty(id)).ToList();
+                if (groupIds.Count > 0)
+                {
+                    try
+                    {
+                        var loaded = await App.LoadAllChatContentLocallyAsync(app.CurrentUserInfo.UserId, groupIds);
+                        foreach (var kv in loaded)
+                            _cachedMessagesPerGroup[kv.Key] = kv.Value;
+                    }
+                    catch (Exception ex) { Debug.WriteLine("LoadChatContentLocally error: " + ex); }
+                }
+            }
 
             Menu2_MyAccount.Text = (Application.Current as App).CurrentUserInfo.UserName;
             Menu_MyAccount.Text = (Application.Current as App).CurrentUserInfo.UserName;
