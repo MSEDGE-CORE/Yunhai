@@ -403,8 +403,8 @@ namespace YunhaiUWP.Pages
                 if (string.IsNullOrEmpty(storedPwd)) storedPwd = app.CurrentUserInfo.UserPassword ?? string.Empty;
 
                 var local = Windows.Storage.ApplicationData.Current.LocalSettings;
-                var server = local.Values.ContainsKey("serverAddress") ? local.Values["serverAddress"] as string : "https://127.0.0.1:68101";
-                if (string.IsNullOrWhiteSpace(server)) server = "https://127.0.0.1:68101";
+                var server = local.Values.ContainsKey("serverAddress") ? local.Values["serverAddress"] as string : "https://127.0.0.1:6101";
+                if (string.IsNullOrWhiteSpace(server)) server = "https://127.0.0.1:6101";
                 if (!server.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) return string.Empty;
 
                 var handler = new System.Net.Http.HttpClientHandler();
@@ -470,8 +470,8 @@ namespace YunhaiUWP.Pages
                 if (string.IsNullOrEmpty(storedPwd)) storedPwd = app.CurrentUserInfo.UserPassword ?? string.Empty;
 
                 var local = Windows.Storage.ApplicationData.Current.LocalSettings;
-                var server = local.Values.ContainsKey("serverAddress") ? local.Values["serverAddress"] as string : "https://127.0.0.1:68101";
-                if (string.IsNullOrWhiteSpace(server)) server = "https://127.0.0.1:68101";
+                var server = local.Values.ContainsKey("serverAddress") ? local.Values["serverAddress"] as string : "https://127.0.0.1:6101";
+                if (string.IsNullOrWhiteSpace(server)) server = "https://127.0.0.1:6101";
                 if (!server.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) return null;
 
                 var handler = new System.Net.Http.HttpClientHandler();
@@ -621,8 +621,8 @@ namespace YunhaiUWP.Pages
                 if (string.IsNullOrEmpty(storedPwd)) storedPwd = app.CurrentUserInfo.UserPassword ?? string.Empty;
 
                 var local = Windows.Storage.ApplicationData.Current.LocalSettings;
-                var server = local.Values.ContainsKey("serverAddress") ? local.Values["serverAddress"] as string : "https://127.0.0.1:68101";
-                if (string.IsNullOrWhiteSpace(server)) server = "https://127.0.0.1:68101";
+                var server = local.Values.ContainsKey("serverAddress") ? local.Values["serverAddress"] as string : "https://127.0.0.1:6101";
+                if (string.IsNullOrWhiteSpace(server)) server = "https://127.0.0.1:6101";
                 if (!server.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) return string.Empty;
 
                 var handler = new System.Net.Http.HttpClientHandler();
@@ -658,8 +658,8 @@ namespace YunhaiUWP.Pages
                 if (string.IsNullOrEmpty(storedPwd)) storedPwd = app.CurrentUserInfo.UserPassword ?? string.Empty;
 
                 var local = Windows.Storage.ApplicationData.Current.LocalSettings;
-                var server = local.Values.ContainsKey("serverAddress") ? local.Values["serverAddress"] as string : "https://127.0.0.1:68101";
-                if (string.IsNullOrWhiteSpace(server)) server = "https://127.0.0.1:68101";
+                var server = local.Values.ContainsKey("serverAddress") ? local.Values["serverAddress"] as string : "https://127.0.0.1:6101";
+                if (string.IsNullOrWhiteSpace(server)) server = "https://127.0.0.1:6101";
                 if (!server.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) return new List<ContactRequestDto>();
 
                 var handler = new System.Net.Http.HttpClientHandler();
@@ -696,8 +696,8 @@ namespace YunhaiUWP.Pages
                 if (string.IsNullOrEmpty(storedPwd)) storedPwd = app.CurrentUserInfo.UserPassword ?? string.Empty;
 
                 var local = Windows.Storage.ApplicationData.Current.LocalSettings;
-                var server = local.Values.ContainsKey("serverAddress") ? local.Values["serverAddress"] as string : "https://127.0.0.1:68101";
-                if (string.IsNullOrWhiteSpace(server)) server = "https://127.0.0.1:68101";
+                var server = local.Values.ContainsKey("serverAddress") ? local.Values["serverAddress"] as string : "https://127.0.0.1:6101";
+                if (string.IsNullOrWhiteSpace(server)) server = "https://127.0.0.1:6101";
                 if (!server.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) return new List<GroupInvitationDto>();
 
                 var handler = new System.Net.Http.HttpClientHandler();
@@ -738,8 +738,8 @@ namespace YunhaiUWP.Pages
                 if (string.IsNullOrEmpty(storedPwd)) storedPwd = app.CurrentUserInfo.UserPassword ?? string.Empty;
 
                 var local = Windows.Storage.ApplicationData.Current.LocalSettings;
-                var server = local.Values.ContainsKey("serverAddress") ? local.Values["serverAddress"] as string : "https://127.0.0.1:68101";
-                if (string.IsNullOrWhiteSpace(server)) server = "https://127.0.0.1:68101";
+                var server = local.Values.ContainsKey("serverAddress") ? local.Values["serverAddress"] as string : "https://127.0.0.1:6101";
+                if (string.IsNullOrWhiteSpace(server)) server = "https://127.0.0.1:6101";
                 if (!server.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) return new List<ChatMessageDto>();
 
                 var handler = new System.Net.Http.HttpClientHandler();
@@ -774,8 +774,8 @@ namespace YunhaiUWP.Pages
                 if (string.IsNullOrEmpty(storedPwd)) storedPwd = app.CurrentUserInfo.UserPassword ?? string.Empty;
 
                 var local = Windows.Storage.ApplicationData.Current.LocalSettings;
-                var server = local.Values.ContainsKey("serverAddress") ? local.Values["serverAddress"] as string : "https://127.0.0.1:68101";
-                if (string.IsNullOrWhiteSpace(server)) server = "https://127.0.0.1:68101";
+                var server = local.Values.ContainsKey("serverAddress") ? local.Values["serverAddress"] as string : "https://127.0.0.1:6101";
+                if (string.IsNullOrWhiteSpace(server)) server = "https://127.0.0.1:6101";
                 if (!server.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) return new List<JoinedChatGroupDto>();
 
                 var handler = new System.Net.Http.HttpClientHandler();
@@ -810,8 +810,8 @@ namespace YunhaiUWP.Pages
                 if (string.IsNullOrEmpty(storedPwd)) storedPwd = app.CurrentUserInfo.UserPassword ?? string.Empty;
 
                 var local = Windows.Storage.ApplicationData.Current.LocalSettings;
-                var server = local.Values.ContainsKey("serverAddress") ? local.Values["serverAddress"] as string : "https://127.0.0.1:68101";
-                if (string.IsNullOrWhiteSpace(server)) server = "https://127.0.0.1:68101";
+                var server = local.Values.ContainsKey("serverAddress") ? local.Values["serverAddress"] as string : "https://127.0.0.1:6101";
+                if (string.IsNullOrWhiteSpace(server)) server = "https://127.0.0.1:6101";
                 if (!server.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) return false;
 
                 var handler = new System.Net.Http.HttpClientHandler();
@@ -847,8 +847,8 @@ namespace YunhaiUWP.Pages
                 if (string.IsNullOrEmpty(storedPwd)) storedPwd = app.CurrentUserInfo.UserPassword ?? string.Empty;
 
                 var local = Windows.Storage.ApplicationData.Current.LocalSettings;
-                var server = local.Values.ContainsKey("serverAddress") ? local.Values["serverAddress"] as string : "https://127.0.0.1:68101";
-                if (string.IsNullOrWhiteSpace(server)) server = "https://127.0.0.1:68101";
+                var server = local.Values.ContainsKey("serverAddress") ? local.Values["serverAddress"] as string : "https://127.0.0.1:6101";
+                if (string.IsNullOrWhiteSpace(server)) server = "https://127.0.0.1:6101";
                 if (!server.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) return false;
 
                 var handler = new System.Net.Http.HttpClientHandler();
@@ -884,8 +884,8 @@ namespace YunhaiUWP.Pages
                 if (string.IsNullOrEmpty(storedPwd)) storedPwd = app.CurrentUserInfo.UserPassword ?? string.Empty;
 
                 var local = Windows.Storage.ApplicationData.Current.LocalSettings;
-                var server = local.Values.ContainsKey("serverAddress") ? local.Values["serverAddress"] as string : "https://127.0.0.1:68101";
-                if (string.IsNullOrWhiteSpace(server)) server = "https://127.0.0.1:68101";
+                var server = local.Values.ContainsKey("serverAddress") ? local.Values["serverAddress"] as string : "https://127.0.0.1:6101";
+                if (string.IsNullOrWhiteSpace(server)) server = "https://127.0.0.1:6101";
                 if (!server.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) return false;
 
                 var handler = new System.Net.Http.HttpClientHandler();
@@ -949,8 +949,8 @@ namespace YunhaiUWP.Pages
                     if (string.IsNullOrEmpty(storedPwd)) storedPwd = app.CurrentUserInfo.UserPassword ?? string.Empty;
 
                     var local = Windows.Storage.ApplicationData.Current.LocalSettings;
-                    var server = local.Values.ContainsKey("serverAddress") ? local.Values["serverAddress"] as string : "https://127.0.0.1:68101";
-                    if (string.IsNullOrWhiteSpace(server)) server = "https://127.0.0.1:68101";
+                    var server = local.Values.ContainsKey("serverAddress") ? local.Values["serverAddress"] as string : "https://127.0.0.1:6101";
+                    if (string.IsNullOrWhiteSpace(server)) server = "https://127.0.0.1:6101";
 
                     var handler = new System.Net.Http.HttpClientHandler();
                     handler.ServerCertificateCustomValidationCallback = System.Net.Http.HttpClientHandler.DangerousAcceptAnyServerCertificateValidator;

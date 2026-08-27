@@ -336,8 +336,8 @@ namespace YunhaiUWP.Pages
         private string GetServerUrl()
         {
             var local = Windows.Storage.ApplicationData.Current.LocalSettings;
-            var server = local.Values.ContainsKey("serverAddress") ? local.Values["serverAddress"] as string : "https://127.0.0.1:68101";
-            if (string.IsNullOrWhiteSpace(server)) server = "https://127.0.0.1:68101";
+            var server = local.Values.ContainsKey("serverAddress") ? local.Values["serverAddress"] as string : "https://127.0.0.1:6101";
+            if (string.IsNullOrWhiteSpace(server)) server = "https://127.0.0.1:6101";
             if (!server.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) return null;
             return server;
         }
