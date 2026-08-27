@@ -37,7 +37,7 @@ namespace YunhaiUWP
     /// </summary>
     public sealed partial class MainPage : Page
     {
-        private const string UniversalServerAddress = "https://127.0.0.1:5001";
+        private const string UniversalServerAddress = "https://127.0.0.1:68101";
         public int isLogined = 0;
 
         // JSON serialization options to convert property names to lowerCamelCase
@@ -439,7 +439,7 @@ namespace YunhaiUWP
 
             try
             {
-                // 简单校验地址必须以 https:// 开头（用户输入应包含端口，例如 https://server:5001）
+                // 简单校验地址必须以 https:// 开头（用户输入应包含端口，例如 https://server:68101）
                 if (string.IsNullOrWhiteSpace(ServerAddress) || !ServerAddress.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
                 {
                     Trace.WriteLine($"AppLogin: invalid ServerAddress: '{ServerAddress}'");
@@ -959,8 +959,8 @@ namespace YunhaiUWP
                 //if(!string.IsNullOrWhiteSpace(targetUserId) && !string.IsNullOrWhiteSpace(targetUserEmail) && !string.IsNullOrWhiteSpace(targetUserKeyName))
 
                 var local = ApplicationData.Current.LocalSettings;
-                var server = local.Values.ContainsKey("serverAddress") ? local.Values["serverAddress"] as string : "https://127.0.0.1:5001";
-                if (string.IsNullOrWhiteSpace(server)) server = "https://127.0.0.1:5001";
+                var server = local.Values.ContainsKey("serverAddress") ? local.Values["serverAddress"] as string : "https://127.0.0.1:68101";
+                if (string.IsNullOrWhiteSpace(server)) server = "https://127.0.0.1:68101";
                 if (!server.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
                 {
                     Trace.WriteLine("FetchUserInfo: invalid server address");

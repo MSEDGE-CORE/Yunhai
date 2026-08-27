@@ -39,7 +39,7 @@ namespace YunhaiUWP.Pages
     {
 
         private string _selectedImageBase64 = null;
-        private const string UniversalServerAddress = "https://127.0.0.1:5001";
+        private const string UniversalServerAddress = "https://127.0.0.1:68101";
         // 与服务端返回/请求类型对应的本地记录，用于与 MainPage 相同方式反序列化/序列化
         private record EditUserDetailsResult
         {

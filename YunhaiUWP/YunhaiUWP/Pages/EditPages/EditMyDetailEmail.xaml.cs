@@ -28,7 +28,7 @@ namespace YunhaiUWP.Pages.EditPages
     /// </summary>
     public sealed partial class EditMyDetailEmail : Page
     {
-        private const string UniversalServerAddress = "https://127.0.0.1:5001";
+        private const string UniversalServerAddress = "https://127.0.0.1:68101";
 
         private record EditUserDetailsRequest(string UserId, string Password, string? UserEmail, string? UserName, string? UserCustomText, string? UserImageBase64);
         private record EditUserDetailsResult

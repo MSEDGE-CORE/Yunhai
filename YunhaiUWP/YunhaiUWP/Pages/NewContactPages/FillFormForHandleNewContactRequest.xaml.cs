@@ -174,8 +174,8 @@ namespace YunhaiUWP.Pages.NewContactPages
         private string GetServerAddress()
         {
             var local = Windows.Storage.ApplicationData.Current.LocalSettings;
-            var server = local.Values.ContainsKey("serverAddress") ? local.Values["serverAddress"] as string : "https://127.0.0.1:5001";
-            if (string.IsNullOrWhiteSpace(server)) server = "https://127.0.0.1:5001";
+            var server = local.Values.ContainsKey("serverAddress") ? local.Values["serverAddress"] as string : "https://127.0.0.1:68101";
+            if (string.IsNullOrWhiteSpace(server)) server = "https://127.0.0.1:68101";
             return server;
         }
 

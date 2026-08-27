@@ -30,7 +30,7 @@ namespace YunhaiUWP.Pages.EditPages
     /// </summary>
     public sealed partial class EditMyDetailKeyName : Page
     {
-        private const string UniversalServerAddress = "https://127.0.0.1:5001";
+        private const string UniversalServerAddress = "https://127.0.0.1:68101";
 
         private record EditUserImportantRequest(string UserId, string Password, string? UserKeyName, string? UserPassword);
         private record EditUserImportantResult
