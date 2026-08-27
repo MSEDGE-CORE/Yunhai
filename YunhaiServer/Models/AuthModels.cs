@@ -1393,7 +1393,7 @@ public static class ChatGroupStore
             using var conn = new SqliteConnection(connString);
             conn.Open();
 
-            // check inviter is admin or owner
+            // check invoker is a member of the group
             using (var cmd = conn.CreateCommand())
             {
                 cmd.CommandText = "SELECT MemberRole FROM GroupMembers WHERE ChatGroupId=@gid AND UserId=@uid LIMIT 1";
@@ -1401,8 +1401,6 @@ public static class ChatGroupStore
                 cmd.Parameters.AddWithValue("@uid", user.UserId);
                 using var reader = cmd.ExecuteReader();
                 if (!reader.Read()) return (false, new List<string>());
-                var role = reader.GetString(0);
-                if (role != "owner" && role != "admin") return (false, new List<string>());
             }
 
             // check group type is not Contact

@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Linq;
 using System.Runtime.InteropServices.WindowsRuntime;
@@ -20,12 +21,14 @@ namespace YunhaiUWP.Pages.EditPages
         private bool _isOwner;
         private bool _isAdmin;
         private string _otherUserId;
+        private ObservableCollection<Class_GroupMemberInfo> _memberList = new ObservableCollection<Class_GroupMemberInfo>();
 
         public ChatGroupSettingsView()
         {
             this.InitializeComponent();
             ToggleSwitch_DoNotDisturb.Toggled += ToggleSwitch_DoNotDisturb_Toggled;
             Button_GoToContactDetail.Click += Button_GoToContactDetail_Click;
+            GridView_GroupMembers.ItemsSource = _memberList;
         }
 
         private void ToggleSwitch_DoNotDisturb_Toggled(object sender, RoutedEventArgs e)
@@ -95,14 +98,23 @@ namespace YunhaiUWP.Pages.EditPages
                 GroupDescription.Visibility = _isGroupType && !string.IsNullOrEmpty(settings.ChatGroupDescription) ? Visibility.Visible : Visibility.Collapsed;
             }
 
-            if (_isGroupType && (_isOwner || _isAdmin))
+            NavPage.ChatGroupDetailDto detail = null;
+            if (_isGroupType)
             {
-                var detail = await NavPage.FetchChatGroupDetailAsync(_chatGroupId);
-                if (detail != null)
+                detail = await NavPage.FetchChatGroupDetailAsync(_chatGroupId);
+                if (detail != null && (_isOwner || _isAdmin))
                 {
                     TextBox_GroupNameSetting.Text = detail.ChatGroupName ?? "";
                     TextBox_GroupDescriptionSetting.Text = detail.ChatGroupDescription ?? "";
                 }
+                if (detail != null && detail.GroupMembers != null)
+                {
+                    await LoadMemberListAsync(detail.GroupMembers);
+                }
+            }
+            else
+            {
+                Grid_GroupMembers.Visibility = Visibility.Collapsed;
             }
 
             UpdateVisibility();
@@ -124,6 +136,8 @@ namespace YunhaiUWP.Pages.EditPages
 
             Button_DeleteChatGroup.Visibility = (_isGroupType && _isOwner) ? Visibility.Visible : Visibility.Collapsed;
             Button_LeaveChatGroup.Visibility = (_isGroupType && !_isOwner) ? Visibility.Visible : Visibility.Collapsed;
+            Button_InviteGroupMembers.Visibility = _isGroupType ? Visibility.Visible : Visibility.Collapsed;
+            Button_RemoveGroupMembers.Visibility = (_isGroupType && (_isOwner || _isAdmin)) ? Visibility.Visible : Visibility.Collapsed;
         }
 
         private async void Button_SaveChanges_Click(object sender, RoutedEventArgs e)
@@ -252,6 +266,94 @@ namespace YunhaiUWP.Pages.EditPages
             var navPage = GetNavPage();
             navPage?.CloseSheet();
             navPage?.ContentContainerNavigator(typeof(ContactDetailView), _otherUserId);
+        }
+
+        private async void Button_InviteGroupMembers_Click(object sender, RoutedEventArgs e)
+        {
+            if (!_isGroupType) return;
+            var navPage = GetNavPage();
+            if (navPage != null)
+                await navPage.ShowSheetAsync(typeof(EditPages.InviteGroupMembersSelector), _chatGroupId);
+        }
+
+        private async void Button_RemoveGroupMembers_Click(object sender, RoutedEventArgs e)
+        {
+            if (!_isGroupType || !(_isOwner || _isAdmin)) return;
+            var navPage = GetNavPage();
+            if (navPage != null)
+                await navPage.ShowSheetAsync(typeof(EditPages.RemoveGroupMembersSelector), _chatGroupId);
+        }
+
+        private async Task LoadMemberListAsync(List<string> memberIds)
+        {
+            _memberList.Clear();
+            var app = Application.Current as App;
+            if (app == null) return;
+
+            foreach (var uid in memberIds)
+            {
+                var info = new Class_GroupMemberInfo { UserId = uid };
+                var contact = app.ContactInfoList?.FirstOrDefault(c => c.ContactId == uid);
+                if (contact != null)
+                {
+                    info.DisplayName = contact.ContactName ?? uid;
+                    info.MemberImage = contact.ContactImage;
+                }
+                else if (string.Equals(uid, app.CurrentUserInfo?.UserId, StringComparison.OrdinalIgnoreCase))
+                {
+                    info.DisplayName = app.CurrentUserInfo?.UserName ?? uid;
+                    info.MemberImage = app.CurrentUserInfo?.UserImage;
+                }
+                else
+                {
+                    info.DisplayName = uid;
+                }
+
+                if (info.MemberImage == null || info.DisplayName == uid)
+                {
+                    try
+                    {
+                        var userInfoJson = await NavPage.FetchUserInfoAsync(targetUserId: uid);
+                        if (!string.IsNullOrEmpty(userInfoJson))
+                        {
+                            using var doc = System.Text.Json.JsonDocument.Parse(userInfoJson);
+                            var root = doc.RootElement;
+                            if (root.TryGetProperty("UserName", out var nameProp))
+                            {
+                                var userName = nameProp.GetString();
+                                if (!string.IsNullOrEmpty(userName) && info.DisplayName == uid)
+                                    info.DisplayName = userName;
+                            }
+                            if (info.MemberImage == null && root.TryGetProperty("UserImage", out var imgProp))
+                            {
+                                var b64 = imgProp.GetString();
+                                if (!string.IsNullOrEmpty(b64))
+                                {
+                                    var bytes = Convert.FromBase64String(b64);
+                                    var stream = new InMemoryRandomAccessStream();
+                                    await stream.WriteAsync(bytes.AsBuffer());
+                                    stream.Seek(0);
+                                    var bmp = new BitmapImage();
+                                    await bmp.SetSourceAsync(stream);
+                                    info.MemberImage = bmp;
+                                }
+                            }
+                        }
+                    }
+                    catch { }
+                }
+
+                _memberList.Add(info);
+            }
+        }
+
+        private void GridView_GroupMembers_ItemClick(object sender, ItemClickEventArgs e)
+        {
+            var member = e.ClickedItem as Class_GroupMemberInfo;
+            if (member == null || string.IsNullOrEmpty(member.UserId)) return;
+            var navPage = GetNavPage();
+            navPage?.CloseSheet();
+            navPage?.ContentContainerNavigator(typeof(ContactDetailView), member.UserId);
         }
     }
 }

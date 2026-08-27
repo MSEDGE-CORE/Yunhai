@@ -17,7 +17,7 @@
 
     <Grid>
         <Grid >
-            <ListView Padding="4,52,4,0" Name="ContactListForSelection_ListView" SelectionMode="Multiple" ScrollViewer.VerticalScrollBarVisibility="Hidden" Margin="0,0,0,0" IsItemClickEnabled="False" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" ScrollViewer.CanContentRenderOutsideBounds="True" SelectionChanged="ContactListForSelection_ListView_SelectionChanged">
+            <ListView Padding="4,52,4,144" Name="ContactListForSelection_ListView" SelectionMode="Multiple" ScrollViewer.VerticalScrollBarVisibility="Hidden" Margin="0,0,0,0" IsItemClickEnabled="False" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" ScrollViewer.CanContentRenderOutsideBounds="True" SelectionChanged="ContactListForSelection_ListView_SelectionChanged">
                 <ListView.Transitions>
                     <TransitionCollection>
                     </TransitionCollection>

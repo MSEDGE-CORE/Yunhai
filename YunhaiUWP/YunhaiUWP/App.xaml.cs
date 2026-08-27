@@ -126,6 +126,13 @@ namespace YunhaiUWP
         public String Direction { get; set; }
     }
 
+    public class Class_GroupMemberInfo
+    {
+        public String UserId { get; set; }
+        public String DisplayName { get; set; }
+        public BitmapImage MemberImage { get; set; }
+    }
+
     public class GroupInfoList : List<Class_ContactInfo>
     {
         public GroupInfoList(IEnumerable<Class_ContactInfo> items) : base(items) { }
