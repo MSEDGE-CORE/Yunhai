@@ -9,6 +9,7 @@ using Windows.Storage.Streams;
 using Windows.UI.Core;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
+using Windows.UI.Xaml.Media.Animation;
 using Windows.UI.Xaml.Media.Imaging;
 using Windows.UI.Xaml.Navigation;
 
@@ -138,6 +139,7 @@ namespace YunhaiUWP.Pages.EditPages
             Button_LeaveChatGroup.Visibility = (_isGroupType && !_isOwner) ? Visibility.Visible : Visibility.Collapsed;
             Button_InviteGroupMembers.Visibility = _isGroupType ? Visibility.Visible : Visibility.Collapsed;
             Button_RemoveGroupMembers.Visibility = (_isGroupType && (_isOwner || _isAdmin)) ? Visibility.Visible : Visibility.Collapsed;
+            Button_SaveChanges.Visibility = Visibility.Visible;
         }
 
         private async void Button_SaveChanges_Click(object sender, RoutedEventArgs e)
@@ -271,17 +273,13 @@ namespace YunhaiUWP.Pages.EditPages
         private async void Button_InviteGroupMembers_Click(object sender, RoutedEventArgs e)
         {
             if (!_isGroupType) return;
-            var navPage = GetNavPage();
-            if (navPage != null)
-                await navPage.ShowSheetAsync(typeof(EditPages.InviteGroupMembersSelector), _chatGroupId);
+            Frame.Navigate(typeof(EditPages.InviteGroupMembersSelector), _chatGroupId, new SlideNavigationTransitionInfo() { Effect = SlideNavigationTransitionEffect.FromRight });
         }
 
         private async void Button_RemoveGroupMembers_Click(object sender, RoutedEventArgs e)
         {
             if (!_isGroupType || !(_isOwner || _isAdmin)) return;
-            var navPage = GetNavPage();
-            if (navPage != null)
-                await navPage.ShowSheetAsync(typeof(EditPages.RemoveGroupMembersSelector), _chatGroupId);
+            Frame.Navigate(typeof(EditPages.RemoveGroupMembersSelector), _chatGroupId, new SlideNavigationTransitionInfo() { Effect = SlideNavigationTransitionEffect.FromRight });
         }
 
         private async Task LoadMemberListAsync(List<string> memberIds)
