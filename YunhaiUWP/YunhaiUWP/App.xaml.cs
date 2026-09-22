@@ -15,6 +15,7 @@ using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Media.Imaging;
 using Windows.UI.Xaml.Navigation;
+using YunhaiUWP.Helpers;
 
 namespace YunhaiUWP
 {
@@ -369,8 +370,8 @@ namespace YunhaiUWP
                 };
                 var json = System.Text.Json.JsonSerializer.Serialize(dto, _pascalCaseOptions);
                 var folder = await ApplicationData.Current.LocalFolder.CreateFolderAsync(user.UserId ?? "unknown", CreationCollisionOption.OpenIfExists);
-                var file = await folder.CreateFileAsync("CurrentUser.json", CreationCollisionOption.ReplaceExisting);
-                await FileIO.WriteTextAsync(file, json);
+                var file = await folder.CreateFileAsync("CurrentUser.dpapi", CreationCollisionOption.ReplaceExisting);
+                await DpapiStorage.WriteTextAsync(file, json);
             }
             catch (Exception ex)
             {
@@ -396,8 +397,8 @@ namespace YunhaiUWP
                 }).ToList();
                 var json = System.Text.Json.JsonSerializer.Serialize(dtoList, _pascalCaseOptions);
                 var folder = await ApplicationData.Current.LocalFolder.CreateFolderAsync(userId, CreationCollisionOption.OpenIfExists);
-                var file = await folder.CreateFileAsync("Contacts.json", CreationCollisionOption.ReplaceExisting);
-                await FileIO.WriteTextAsync(file, json);
+                var file = await folder.CreateFileAsync("Contacts.dpapi", CreationCollisionOption.ReplaceExisting);
+                await DpapiStorage.WriteTextAsync(file, json);
             }
             catch (Exception ex)
             {
@@ -423,8 +424,8 @@ namespace YunhaiUWP
                 }).ToList();
                 var json = System.Text.Json.JsonSerializer.Serialize(dtoList, _pascalCaseOptions);
                 var folder = await ApplicationData.Current.LocalFolder.CreateFolderAsync(userId, CreationCollisionOption.OpenIfExists);
-                var file = await folder.CreateFileAsync("ChatList.json", CreationCollisionOption.ReplaceExisting);
-                await FileIO.WriteTextAsync(file, json);
+                var file = await folder.CreateFileAsync("ChatList.dpapi", CreationCollisionOption.ReplaceExisting);
+                await DpapiStorage.WriteTextAsync(file, json);
             }
             catch (Exception ex)
             {
@@ -443,8 +444,8 @@ namespace YunhaiUWP
                 }).ToList();
                 var json = System.Text.Json.JsonSerializer.Serialize(dtoGroupList, _pascalCaseOptions);
                 var folder = await ApplicationData.Current.LocalFolder.CreateFolderAsync(userId, CreationCollisionOption.OpenIfExists);
-                var file = await folder.CreateFileAsync("ChatGroupInfo.json", CreationCollisionOption.ReplaceExisting);
-                await FileIO.WriteTextAsync(file, json);
+                var file = await folder.CreateFileAsync("ChatGroupInfo.dpapi", CreationCollisionOption.ReplaceExisting);
+                await DpapiStorage.WriteTextAsync(file, json);
             }
             catch (Exception ex)
             {
@@ -460,8 +461,7 @@ namespace YunhaiUWP
             try
             {
                 var folder = await ApplicationData.Current.LocalFolder.GetFolderAsync(userId);
-                var file = await folder.GetFileAsync("ChatList.json");
-                var json = await FileIO.ReadTextAsync(file);
+                var json = await DpapiStorage.ReadTextWithMigrationAsync(folder, "ChatList.dpapi", "ChatList.json");
                 if (!string.IsNullOrEmpty(json))
                     chatList = System.Text.Json.JsonSerializer.Deserialize<List<Class_ChatList>>(json, _pascalCaseOptions);
             }
@@ -471,8 +471,7 @@ namespace YunhaiUWP
             try
             {
                 var folder = await ApplicationData.Current.LocalFolder.GetFolderAsync(userId);
-                var file = await folder.GetFileAsync("ChatGroupInfo.json");
-                var json = await FileIO.ReadTextAsync(file);
+                var json = await DpapiStorage.ReadTextWithMigrationAsync(folder, "ChatGroupInfo.dpapi", "ChatGroupInfo.json");
                 if (!string.IsNullOrEmpty(json))
                     chatGroupInfo = System.Text.Json.JsonSerializer.Deserialize<List<Class_ChatGroupInfo>>(json, _pascalCaseOptions);
             }
@@ -488,8 +487,7 @@ namespace YunhaiUWP
             try
             {
                 var folder = await ApplicationData.Current.LocalFolder.GetFolderAsync(userId);
-                var file = await folder.GetFileAsync("CurrentUser.json");
-                var json = await FileIO.ReadTextAsync(file);
+                var json = await DpapiStorage.ReadTextWithMigrationAsync(folder, "CurrentUser.dpapi", "CurrentUser.json");
                 if (string.IsNullOrEmpty(json)) return null;
                 var user = System.Text.Json.JsonSerializer.Deserialize<Class_UserInfo>(json, _pascalCaseOptions);
                 return user;
@@ -508,8 +506,7 @@ namespace YunhaiUWP
             try
             {
                 var folder = await ApplicationData.Current.LocalFolder.GetFolderAsync(userId);
-                var file = await folder.GetFileAsync("Contacts.json");
-                var json = await FileIO.ReadTextAsync(file);
+                var json = await DpapiStorage.ReadTextWithMigrationAsync(folder, "Contacts.dpapi", "Contacts.json");
                 if (string.IsNullOrEmpty(json)) return null;
                 var contacts = System.Text.Json.JsonSerializer.Deserialize<List<Class_ContactInfo>>(json, _pascalCaseOptions);
                 return contacts;
@@ -544,8 +541,8 @@ namespace YunhaiUWP
                 var json = System.Text.Json.JsonSerializer.Serialize(dtoList, _pascalCaseOptions);
                 var userFolder = await ApplicationData.Current.LocalFolder.CreateFolderAsync(userId, CreationCollisionOption.OpenIfExists);
                 var contentFolder = await userFolder.CreateFolderAsync("ChatContent", CreationCollisionOption.OpenIfExists);
-                var file = await contentFolder.CreateFileAsync(groupId + ".json", CreationCollisionOption.ReplaceExisting);
-                await FileIO.WriteTextAsync(file, json);
+                var file = await contentFolder.CreateFileAsync(groupId + ".dpapi", CreationCollisionOption.ReplaceExisting);
+                await DpapiStorage.WriteTextAsync(file, json);
             }
             catch (Exception ex)
             {
@@ -565,8 +562,7 @@ namespace YunhaiUWP
                 {
                     try
                     {
-                        var file = await contentFolder.GetFileAsync(gid + ".json");
-                        var json = await FileIO.ReadTextAsync(file);
+                        var json = await DpapiStorage.ReadTextWithMigrationAsync(contentFolder, gid + ".dpapi", gid + ".json");
                         if (string.IsNullOrEmpty(json)) continue;
                         var dtoList = System.Text.Json.JsonSerializer.Deserialize<List<Class_ChatMessageDto>>(json, _pascalCaseOptions);
                         if (dtoList == null) continue;

@@ -20,6 +20,8 @@ using Windows.UI.Xaml.Navigation;
 using static System.Net.Mime.MediaTypeNames;
 using Windows.ApplicationModel.Core;
 using Windows.UI.Core;
+using System.Text.Json;
+using YunhaiUWP.Helpers;
 
 // https://go.microsoft.com/fwlink/?LinkId=234238 上介绍了“空白页”项模板
 
@@ -138,13 +140,20 @@ namespace YunhaiUWP.Pages
             catch { }
         }
 
-        private void LoadStoredCredentials()
+        private async void LoadStoredCredentials()
         {
             try
             {
                 var local = ApplicationData.Current.LocalSettings;
-                var server = local.Values.ContainsKey("serverAddress") ? local.Values["serverAddress"] as string : string.Empty;
-                var email = local.Values.ContainsKey("userEmail") ? local.Values["userEmail"] as string : string.Empty;
+                var json = await DpapiStorage.TryReadTextAsync(ApplicationData.Current.LocalFolder, "LoginState.dpapi");
+                var state = string.IsNullOrEmpty(json) ? null : JsonSerializer.Deserialize<LoginState>(json);
+                var server = state?.ServerAddress;
+                var email = state?.UserEmail;
+                if (state == null)
+                {
+                    server = local.Values.ContainsKey("serverAddress") ? local.Values["serverAddress"] as string : string.Empty;
+                    email = local.Values.ContainsKey("userEmail") ? local.Values["userEmail"] as string : string.Empty;
+                }
                 string storedPwd = string.Empty;
                 if (!string.IsNullOrEmpty(email))
                 {

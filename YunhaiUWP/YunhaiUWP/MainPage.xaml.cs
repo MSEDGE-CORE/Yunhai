@@ -26,6 +26,7 @@ using Windows.UI.Xaml.Input;
 using Windows.UI.Xaml.Media;
 using Windows.UI.Xaml.Media.Animation;
 using Windows.UI.Xaml.Navigation;
+using YunhaiUWP.Helpers;
 using YunhaiUWP.Pages;
 
 // https://go.microsoft.com/fwlink/?LinkId=234238 上介绍了“空白页”项模板
@@ -221,23 +222,57 @@ namespace YunhaiUWP
             }
         }
 
+        private static async Task<LoginState> LoadEncryptedLoginStateAsync()
+        {
+            try
+            {
+                var json = await DpapiStorage.TryReadTextAsync(ApplicationData.Current.LocalFolder, "LoginState.dpapi");
+                return string.IsNullOrEmpty(json) ? null : JsonSerializer.Deserialize<LoginState>(json, _camelCaseOptions);
+            }
+            catch (Exception ex)
+            {
+                Trace.WriteLine($"LoadEncryptedLoginStateAsync error: {ex}");
+                return null;
+            }
+        }
+
+        private static async Task SaveEncryptedLoginStateAsync(LoginState state)
+        {
+            var json = JsonSerializer.Serialize(state, _camelCaseOptions);
+            var file = await ApplicationData.Current.LocalFolder.CreateFileAsync("LoginState.dpapi", CreationCollisionOption.ReplaceExisting);
+            await DpapiStorage.WriteTextAsync(file, json);
+        }
+
 
         private async Task LoadLoginStateAsync()
         {
             try
             {
                 var local = ApplicationData.Current.LocalSettings;
-                int storedFlag = 0;
-                if (local.Values.ContainsKey("isLogined") && local.Values["isLogined"] is int vi)
+                var loginState = await LoadEncryptedLoginStateAsync();
+                if (loginState == null)
                 {
-                    storedFlag = vi;
+                    loginState = new LoginState
+                    {
+                        IsLogined = local.Values.ContainsKey("isLogined") && local.Values["isLogined"] is int vi ? vi : 0,
+                        ServerAddress = local.Values.ContainsKey("serverAddress") ? local.Values["serverAddress"] as string : string.Empty,
+                        UserEmail = local.Values.ContainsKey("userEmail") ? local.Values["userEmail"] as string : string.Empty
+                    };
+                    if (loginState.IsLogined != 0 || !string.IsNullOrEmpty(loginState.ServerAddress) || !string.IsNullOrEmpty(loginState.UserEmail))
+                    {
+                        await SaveEncryptedLoginStateAsync(loginState);
+                        local.Values.Remove("isLogined");
+                        local.Values.Remove("userEmail");
+                    }
                 }
+
+                int storedFlag = loginState.IsLogined;
 
                 // 更新内存状态
                 try { isLogined = storedFlag; } catch { }
 
-                var server = local.Values.ContainsKey("serverAddress") ? local.Values["serverAddress"] as string : string.Empty;
-                var email = local.Values.ContainsKey("userEmail") ? local.Values["userEmail"] as string : string.Empty;
+                var server = loginState.ServerAddress ?? string.Empty;
+                var email = loginState.UserEmail ?? string.Empty;
 
                 // 尝试从 PasswordVault 检索保存的密码（若存在）
                 string storedPwd = string.Empty;
@@ -387,8 +422,8 @@ namespace YunhaiUWP
 
                     var json = JsonSerializer.Serialize(dto, _camelCaseOptions);
                     var folder = ApplicationData.Current.LocalFolder;
-                    var file = await folder.CreateFileAsync("user.json", CreationCollisionOption.ReplaceExisting);
-                    await FileIO.WriteTextAsync(file, json);
+                    var file = await folder.CreateFileAsync("user.dpapi", CreationCollisionOption.ReplaceExisting);
+                    await DpapiStorage.WriteTextAsync(file, json);
                 }
                 catch (Exception exFile)
                 {
@@ -631,9 +666,13 @@ namespace YunhaiUWP
                 try
                 {
                     var local = ApplicationData.Current.LocalSettings;
-                    local.Values["isLogined"] = 1;
                     local.Values["serverAddress"] = ServerAddress ?? string.Empty;
-                    local.Values["userEmail"] = user.UserEmail ?? string.Empty;
+                    await SaveEncryptedLoginStateAsync(new LoginState
+                    {
+                        IsLogined = 1,
+                        ServerAddress = ServerAddress ?? string.Empty,
+                        UserEmail = user.UserEmail ?? string.Empty
+                    });
                     // 更新内存状态
                     try { isLogined = 1; } catch { }
                 }
@@ -769,8 +808,9 @@ namespace YunhaiUWP
                 try
                 {
                     var local = ApplicationData.Current.LocalSettings;
-                    var server = local.Values.ContainsKey("serverAddress") ? local.Values["serverAddress"] as string : string.Empty;
-                    var email = local.Values.ContainsKey("userEmail") ? local.Values["userEmail"] as string : string.Empty;
+                    var loginState = await LoadEncryptedLoginStateAsync();
+                    var server = loginState?.ServerAddress ?? string.Empty;
+                    var email = loginState?.UserEmail ?? string.Empty;
                     string storedPwd = string.Empty;
                     if (!string.IsNullOrEmpty(email))
                     {
@@ -1111,7 +1151,7 @@ namespace YunhaiUWP
             }
         }
 
-        public void AppLogout()
+        public async void AppLogout()
         {
             //上报
             //首先本地要留着。
@@ -1126,8 +1166,13 @@ namespace YunhaiUWP
             
             try
             {
-                var local = ApplicationData.Current.LocalSettings;
-                local.Values["isLogined"] = 0;
+                var currentState = await LoadEncryptedLoginStateAsync();
+                await SaveEncryptedLoginStateAsync(new LoginState
+                {
+                    IsLogined = 0,
+                    ServerAddress = currentState?.ServerAddress ?? string.Empty,
+                    UserEmail = currentState?.UserEmail ?? string.Empty
+                });
                 try { isLogined = 0; } catch { }
             }
             catch (Exception ex)
@@ -1138,9 +1183,9 @@ namespace YunhaiUWP
             try
             {
                 // 导航到登录页并填充已存的 server/email/password
-                var local = ApplicationData.Current.LocalSettings;
-                var server = local.Values.ContainsKey("serverAddress") ? local.Values["serverAddress"] as string : string.Empty;
-                var email = local.Values.ContainsKey("userEmail") ? local.Values["userEmail"] as string : string.Empty;
+                var loginState = await LoadEncryptedLoginStateAsync();
+                var server = loginState?.ServerAddress ?? string.Empty;
+                var email = loginState?.UserEmail ?? string.Empty;
                 string storedPwd = string.Empty;
                 if (!string.IsNullOrEmpty(email))
                 {

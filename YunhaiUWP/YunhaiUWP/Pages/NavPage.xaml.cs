@@ -25,6 +25,7 @@ using Windows.UI.Xaml.Media;
 using Windows.UI.Xaml.Media.Animation;
 using Windows.UI.Xaml.Media.Imaging;
 using Windows.UI.Xaml.Navigation;
+using YunhaiUWP.Helpers;
 
 // https://go.microsoft.com/fwlink/?LinkId=234238 上介绍了“空白页”项模板
 
@@ -1184,8 +1185,19 @@ namespace YunhaiUWP.Pages
             {
                 var userFolder = await Windows.Storage.ApplicationData.Current.LocalFolder.GetFolderAsync(app.CurrentUserInfo.UserId);
                 var contentFolder = await userFolder.GetFolderAsync("ChatContent");
-                var file = await contentFolder.GetFileAsync(groupId + ".json");
-                await file.DeleteAsync();
+                try
+                {
+                    var file = await contentFolder.GetFileAsync(groupId + ".dpapi");
+                    await file.DeleteAsync();
+                }
+                catch (FileNotFoundException) { }
+
+                try
+                {
+                    var legacyFile = await contentFolder.GetFileAsync(groupId + ".json");
+                    await legacyFile.DeleteAsync();
+                }
+                catch (FileNotFoundException) { }
             }
             catch { }
         }
