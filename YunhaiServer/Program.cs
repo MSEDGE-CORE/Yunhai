@@ -10,6 +10,14 @@ using YunhaiServer.Models;
 
 var builder = WebApplication.CreateBuilder(args);
 
+// uploadFile 改用裸二进制流（不再 Base64-in-JSON），必须解除 Kestrel 默认 30MB 请求体上限，
+// 否则大文件仍会被 413 拒绝；同时关闭最小请求速率限制，避免慢速上传被中间件掐断。
+builder.WebHost.ConfigureKestrel(options =>
+{
+    options.Limits.MaxRequestBodySize = null;
+    options.Limits.MinRequestBodyDataRate = null;
+});
+
 // Add services to the container.
 
 builder.Services.AddControllers();
@@ -326,7 +334,7 @@ app.MapPost("/api/customizeChatGroupForUser", async (HttpContext http) =>
 {
     var req = await http.Request.ReadFromJsonAsync<CustomizeChatGroupForUserRequest>();
     if (req == null) return Results.BadRequest();
-    var ok = ChatGroupStore.CustomizeChatGroupForUser(req.UserId, req.Password, req.TargetGroupId, req.ShowOnTop, req.DoNotDisturb, req.RemarkForGroup, req.MyNickName);
+    var ok = ChatGroupStore.CustomizeChatGroupForUser(req.UserId, req.Password, req.TargetGroupId, req.ShowOnTop, req.DoNotDisturb, req.RemarkForGroup, req.MyNickName, req.AllowDisturbUserId, req.AllowDisturbAtMe, req.AllowDisturbAtAll, req.AllowDisturbFromAnnouncements);
     return Results.Json(new { Success = ok });
 });
 
@@ -418,6 +426,50 @@ app.MapPost("/api/setChatGroupDetail", async (HttpContext http) =>
     if (req == null) return Results.BadRequest();
     var ok = ChatGroupStore.SetChatGroupDetail(req.UserId, req.Password, req.TargetGroupId, req.ChatGroupName, req.ChatGroupDescription);
     return Results.Json(new { Success = ok });
+});
+
+// prepareUploadFile: 只注册元数据、生成 FileId，不写实体文件
+app.MapPost("/api/prepareUploadFile", async (HttpContext http) =>
+{
+    var req = await http.Request.ReadFromJsonAsync<PrepareUploadFileRequest>();
+    if (req == null) return Results.BadRequest();
+    var (success, fileId) = CloudFileStore.PrepareUploadFile(req.UserId, req.Password, req.File);
+    return Results.Json(new { Success = success, FileId = fileId });
+});
+
+// uploadFile: 请求体为裸文件字节流（application/octet-stream），凭据/FileId 放 header（值用 Base64 UTF-8 编码）
+app.MapPost("/api/uploadFile", async (HttpContext http) =>
+{
+    var userId = CloudFileStore.DecodeHeaderValue(http.Request.Headers["X-Yunhai-UserId"].ToString());
+    var password = CloudFileStore.DecodeHeaderValue(http.Request.Headers["X-Yunhai-Password"].ToString());
+    var fileId = http.Request.Headers["X-Yunhai-FileId"].ToString();
+    if (string.IsNullOrEmpty(userId) || string.IsNullOrEmpty(fileId)) return Results.BadRequest();
+    var (success, written) = await CloudFileStore.UploadFileStreamAsync(userId, password, fileId, http.Request.Body);
+    return Results.Json(new { Success = success, FileId = success ? fileId : string.Empty, FileSize = written });
+});
+
+// getFileInfo: 元数据（不含 Base64）
+app.MapPost("/api/getFileInfo", async (HttpContext http) =>
+{
+    var req = await http.Request.ReadFromJsonAsync<GetFileInfoRequest>();
+    if (req == null) return Results.BadRequest();
+    var info = CloudFileStore.GetFileInfo(req.UserId, req.Password, req.FileId);
+    return Results.Json(new { Success = info != null, CloudFile = info });
+});
+
+// downloadFile: 直接以二进制流返回实体文件（不再 Base64 包装），元数据放响应头（Base64 UTF-8）
+app.MapPost("/api/downloadFile", async (HttpContext http) =>
+{
+    var req = await http.Request.ReadFromJsonAsync<DownloadFileRequest>();
+    if (req == null) return Results.BadRequest();
+    var info = CloudFileStore.GetDownloadInfo(req.UserId, req.Password, req.FileId);
+    if (info == null) return Results.NotFound();
+
+    http.Response.Headers["X-Yunhai-FileName"] = Convert.ToBase64String(Encoding.UTF8.GetBytes(info.Value.FileName));
+    http.Response.Headers["X-Yunhai-FileType"] = Convert.ToBase64String(Encoding.UTF8.GetBytes(info.Value.FileType));
+    http.Response.Headers["X-Yunhai-FileId"] = req.FileId;
+    http.Response.Headers["X-Yunhai-FileSize"] = info.Value.Size.ToString();
+    return Results.File(info.Value.Path, "application/octet-stream", fileDownloadName: null, enableRangeProcessing: false);
 });
 
 app.Run();

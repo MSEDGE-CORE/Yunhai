@@ -82,13 +82,7 @@
                         <ToggleSwitch Name="ToggleSwitch_DoNotDisturb" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,-84,0"/>
                     </Grid>
                 </Grid>
-                <Grid Margin="0,2" Name="Grid_CollapseThisGroup" Visibility="Collapsed">
-                    <controls:SettingsCard IsClickEnabled="False" VerticalAlignment="Stretch" VerticalContentAlignment="Stretch" HorizontalAlignment="Stretch"  />
-                    <Grid Height="64" Margin="18,0,18,0">
-                        <TextBlock Text="折叠此聊天" FontFamily="HarmonyOS Sans SC" HorizontalAlignment="Left" VerticalAlignment="Center"/>
-                        <ToggleSwitch Name="ToggleSwitch_CollapseThisGroupInChatList" HorizontalAlignment="Right" VerticalAlignment="Center"  Margin="0,0,-84,0"/>
-                    </Grid>
-                </Grid>
+                
                 <Grid Margin="0,2" Name="Grid_RemarkForGroup" Visibility="Collapsed">
                     <controls:SettingsCard IsClickEnabled="False" VerticalAlignment="Stretch" VerticalContentAlignment="Stretch" HorizontalAlignment="Stretch" />
                     <Grid Height="64" Margin="18,0,18,0">

@@ -19,6 +19,7 @@ namespace YunhaiUWP.Pages.EditPages
     {
         private string _chatGroupId;
         private bool _isGroupType;
+        private bool _isPersonalType;
         private bool _isOwner;
         private bool _isAdmin;
         private string _otherUserId;
@@ -34,15 +35,14 @@ namespace YunhaiUWP.Pages.EditPages
 
         private void ToggleSwitch_DoNotDisturb_Toggled(object sender, RoutedEventArgs e)
         {
-            Grid_CollapseThisGroup.Visibility = ToggleSwitch_DoNotDisturb.IsOn ? Visibility.Visible : Visibility.Collapsed;
-            if (!ToggleSwitch_DoNotDisturb.IsOn)
-                ToggleSwitch_CollapseThisGroupInChatList.IsOn = false;
+            
         }
 
         protected override void OnNavigatedTo(NavigationEventArgs e)
         {
             base.OnNavigatedTo(e);
             _chatGroupId = e.Parameter as string ?? "";
+            _isPersonalType = false;
             LoadSettings();
         }
 
@@ -53,6 +53,15 @@ namespace YunhaiUWP.Pages.EditPages
 
             var groupInfo = app.ChatGroupInfo?.FirstOrDefault(g => g.ChatId == _chatGroupId);
             _isGroupType = string.Equals(groupInfo?.ChatGroupType, "Group", System.StringComparison.OrdinalIgnoreCase);
+            _isPersonalType = string.Equals(groupInfo?.ChatGroupType, "Personal", System.StringComparison.OrdinalIgnoreCase);
+
+            if (_isPersonalType)
+            {
+                GroupName.Text = app.CurrentUserInfo?.UserName ?? "";
+                GroupImage.Source = app.CurrentUserInfo?.UserImage;
+                UpdateVisibility();
+                return;
+            }
 
             if (!_isGroupType && groupInfo != null)
             {
@@ -78,8 +87,6 @@ namespace YunhaiUWP.Pages.EditPages
             if (chatItem != null)
             {
                 ToggleSwitch_DoNotDisturb.IsOn = chatItem.DoNotDisturb >= 1;
-                if (chatItem.DoNotDisturb >= 2)
-                    ToggleSwitch_CollapseThisGroupInChatList.IsOn = true;
             }
 
             var settings = await NavPage.FetchCustomizedChatGroupAsync(_chatGroupId);
@@ -89,8 +96,6 @@ namespace YunhaiUWP.Pages.EditPages
                 _isAdmin = string.Equals(settings.MemberRole, "admin", System.StringComparison.OrdinalIgnoreCase);
 
                 ToggleSwitch_DoNotDisturb.IsOn = settings.DoNotDisturb >= 1;
-                if (settings.DoNotDisturb >= 2)
-                    ToggleSwitch_CollapseThisGroupInChatList.IsOn = true;
                 TextBox_RemarkForGroup.Text = settings.RemarkForGroup ?? "";
                 TextBox_MyNickNameForGroup.Text = settings.MyNickName ?? "";
                 GroupKeyName.Text = "标识名：" + (settings.ChatGroupKeyName ?? "");
@@ -123,6 +128,27 @@ namespace YunhaiUWP.Pages.EditPages
 
         private void UpdateVisibility()
         {
+            if (_isPersonalType)
+            {
+                GroupKeyName.Visibility = Visibility.Collapsed;
+                GroupDescription.Visibility = Visibility.Collapsed;
+                Grid_GroupMembers.Visibility = Visibility.Collapsed;
+                // Personal 只展示头像与名称，不提供任何编辑项
+                Grid_GroupOwnerSetting.Visibility = Visibility.Collapsed;
+                Grid_GroupNameSetting.Visibility = Visibility.Collapsed;
+                Grid_GroupDescriptionSetting.Visibility = Visibility.Collapsed;
+                Button_GoToContactDetail.Visibility = Visibility.Collapsed;
+                Grid_DoNotDisturb.Visibility = Visibility.Collapsed;
+                Grid_RemarkForGroup.Visibility = Visibility.Collapsed;
+                Grid_MyNickNameForGroup.Visibility = Visibility.Collapsed;
+                Button_DeleteChatGroup.Visibility = Visibility.Collapsed;
+                Button_LeaveChatGroup.Visibility = Visibility.Collapsed;
+                Button_InviteGroupMembers.Visibility = Visibility.Collapsed;
+                Button_RemoveGroupMembers.Visibility = Visibility.Collapsed;
+                Button_SaveChanges.Visibility = Visibility.Visible;
+                return;
+            }
+
             if (!_isGroupType)
             {
                 GroupKeyName.Visibility = Visibility.Collapsed;
@@ -131,7 +157,6 @@ namespace YunhaiUWP.Pages.EditPages
             Grid_GroupOwnerSetting.Visibility = _isGroupType && (_isOwner || _isAdmin) ? Visibility.Visible : Visibility.Collapsed;
             Button_GoToContactDetail.Visibility = !_isGroupType ? Visibility.Visible : Visibility.Collapsed;
             Grid_DoNotDisturb.Visibility = Visibility.Visible;
-            Grid_CollapseThisGroup.Visibility = _isGroupType && ToggleSwitch_DoNotDisturb.IsOn ? Visibility.Visible : Visibility.Collapsed;
             Grid_RemarkForGroup.Visibility = _isGroupType ? Visibility.Visible : Visibility.Collapsed;
             Grid_MyNickNameForGroup.Visibility = _isGroupType ? Visibility.Visible : Visibility.Collapsed;
 
@@ -147,9 +172,14 @@ namespace YunhaiUWP.Pages.EditPages
             var app = Application.Current as App;
             if (app == null || string.IsNullOrEmpty(_chatGroupId)) return;
 
+            if (_isPersonalType)
+            {
+                
+                GetNavPage()?.CloseSheet();
+                return;
+            }
+
             int doNotDisturb = 0;
-            if (ToggleSwitch_DoNotDisturb.IsOn)
-                doNotDisturb = ToggleSwitch_CollapseThisGroupInChatList.IsOn ? 2 : 1;
             string remark = TextBox_RemarkForGroup.Text?.Trim() ?? "";
             string myNickName = TextBox_MyNickNameForGroup.Text?.Trim() ?? "";
             string newName = TextBox_GroupNameSetting.Text?.Trim() ?? "";

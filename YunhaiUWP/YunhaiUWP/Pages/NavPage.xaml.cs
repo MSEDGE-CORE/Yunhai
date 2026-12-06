@@ -404,8 +404,8 @@ namespace YunhaiUWP.Pages
                 if (string.IsNullOrEmpty(storedPwd)) storedPwd = app.CurrentUserInfo.UserPassword ?? string.Empty;
 
                 var local = Windows.Storage.ApplicationData.Current.LocalSettings;
-                var server = local.Values.ContainsKey("serverAddress") ? local.Values["serverAddress"] as string : "https://127.0.0.1:5001";
-                if (string.IsNullOrWhiteSpace(server)) server = "https://127.0.0.1:5001";
+                var server = local.Values.ContainsKey("serverAddress") ? local.Values["serverAddress"] as string : "https://127.0.0.1:6101";
+                if (string.IsNullOrWhiteSpace(server)) server = "https://127.0.0.1:6101";
                 if (!server.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) return string.Empty;
 
                 var handler = new System.Net.Http.HttpClientHandler();
@@ -471,8 +471,8 @@ namespace YunhaiUWP.Pages
                 if (string.IsNullOrEmpty(storedPwd)) storedPwd = app.CurrentUserInfo.UserPassword ?? string.Empty;
 
                 var local = Windows.Storage.ApplicationData.Current.LocalSettings;
-                var server = local.Values.ContainsKey("serverAddress") ? local.Values["serverAddress"] as string : "https://127.0.0.1:5001";
-                if (string.IsNullOrWhiteSpace(server)) server = "https://127.0.0.1:5001";
+                var server = local.Values.ContainsKey("serverAddress") ? local.Values["serverAddress"] as string : "https://127.0.0.1:6101";
+                if (string.IsNullOrWhiteSpace(server)) server = "https://127.0.0.1:6101";
                 if (!server.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) return null;
 
                 var handler = new System.Net.Http.HttpClientHandler();
@@ -507,8 +507,8 @@ namespace YunhaiUWP.Pages
                 if (string.IsNullOrEmpty(storedPwd)) storedPwd = app.CurrentUserInfo.UserPassword ?? string.Empty;
 
                 var local = Windows.Storage.ApplicationData.Current.LocalSettings;
-                var server = local.Values.ContainsKey("serverAddress") ? local.Values["serverAddress"] as string : "https://127.0.0.1:5001";
-                if (string.IsNullOrWhiteSpace(server)) server = "https://127.0.0.1:5001";
+                var server = local.Values.ContainsKey("serverAddress") ? local.Values["serverAddress"] as string : "https://127.0.0.1:6101";
+                if (string.IsNullOrWhiteSpace(server)) server = "https://127.0.0.1:6101";
                 if (!server.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) return null;
 
                 var handler = new System.Net.Http.HttpClientHandler();
@@ -543,8 +543,8 @@ namespace YunhaiUWP.Pages
                 if (string.IsNullOrEmpty(storedPwd)) storedPwd = app.CurrentUserInfo.UserPassword ?? string.Empty;
 
                 var local = Windows.Storage.ApplicationData.Current.LocalSettings;
-                var server = local.Values.ContainsKey("serverAddress") ? local.Values["serverAddress"] as string : "https://127.0.0.1:5001";
-                if (string.IsNullOrWhiteSpace(server)) server = "https://127.0.0.1:5001";
+                var server = local.Values.ContainsKey("serverAddress") ? local.Values["serverAddress"] as string : "https://127.0.0.1:6101";
+                if (string.IsNullOrWhiteSpace(server)) server = "https://127.0.0.1:6101";
                 if (!server.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) return false;
 
                 var handler = new System.Net.Http.HttpClientHandler();
@@ -604,6 +604,8 @@ namespace YunhaiUWP.Pages
                 case "VideoCall": var vcText = "[视频通话]"; return senderName != null ? $"{senderName}: {vcText}" : vcText;
                 case "VoiceCall": var acText = "[语音通话]"; return senderName != null ? $"{senderName}: {acText}" : acText;
                 case "MultiFiles": var mfText = "[多文件]"; return senderName != null ? $"{senderName}: {mfText}" : mfText;
+                case "MultiPhotos": var mpText = "[多图片]"; return senderName != null ? $"{senderName}: {mpText}" : mpText;
+                case "LinkCard": var lcText = "[链接卡片]"; return senderName != null ? $"{senderName}: {lcText}" : lcText;
                 case "Group": var grpText = "[群组消息]"; return senderName != null ? $"{senderName}: {grpText}" : grpText;
                 case "ChatHistory": var histText = "[聊天记录]"; return senderName != null ? $"{senderName}: {histText}" : histText;
                 case "GroupNotice": var noticeText = "[群公告]"; return senderName != null ? $"{senderName}: {noticeText}" : noticeText;
@@ -620,6 +622,14 @@ namespace YunhaiUWP.Pages
                     }
                     return $"{senderName ?? GetDisplayName(fromUserId, contactList)}拍了拍{tickledName ?? messageContent}";
                 case "DynamicFontSizeText":
+                    string dynText;
+                    try
+                    {
+                        var parts = System.Text.Json.JsonSerializer.Deserialize<List<Class_DynamicFontSizeText>>(messageContent ?? "[]");
+                        dynText = parts != null ? string.Join("", parts.Select(p => p.Text)) : "[动态字号文本]";
+                    }
+                    catch { dynText = "[动态字号文本]"; }
+                    return senderName != null ? $"{senderName}: {dynText}" : dynText;
                 default:
                     var text = messageContent ?? "";
                     return senderName != null ? $"{senderName}: {text}" : text;
@@ -698,8 +708,8 @@ namespace YunhaiUWP.Pages
                 if (string.IsNullOrEmpty(storedPwd)) storedPwd = app.CurrentUserInfo.UserPassword ?? string.Empty;
 
                 var local = Windows.Storage.ApplicationData.Current.LocalSettings;
-                var server = local.Values.ContainsKey("serverAddress") ? local.Values["serverAddress"] as string : "https://127.0.0.1:5001";
-                if (string.IsNullOrWhiteSpace(server)) server = "https://127.0.0.1:5001";
+                var server = local.Values.ContainsKey("serverAddress") ? local.Values["serverAddress"] as string : "https://127.0.0.1:6101";
+                if (string.IsNullOrWhiteSpace(server)) server = "https://127.0.0.1:6101";
                 if (!server.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) return string.Empty;
 
                 var handler = new System.Net.Http.HttpClientHandler();
@@ -735,8 +745,8 @@ namespace YunhaiUWP.Pages
                 if (string.IsNullOrEmpty(storedPwd)) storedPwd = app.CurrentUserInfo.UserPassword ?? string.Empty;
 
                 var local = Windows.Storage.ApplicationData.Current.LocalSettings;
-                var server = local.Values.ContainsKey("serverAddress") ? local.Values["serverAddress"] as string : "https://127.0.0.1:5001";
-                if (string.IsNullOrWhiteSpace(server)) server = "https://127.0.0.1:5001";
+                var server = local.Values.ContainsKey("serverAddress") ? local.Values["serverAddress"] as string : "https://127.0.0.1:6101";
+                if (string.IsNullOrWhiteSpace(server)) server = "https://127.0.0.1:6101";
                 if (!server.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) return new List<ContactRequestDto>();
 
                 var handler = new System.Net.Http.HttpClientHandler();
@@ -773,8 +783,8 @@ namespace YunhaiUWP.Pages
                 if (string.IsNullOrEmpty(storedPwd)) storedPwd = app.CurrentUserInfo.UserPassword ?? string.Empty;
 
                 var local = Windows.Storage.ApplicationData.Current.LocalSettings;
-                var server = local.Values.ContainsKey("serverAddress") ? local.Values["serverAddress"] as string : "https://127.0.0.1:5001";
-                if (string.IsNullOrWhiteSpace(server)) server = "https://127.0.0.1:5001";
+                var server = local.Values.ContainsKey("serverAddress") ? local.Values["serverAddress"] as string : "https://127.0.0.1:6101";
+                if (string.IsNullOrWhiteSpace(server)) server = "https://127.0.0.1:6101";
                 if (!server.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) return new List<GroupInvitationDto>();
 
                 var handler = new System.Net.Http.HttpClientHandler();
@@ -815,8 +825,8 @@ namespace YunhaiUWP.Pages
                 if (string.IsNullOrEmpty(storedPwd)) storedPwd = app.CurrentUserInfo.UserPassword ?? string.Empty;
 
                 var local = Windows.Storage.ApplicationData.Current.LocalSettings;
-                var server = local.Values.ContainsKey("serverAddress") ? local.Values["serverAddress"] as string : "https://127.0.0.1:5001";
-                if (string.IsNullOrWhiteSpace(server)) server = "https://127.0.0.1:5001";
+                var server = local.Values.ContainsKey("serverAddress") ? local.Values["serverAddress"] as string : "https://127.0.0.1:6101";
+                if (string.IsNullOrWhiteSpace(server)) server = "https://127.0.0.1:6101";
                 if (!server.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) return new List<ChatMessageDto>();
 
                 var handler = new System.Net.Http.HttpClientHandler();
@@ -851,8 +861,8 @@ namespace YunhaiUWP.Pages
                 if (string.IsNullOrEmpty(storedPwd)) storedPwd = app.CurrentUserInfo.UserPassword ?? string.Empty;
 
                 var local = Windows.Storage.ApplicationData.Current.LocalSettings;
-                var server = local.Values.ContainsKey("serverAddress") ? local.Values["serverAddress"] as string : "https://127.0.0.1:5001";
-                if (string.IsNullOrWhiteSpace(server)) server = "https://127.0.0.1:5001";
+                var server = local.Values.ContainsKey("serverAddress") ? local.Values["serverAddress"] as string : "https://127.0.0.1:6101";
+                if (string.IsNullOrWhiteSpace(server)) server = "https://127.0.0.1:6101";
                 if (!server.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) return new List<JoinedChatGroupDto>();
 
                 var handler = new System.Net.Http.HttpClientHandler();
@@ -875,6 +885,75 @@ namespace YunhaiUWP.Pages
             }
         }
 
+        // Personal 群只含本人、库里群名为空，需主动加入会话列表（平时列表由消息拉取驱动）
+        private async Task EnsurePersonalChatEntryAsync()
+        {
+            try
+            {
+                var groups = await FetchJoinedChatGroupsAsync().ConfigureAwait(false);
+                var personal = groups?.FirstOrDefault(g => string.Equals(g.ChatGroupType, "Personal", StringComparison.OrdinalIgnoreCase));
+                if (personal == null) return;
+
+                await Dispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Normal, async () =>
+                {
+                    try
+                    {
+                        var app = Application.Current as App;
+                        if (app?.ChatList == null || app.ChatGroupInfo == null || app.CurrentUserInfo == null) return;
+                        var user = app.CurrentUserInfo;
+                        var displayName = user.UserName ?? "";
+                        var members = personal.GroupMembers ?? new List<string>();
+
+                        _cachedGroupInfo[personal.ChatGroupId] = (displayName, "Personal", members);
+
+                        var groupInfo = app.ChatGroupInfo.FirstOrDefault(ci => ci.ChatId == personal.ChatGroupId);
+                        if (groupInfo == null)
+                        {
+                            app.ChatGroupInfo.Add(new Class_ChatGroupInfo
+                            {
+                                ChatId = personal.ChatGroupId,
+                                ChatName = displayName,
+                                ChatImage = user.UserImage,
+                                GroupMembers = "",
+                                ChatGroupType = "Personal",
+                                ChatGroupKeyName = personal.ChatGroupKeyName ?? "",
+                                ChatGroupDescription = personal.ChatGroupDescription ?? ""
+                            });
+                        }
+                        else
+                        {
+                            groupInfo.ChatGroupType = "Personal";
+                            groupInfo.ChatName = displayName;
+                            if (groupInfo.ChatImage == null && user.UserImage != null) groupInfo.ChatImage = user.UserImage;
+                        }
+
+                        var chatItem = app.ChatList.FirstOrDefault(cl => cl.ChatId == personal.ChatGroupId);
+                        if (chatItem == null)
+                        {
+                            app.ChatList.Add(new Class_ChatList
+                            {
+                                ChatId = personal.ChatGroupId,
+                                ContactId = user.UserId ?? "",
+                                ChatName = displayName,
+                                ChatImage = user.UserImage,
+                                RecentMsg = "",
+                                RecentTime = ""
+                            });
+                        }
+                        else
+                        {
+                            chatItem.ChatName = displayName;
+                            if (chatItem.ChatImage == null && user.UserImage != null) chatItem.ChatImage = user.UserImage;
+                        }
+
+                        try { await App.SaveChatListLocallyAsync(user.UserId, app.ChatList, app.ChatGroupInfo); } catch (Exception exSave) { Debug.WriteLine("EnsurePersonalChatEntryAsync save error: " + exSave); }
+                    }
+                    catch (Exception exUi) { Debug.WriteLine("EnsurePersonalChatEntryAsync UI error: " + exUi); }
+                });
+            }
+            catch (Exception ex) { Debug.WriteLine("EnsurePersonalChatEntryAsync error: " + ex); }
+        }
+
         internal static async Task<bool> CustomizeChatGroupForUserAsync(string targetGroupId, bool? showOnTop = null, int? doNotDisturb = null, string remarkForGroup = null, string myNickName = null)
         {
             try
@@ -887,8 +966,8 @@ namespace YunhaiUWP.Pages
                 if (string.IsNullOrEmpty(storedPwd)) storedPwd = app.CurrentUserInfo.UserPassword ?? string.Empty;
 
                 var local = Windows.Storage.ApplicationData.Current.LocalSettings;
-                var server = local.Values.ContainsKey("serverAddress") ? local.Values["serverAddress"] as string : "https://127.0.0.1:5001";
-                if (string.IsNullOrWhiteSpace(server)) server = "https://127.0.0.1:5001";
+                var server = local.Values.ContainsKey("serverAddress") ? local.Values["serverAddress"] as string : "https://127.0.0.1:6101";
+                if (string.IsNullOrWhiteSpace(server)) server = "https://127.0.0.1:6101";
                 if (!server.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) return false;
 
                 var handler = new System.Net.Http.HttpClientHandler();
@@ -924,8 +1003,8 @@ namespace YunhaiUWP.Pages
                 if (string.IsNullOrEmpty(storedPwd)) storedPwd = app.CurrentUserInfo.UserPassword ?? string.Empty;
 
                 var local = Windows.Storage.ApplicationData.Current.LocalSettings;
-                var server = local.Values.ContainsKey("serverAddress") ? local.Values["serverAddress"] as string : "https://127.0.0.1:5001";
-                if (string.IsNullOrWhiteSpace(server)) server = "https://127.0.0.1:5001";
+                var server = local.Values.ContainsKey("serverAddress") ? local.Values["serverAddress"] as string : "https://127.0.0.1:6101";
+                if (string.IsNullOrWhiteSpace(server)) server = "https://127.0.0.1:6101";
                 if (!server.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) return false;
 
                 var handler = new System.Net.Http.HttpClientHandler();
@@ -961,8 +1040,8 @@ namespace YunhaiUWP.Pages
                 if (string.IsNullOrEmpty(storedPwd)) storedPwd = app.CurrentUserInfo.UserPassword ?? string.Empty;
 
                 var local = Windows.Storage.ApplicationData.Current.LocalSettings;
-                var server = local.Values.ContainsKey("serverAddress") ? local.Values["serverAddress"] as string : "https://127.0.0.1:5001";
-                if (string.IsNullOrWhiteSpace(server)) server = "https://127.0.0.1:5001";
+                var server = local.Values.ContainsKey("serverAddress") ? local.Values["serverAddress"] as string : "https://127.0.0.1:6101";
+                if (string.IsNullOrWhiteSpace(server)) server = "https://127.0.0.1:6101";
                 if (!server.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) return false;
 
                 var handler = new System.Net.Http.HttpClientHandler();
@@ -997,8 +1076,8 @@ namespace YunhaiUWP.Pages
                 if (string.IsNullOrEmpty(storedPwd)) storedPwd = app.CurrentUserInfo.UserPassword ?? string.Empty;
 
                 var local = Windows.Storage.ApplicationData.Current.LocalSettings;
-                var server = local.Values.ContainsKey("serverAddress") ? local.Values["serverAddress"] as string : "https://127.0.0.1:5001";
-                if (string.IsNullOrWhiteSpace(server)) server = "https://127.0.0.1:5001";
+                var server = local.Values.ContainsKey("serverAddress") ? local.Values["serverAddress"] as string : "https://127.0.0.1:6101";
+                if (string.IsNullOrWhiteSpace(server)) server = "https://127.0.0.1:6101";
                 if (!server.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) return false;
 
                 var handler = new System.Net.Http.HttpClientHandler();
@@ -1037,8 +1116,8 @@ namespace YunhaiUWP.Pages
                 if (string.IsNullOrEmpty(storedPwd)) storedPwd = app.CurrentUserInfo.UserPassword ?? string.Empty;
 
                 var local = Windows.Storage.ApplicationData.Current.LocalSettings;
-                var server = local.Values.ContainsKey("serverAddress") ? local.Values["serverAddress"] as string : "https://127.0.0.1:5001";
-                if (string.IsNullOrWhiteSpace(server)) server = "https://127.0.0.1:5001";
+                var server = local.Values.ContainsKey("serverAddress") ? local.Values["serverAddress"] as string : "https://127.0.0.1:6101";
+                if (string.IsNullOrWhiteSpace(server)) server = "https://127.0.0.1:6101";
                 if (!server.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) return false;
 
                 var handler = new System.Net.Http.HttpClientHandler();
@@ -1106,8 +1185,8 @@ namespace YunhaiUWP.Pages
                     if (string.IsNullOrEmpty(storedPwd)) storedPwd = app.CurrentUserInfo.UserPassword ?? string.Empty;
 
                     var local = Windows.Storage.ApplicationData.Current.LocalSettings;
-                    var server = local.Values.ContainsKey("serverAddress") ? local.Values["serverAddress"] as string : "https://127.0.0.1:5001";
-                    if (string.IsNullOrWhiteSpace(server)) server = "https://127.0.0.1:5001";
+                    var server = local.Values.ContainsKey("serverAddress") ? local.Values["serverAddress"] as string : "https://127.0.0.1:6101";
+                    if (string.IsNullOrWhiteSpace(server)) server = "https://127.0.0.1:6101";
 
                     var handler = new System.Net.Http.HttpClientHandler();
                     handler.ServerCertificateCustomValidationCallback = System.Net.Http.HttpClientHandler.DangerousAcceptAnyServerCertificateValidator;
@@ -1309,6 +1388,7 @@ namespace YunhaiUWP.Pages
             }
 
             FillContactGroupImages();
+            _ = EnsurePersonalChatEntryAsync();
 
             _timeRefreshTimer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(1) };
             _timeRefreshTimer.Tick += TimeRefreshTimer_Tick;
@@ -1378,6 +1458,22 @@ namespace YunhaiUWP.Pages
             var userId = app.CurrentUserInfo?.UserId ?? "";
             foreach (var gi in app.ChatGroupInfo)
             {
+                if (string.Equals(gi.ChatGroupType, "Personal", StringComparison.OrdinalIgnoreCase))
+                {
+                    var user = app.CurrentUserInfo;
+                    if (user != null)
+                    {
+                        gi.ChatName = user.UserName ?? "";
+                        if (user.UserImage != null) gi.ChatImage = user.UserImage;
+                        var personalItem = app.ChatList.FirstOrDefault(cl => cl.ChatId == gi.ChatId);
+                        if (personalItem != null)
+                        {
+                            personalItem.ChatName = user.UserName ?? "";
+                            if (user.UserImage != null) personalItem.ChatImage = user.UserImage;
+                        }
+                    }
+                    continue;
+                }
                 if (gi.ChatGroupType != "Contact") continue;
                 string otherId = null;
                 if (_cachedGroupInfo.ContainsKey(gi.ChatId))
@@ -1843,6 +1939,11 @@ namespace YunhaiUWP.Pages
                                                                 chatName = contact?.DisplayName ?? chatName;
                                                                 chatImage = contact?.ContactImage;
                                                             }
+                                                        }
+                                                        else if (string.Equals(cached.Item2, "Personal", StringComparison.OrdinalIgnoreCase))
+                                                        {
+                                                            chatName = app4.CurrentUserInfo?.UserName ?? "";
+                                                            chatImage = app4.CurrentUserInfo?.UserImage;
                                                         }
                                                         var newItem = new Class_ChatList
                                                         {

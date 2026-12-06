@@ -171,6 +171,32 @@ namespace YunhaiUWP
     }
 
 
+    // 云文件：FileId 由服务端生成；FileBase64 只在上传/下载时携带
+    public class Class_CloudFile
+    {
+        public string FileId { get; set; } = string.Empty;
+        public string FileName { get; set; } = string.Empty;
+        public string FileType { get; set; } = string.Empty;
+        public long FileSize { get; set; }
+        public string FileBase64 { get; set; } = string.Empty;
+    }
+
+    // 文件/图片/语音类消息的 MessageContent：JSON 数组元素
+    public class Class_FileInMessage
+    {
+        public string FileName { get; set; } = string.Empty;
+        public string FileType { get; set; } = string.Empty;
+        public long FileSize { get; set; }
+        public string FileId { get; set; } = string.Empty;
+    }
+
+    public class Class_CloudFileResponse
+    {
+        public bool Success { get; set; }
+        public string FileId { get; set; } = string.Empty;
+        public Class_CloudFile CloudFile { get; set; }
+    }
+
     public class Class_ChatMessageDto
     {
         public string MessageId { get; set; }
@@ -197,12 +223,12 @@ namespace YunhaiUWP
         public string FromUserId { get; set; }
         public string ToChatGroupId { get; set; }
         private string _messageType;
-        public string MessageType { get => _messageType; set { if (_messageType != value) { _messageType = value; OnPropertyChanged(nameof(MessageType)); OnPropertyChanged(nameof(IsTickle)); OnPropertyChanged(nameof(IsPhotoType)); } } }
+        public string MessageType { get => _messageType; set { if (_messageType != value) { _messageType = value; OnPropertyChanged(nameof(MessageType)); OnPropertyChanged(nameof(IsTickle)); OnPropertyChanged(nameof(IsPhotoType)); OnPropertyChanged(nameof(IsFileType)); OnPropertyChanged(nameof(IsTextType)); } } }
         private string _messageContentJson;
         public string MessageContentJson { get => _messageContentJson; set { if (_messageContentJson != value) { _messageContentJson = value; OnPropertyChanged(nameof(MessageContentJson)); } } }
         public string MessageQuoteMessageId { get; set; }
         private string _messageStatus;
-        public string MessageStatus { get => _messageStatus; set { if (_messageStatus != value) { _messageStatus = value; OnPropertyChanged(nameof(MessageStatus)); OnPropertyChanged(nameof(IsRecalled)); OnPropertyChanged(nameof(IsDeleted)); OnPropertyChanged(nameof(IsFailed)); OnPropertyChanged(nameof(RecalledText)); OnPropertyChanged(nameof(IsFromOther)); OnPropertyChanged(nameof(IsPhotoType)); OnPropertyChanged(nameof(ShowSelfBubble)); } } }
+        public string MessageStatus { get => _messageStatus; set { if (_messageStatus != value) { _messageStatus = value; OnPropertyChanged(nameof(MessageStatus)); OnPropertyChanged(nameof(IsRecalled)); OnPropertyChanged(nameof(IsDeleted)); OnPropertyChanged(nameof(IsFailed)); OnPropertyChanged(nameof(RecalledText)); OnPropertyChanged(nameof(IsFromOther)); OnPropertyChanged(nameof(IsPhotoType)); OnPropertyChanged(nameof(IsFileType)); OnPropertyChanged(nameof(IsTextType)); OnPropertyChanged(nameof(ShowSelfBubble)); } } }
         public String ReadMembers { get; set; }
         public string ToGroupThreadId { get; set; }
         public string FromUserNickName { get; set; }
@@ -238,9 +264,46 @@ namespace YunhaiUWP
         public bool IsDeleted => MessageStatus == "deleted";
         public bool IsFailed => MessageStatus == "failed";
         public bool IsPhotoType => MessageType == "Photo" && !IsRecalled && !IsDeleted;
+        public bool IsFileType => (MessageType == "File" || MessageType == "MultiFiles" || MessageType == "Voice" || MessageType == "MultiPhotos") && !IsRecalled && !IsDeleted;
+        public bool IsTextType => !IsPhotoType && !IsFileType && !IsRecalled && !IsDeleted && !IsSpacer && !IsTickle && !IsFailedHint;
         public bool IsTickle => MessageType == "Tickle";
 
         public string RecalledText => IsRecalled ? (_isFromSelf ? "你撤回了一条消息" : $"{_senderName}撤回了一条消息") : "";
+
+        // 文件气泡展示
+        public string FileId { get; set; }
+        public List<Class_FileInMessage> FileEntries { get; set; } = new List<Class_FileInMessage>();
+
+        private string _fileName;
+        public string FileName { get => _fileName; set { if (_fileName != value) { _fileName = value; OnPropertyChanged(nameof(FileName)); } } }
+        private string _fileSizeText;
+        public string FileSizeText { get => _fileSizeText; set { if (_fileSizeText != value) { _fileSizeText = value; OnPropertyChanged(nameof(FileSizeText)); } } }
+        private BitmapImage _fileIcon;
+        public BitmapImage FileIcon { get => _fileIcon; set { if (_fileIcon != value) { _fileIcon = value; OnPropertyChanged(nameof(FileIcon)); } } }
+        private double _downloadProgress;
+        public double DownloadProgress { get => _downloadProgress; set { if (_downloadProgress != value) { _downloadProgress = value; OnPropertyChanged(nameof(DownloadProgress)); OnPropertyChanged(nameof(TransferProgress)); } } }
+        private bool _isDownloading;
+        public bool IsDownloading { get => _isDownloading; set { if (_isDownloading != value) { _isDownloading = value; OnPropertyChanged(nameof(IsDownloading)); OnPropertyChanged(nameof(IsBusy)); OnPropertyChanged(nameof(TransferProgress)); OnPropertyChanged(nameof(FileDownloadItemVis)); OnPropertyChanged(nameof(FileActionItemsVis)); OnPropertyChanged(nameof(FileCancelItemVis)); } } }
+        private double _uploadProgress;
+        public double UploadProgress { get => _uploadProgress; set { if (_uploadProgress != value) { _uploadProgress = value; OnPropertyChanged(nameof(UploadProgress)); OnPropertyChanged(nameof(TransferProgress)); } } }
+        private bool _isUploading;
+        public bool IsUploading { get => _isUploading; set { if (_isUploading != value) { _isUploading = value; OnPropertyChanged(nameof(IsUploading)); OnPropertyChanged(nameof(IsBusy)); OnPropertyChanged(nameof(TransferProgress)); OnPropertyChanged(nameof(FileDownloadItemVis)); OnPropertyChanged(nameof(FileActionItemsVis)); OnPropertyChanged(nameof(FileCancelItemVis)); } } }
+        private bool _isFileDownloaded;
+        public bool IsFileDownloaded { get => _isFileDownloaded; set { if (_isFileDownloaded != value) { _isFileDownloaded = value; OnPropertyChanged(nameof(IsFileDownloaded)); OnPropertyChanged(nameof(FileDownloadItemVis)); OnPropertyChanged(nameof(FileActionItemsVis)); } } }
+
+        // 文件气泡菜单项可见性（传输中只显示「取消」）：
+        // 「下载」仅未下载且空闲时可见；「打开文件夹」「重新下载」已下载且空闲时可见；「取消」仅传输中可见
+        public Visibility FileDownloadItemVis => (!_isFileDownloaded && !IsBusy) ? Visibility.Visible : Visibility.Collapsed;
+        public Visibility FileActionItemsVis => (_isFileDownloaded && !IsBusy) ? Visibility.Visible : Visibility.Collapsed;
+        public Visibility FileCancelItemVis => IsBusy ? Visibility.Visible : Visibility.Collapsed;
+
+        private string _fileTypeText;
+        /// <summary>文件扩展名（带点，如 ".exe"），展示在文件气泡里，随元数据刷新。</summary>
+        public string FileTypeText { get => _fileTypeText; set { if (_fileTypeText != value) { _fileTypeText = value; OnPropertyChanged(nameof(FileTypeText)); } } }
+
+        // 上传/下载共用一个进度条：仅传输中显示
+        public bool IsBusy => _isDownloading || _isUploading;
+        public double TransferProgress => _isUploading ? _uploadProgress : _downloadProgress;
 
         private string _tickleText;
         public string TickleText

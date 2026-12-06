@@ -6,6 +6,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Threading.Tasks;
 using Microsoft.Data.Sqlite;
 
 namespace YunhaiServer.Models;
@@ -332,9 +333,53 @@ CREATE TABLE IF NOT EXISTS ChatGroupUserSettings (
   ShowOnTop INTEGER DEFAULT 0,
   DoNotDisturb INTEGER DEFAULT 0,
   RemarkForGroup TEXT DEFAULT '',
+  AllowDisturbUserId TEXT DEFAULT '[]',
+  AllowDisturbAtMe INTEGER DEFAULT 0,
+  AllowDisturbAtAll INTEGER DEFAULT 0,
+  AllowDisturbFromAnnouncements INTEGER DEFAULT 0,
   PRIMARY KEY (ChatGroupId, UserId)
 );";
                 cmd.ExecuteNonQuery();
+            }
+
+            // migrate existing ChatGroupUserSettings DBs with new columns
+            using (var cmd = conn.CreateCommand())
+            {
+                cmd.CommandText = "PRAGMA table_info(ChatGroupUserSettings);";
+                using var reader = cmd.ExecuteReader();
+                var columns = new List<string>();
+                while (reader.Read())
+                {
+                    columns.Add(reader.GetString(1));
+                }
+                reader.Close();
+                if (!columns.Contains("AllowDisturbUserId"))
+                {
+                    using var alter = conn.CreateCommand();
+                    alter.CommandText = "ALTER TABLE ChatGroupUserSettings ADD COLUMN AllowDisturbUserId TEXT DEFAULT '[]';";
+                    alter.ExecuteNonQuery();
+                    using var fill = conn.CreateCommand();
+                    fill.CommandText = "UPDATE ChatGroupUserSettings SET AllowDisturbUserId = '[]' WHERE AllowDisturbUserId IS NULL;";
+                    fill.ExecuteNonQuery();
+                }
+                if (!columns.Contains("AllowDisturbAtMe"))
+                {
+                    using var alter = conn.CreateCommand();
+                    alter.CommandText = "ALTER TABLE ChatGroupUserSettings ADD COLUMN AllowDisturbAtMe INTEGER DEFAULT 0;";
+                    alter.ExecuteNonQuery();
+                }
+                if (!columns.Contains("AllowDisturbAtAll"))
+                {
+                    using var alter = conn.CreateCommand();
+                    alter.CommandText = "ALTER TABLE ChatGroupUserSettings ADD COLUMN AllowDisturbAtAll INTEGER DEFAULT 0;";
+                    alter.ExecuteNonQuery();
+                }
+                if (!columns.Contains("AllowDisturbFromAnnouncements"))
+                {
+                    using var alter = conn.CreateCommand();
+                    alter.CommandText = "ALTER TABLE ChatGroupUserSettings ADD COLUMN AllowDisturbFromAnnouncements INTEGER DEFAULT 0;";
+                    alter.ExecuteNonQuery();
+                }
             }
 
             // Migrate ChatMessages: ReadMembersCount -> ReadMembers
@@ -368,6 +413,23 @@ CREATE TABLE IF NOT EXISTS ChatGroupUserSettings (
                     alter.ExecuteNonQuery();
                 }
             }
+
+            // backfill Personal group for every existing user
+            using (var cmd = conn.CreateCommand())
+            {
+                cmd.CommandText = "SELECT UserId FROM Users";
+                var userIds = new List<string>();
+                using (var reader = cmd.ExecuteReader())
+                {
+                    while (reader.Read()) userIds.Add(reader.GetString(0));
+                }
+                foreach (var uid in userIds)
+                    ChatGroupStore.EnsurePersonalGroup(conn, uid);
+            }
+
+            // CloudFiles 表与旧内联图片迁移
+            CloudFileStore.EnsureSchema(conn);
+            CloudFileStore.MigrateLegacyPhotoMessages(conn);
 
             _initialized = true;
         }
@@ -541,6 +603,9 @@ VALUES (@id,@email,@username,@hash,@salt,@iterations,@custom,@friends,@image,@ke
             cmd.Parameters.AddWithValue("@key", EncodeDbField(keyName));
             cmd.Parameters.AddWithValue("@keychanged", 0);
             cmd.ExecuteNonQuery();
+
+            // every account gets a self-only Personal group
+            ChatGroupStore.EnsurePersonalGroup(conn, userId);
 
             return new UserRecord
             {
@@ -1127,7 +1192,7 @@ public record InviteChatGroupMemberRequest(string UserId, string Password, strin
 public record GetNewChatGroupInvitationRequest(string UserId, string Password, long LastUtc, long CurrentUtc);
 public record HandleGroupInvitationRequest(string UserId, string Password, string InvitationId, bool InvitationResponse);
 public record DismissChatGroupRequest(string UserId, string Password, string TargetGroupId);
-public record CustomizeChatGroupForUserRequest(string UserId, string Password, string TargetGroupId, bool? ShowOnTop, int? DoNotDisturb, string? RemarkForGroup, string? MyNickName);
+public record CustomizeChatGroupForUserRequest(string UserId, string Password, string TargetGroupId, bool? ShowOnTop, int? DoNotDisturb, string? RemarkForGroup, string? MyNickName, List<string>? AllowDisturbUserId, bool? AllowDisturbAtMe, bool? AllowDisturbAtAll, bool? AllowDisturbFromAnnouncements);
 public record LeaveChatGroupRequest(string UserId, string Password, string TargetGroupId);
 public record RemoveChatGroupMemberRequest(string UserId, string Password, string TargetGroupId, List<string> TargetUserId);
 public record GetCustomizedChatGroupForUserRequest(string UserId, string Password, string TargetGroupId);
@@ -1136,6 +1201,30 @@ public record GetNewChatMessagesRequest(string UserId, string Password, long Las
 public record RecallChatMessageRequest(string UserId, string Password, string MessageId);
 public record SetMessageReadRequest(string UserId, string Password, string MessageId);
 public record GetJoinedChatGroupsRequest(string UserId, string Password);
+
+// 云文件：FileId 由服务端生成，FileBase64 只在上传/下载时承载，不入库
+public class Class_CloudFile
+{
+    public string FileId { get; set; } = string.Empty;
+    public string FileName { get; set; } = string.Empty;
+    public string FileType { get; set; } = string.Empty;
+    public long FileSize { get; set; }
+    public string FileBase64 { get; set; } = string.Empty;
+}
+
+// 文件/图片/语音类消息的 MessageContent：JSON 数组，元素为此结构
+public class Class_FileInMessage
+{
+    public string FileName { get; set; } = string.Empty;
+    public string FileType { get; set; } = string.Empty;
+    public long FileSize { get; set; }
+    public string FileId { get; set; } = string.Empty;
+}
+
+public record PrepareUploadFileRequest(string UserId, string Password, Class_CloudFile File);
+public record UploadFileRequest(string UserId, string Password, Class_CloudFile File);
+public record GetFileInfoRequest(string UserId, string Password, string FileId);
+public record DownloadFileRequest(string UserId, string Password, string FileId);
 
 public class Class_ChatMessageDto
 {
@@ -1159,6 +1248,47 @@ public static class ChatGroupStore
     private static void EnsureInitialized() => UserStore.EnsureInitialized();
 
     private static string EncodeDbField(string? s) => UserStore.EncodeDbFieldInternal(s);
+
+    // Caller must already hold UserStore._lock and pass an open connection.
+    // Creates a self-only "Personal" group if the user does not have one yet.
+    internal static void EnsurePersonalGroup(SqliteConnection conn, string userId)
+    {
+        using (var cmd = conn.CreateCommand())
+        {
+            cmd.CommandText = "SELECT g.ChatGroupId FROM ChatGroups g INNER JOIN GroupMembers m ON g.ChatGroupId=m.ChatGroupId WHERE g.ChatGroupType='Personal' AND m.UserId=@uid LIMIT 1";
+            cmd.Parameters.AddWithValue("@uid", userId);
+            if (cmd.ExecuteScalar() != null) return;
+        }
+
+        var groupId = Guid.NewGuid().ToString("D");
+        var nowUnix = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+
+        using (var cmd = conn.CreateCommand())
+        {
+            cmd.CommandText = "INSERT INTO ChatGroups (ChatGroupId,ChatGroupName,ChatGroupType,ChatGroupKeyName,ChatGroupDescription,GroupMembers,GroupImageBase64,GroupThreads) VALUES (@id,@name,@type,@key,@desc,@members,@img,@threads)";
+            cmd.Parameters.AddWithValue("@id", groupId);
+            cmd.Parameters.AddWithValue("@name", "");
+            cmd.Parameters.AddWithValue("@type", "Personal");
+            cmd.Parameters.AddWithValue("@key", "");
+            cmd.Parameters.AddWithValue("@desc", "");
+            cmd.Parameters.AddWithValue("@members", EncodeDbField(JsonSerializer.Serialize(new[] { userId })));
+            cmd.Parameters.AddWithValue("@img", "");
+            cmd.Parameters.AddWithValue("@threads", "[]");
+            cmd.ExecuteNonQuery();
+        }
+
+        using (var cmd = conn.CreateCommand())
+        {
+            cmd.CommandText = "INSERT INTO GroupMembers (ChatGroupId,UserId,UserNickName,MemberRole,JoinedUtc,IsMuted) VALUES (@gid,@uid,@nick,@role,@joined,@muted)";
+            cmd.Parameters.AddWithValue("@gid", groupId);
+            cmd.Parameters.AddWithValue("@uid", userId);
+            cmd.Parameters.AddWithValue("@nick", "");
+            cmd.Parameters.AddWithValue("@role", "owner");
+            cmd.Parameters.AddWithValue("@joined", nowUnix);
+            cmd.Parameters.AddWithValue("@muted", 0);
+            cmd.ExecuteNonQuery();
+        }
+    }
 
     public static Dictionary<string, object>? GetChatGroupDetail(string userId, string password, string targetGroupId)
     {
@@ -1410,7 +1540,8 @@ public static class ChatGroupStore
                 cmd.Parameters.AddWithValue("@gid", targetGroupId);
                 using var reader = cmd.ExecuteReader();
                 if (!reader.Read()) return (false, new List<string>());
-                if (reader.GetString(0) == "Contact") return (false, new List<string>());
+                var gType = reader.GetString(0);
+                if (gType == "Contact" || gType == "Personal") return (false, new List<string>());
             }
 
             var nowUnix = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
@@ -1583,7 +1714,7 @@ public static class ChatGroupStore
                 using var reader = cmd.ExecuteReader();
                 if (!reader.Read()) return false;
                 groupType = reader.GetString(0);
-                if (groupType == "Contact") return false;
+                if (groupType == "Contact" || groupType == "Personal") return false;
             }
 
             using (var cmd = conn.CreateCommand())
@@ -1632,7 +1763,7 @@ public static class ChatGroupStore
         }
     }
 
-    public static bool CustomizeChatGroupForUser(string userId, string password, string targetGroupId, bool? showOnTop, int? doNotDisturb, string? remarkForGroup, string? myNickName)
+    public static bool CustomizeChatGroupForUser(string userId, string password, string targetGroupId, bool? showOnTop, int? doNotDisturb, string? remarkForGroup, string? myNickName, List<string>? allowDisturbUserId, bool? allowDisturbAtMe, bool? allowDisturbAtAll, bool? allowDisturbFromAnnouncements)
     {
         EnsureInitialized();
         lock (_lock)
@@ -1704,6 +1835,47 @@ public static class ChatGroupStore
                 upd.ExecuteNonQuery();
             }
 
+            if (allowDisturbUserId != null)
+            {
+                var ids = allowDisturbUserId.Where(id => !string.IsNullOrEmpty(id)).Distinct().ToList();
+                using var upd = conn.CreateCommand();
+                upd.CommandText = "UPDATE ChatGroupUserSettings SET AllowDisturbUserId=@val WHERE ChatGroupId=@gid AND UserId=@uid";
+                upd.Parameters.AddWithValue("@val", EncodeDbField(JsonSerializer.Serialize(ids)));
+                upd.Parameters.AddWithValue("@gid", targetGroupId);
+                upd.Parameters.AddWithValue("@uid", user.UserId);
+                upd.ExecuteNonQuery();
+            }
+
+            if (allowDisturbAtMe.HasValue)
+            {
+                using var upd = conn.CreateCommand();
+                upd.CommandText = "UPDATE ChatGroupUserSettings SET AllowDisturbAtMe=@val WHERE ChatGroupId=@gid AND UserId=@uid";
+                upd.Parameters.AddWithValue("@val", allowDisturbAtMe.Value ? 1 : 0);
+                upd.Parameters.AddWithValue("@gid", targetGroupId);
+                upd.Parameters.AddWithValue("@uid", user.UserId);
+                upd.ExecuteNonQuery();
+            }
+
+            if (allowDisturbAtAll.HasValue)
+            {
+                using var upd = conn.CreateCommand();
+                upd.CommandText = "UPDATE ChatGroupUserSettings SET AllowDisturbAtAll=@val WHERE ChatGroupId=@gid AND UserId=@uid";
+                upd.Parameters.AddWithValue("@val", allowDisturbAtAll.Value ? 1 : 0);
+                upd.Parameters.AddWithValue("@gid", targetGroupId);
+                upd.Parameters.AddWithValue("@uid", user.UserId);
+                upd.ExecuteNonQuery();
+            }
+
+            if (allowDisturbFromAnnouncements.HasValue)
+            {
+                using var upd = conn.CreateCommand();
+                upd.CommandText = "UPDATE ChatGroupUserSettings SET AllowDisturbFromAnnouncements=@val WHERE ChatGroupId=@gid AND UserId=@uid";
+                upd.Parameters.AddWithValue("@val", allowDisturbFromAnnouncements.Value ? 1 : 0);
+                upd.Parameters.AddWithValue("@gid", targetGroupId);
+                upd.Parameters.AddWithValue("@uid", user.UserId);
+                upd.ExecuteNonQuery();
+            }
+
             return true;
         }
     }
@@ -1748,7 +1920,7 @@ public static class ChatGroupStore
 
             using (var cmd = conn.CreateCommand())
             {
-                cmd.CommandText = "SELECT ShowOnTop, DoNotDisturb, RemarkForGroup FROM ChatGroupUserSettings WHERE ChatGroupId=@gid AND UserId=@uid LIMIT 1";
+                cmd.CommandText = "SELECT ShowOnTop, DoNotDisturb, RemarkForGroup, AllowDisturbUserId, AllowDisturbAtMe, AllowDisturbAtAll, AllowDisturbFromAnnouncements FROM ChatGroupUserSettings WHERE ChatGroupId=@gid AND UserId=@uid LIMIT 1";
                 cmd.Parameters.AddWithValue("@gid", targetGroupId);
                 cmd.Parameters.AddWithValue("@uid", user.UserId);
                 using var reader = cmd.ExecuteReader();
@@ -1763,12 +1935,24 @@ public static class ChatGroupStore
                     if (nickReader.Read())
                         myNickName = nickReader.IsDBNull(0) ? string.Empty : UserStore.DecodeDbFieldInternal(nickReader.GetString(0));
 
+                    var allowDisturbUserIds = new List<string>();
+                    var decodedAllow = UserStore.DecodeDbFieldInternal(reader.IsDBNull(3) ? string.Empty : reader.GetString(3));
+                    if (!string.IsNullOrEmpty(decodedAllow))
+                    {
+                        try { allowDisturbUserIds = JsonSerializer.Deserialize<List<string>>(decodedAllow) ?? new List<string>(); }
+                        catch { allowDisturbUserIds = new List<string>(); }
+                    }
+
                     return new Dictionary<string, object>
                     {
                         ["ShowOnTop"] = reader.GetInt32(0) == 1,
                         ["DoNotDisturb"] = reader.IsDBNull(1) ? 0 : reader.GetInt32(1),
                         ["RemarkForGroup"] = reader.IsDBNull(2) ? string.Empty : UserStore.DecodeDbFieldInternal(reader.GetString(2)),
                         ["MyNickName"] = myNickName,
+                        ["AllowDisturbUserId"] = allowDisturbUserIds,
+                        ["AllowDisturbAtMe"] = !reader.IsDBNull(4) && reader.GetInt32(4) == 1,
+                        ["AllowDisturbAtAll"] = !reader.IsDBNull(5) && reader.GetInt32(5) == 1,
+                        ["AllowDisturbFromAnnouncements"] = !reader.IsDBNull(6) && reader.GetInt32(6) == 1,
                         ["MemberRole"] = memberRole,
                         ["ChatGroupKeyName"] = chatGroupKeyName,
                         ["ChatGroupDescription"] = chatGroupDescription
@@ -1792,6 +1976,10 @@ public static class ChatGroupStore
                     ["DoNotDisturb"] = 0,
                     ["RemarkForGroup"] = string.Empty,
                     ["MyNickName"] = myNickName,
+                    ["AllowDisturbUserId"] = new List<string>(),
+                    ["AllowDisturbAtMe"] = false,
+                    ["AllowDisturbAtAll"] = false,
+                    ["AllowDisturbFromAnnouncements"] = false,
                     ["MemberRole"] = memberRole,
                     ["ChatGroupKeyName"] = chatGroupKeyName,
                     ["ChatGroupDescription"] = chatGroupDescription
@@ -1831,7 +2019,8 @@ public static class ChatGroupStore
                 cmd.Parameters.AddWithValue("@gid", targetGroupId);
                 using var reader = cmd.ExecuteReader();
                 if (!reader.Read()) return false;
-                if (reader.GetString(0) == "Contact") return false;
+                var type = reader.GetString(0);
+                if (type == "Contact" || type == "Personal") return false;
             }
 
             foreach (var tid in targetUserIds)
@@ -1913,7 +2102,8 @@ public static class ChatGroupStore
                 cmd.Parameters.AddWithValue("@gid", targetGroupId);
                 using var reader = cmd.ExecuteReader();
                 if (!reader.Read()) return false;
-                if (reader.GetString(0) == "Contact") return false;
+                var type = reader.GetString(0);
+                if (type == "Contact" || type == "Personal") return false;
             }
 
             using (var cmd = conn.CreateCommand())
@@ -2352,4 +2542,331 @@ public static class ChatGroupStore
             return results;
          }
      }
- }
+    }
+
+    // 云文件存储：元数据入 SQLite（字符串按项目约定 Base64），实体文件落在 Data/CloudFiles/{FileId}
+    public static class CloudFileStore
+    {
+        private static readonly object _lock = UserStore._lock;
+        private static string DbPath => UserStore.DbPath;
+        private static string FileDir => Path.Combine(Path.GetDirectoryName(DbPath) ?? AppContext.BaseDirectory, "CloudFiles");
+        private static string Encode(string? s) => UserStore.EncodeDbFieldInternal(s);
+        private static string Decode(string? s) => UserStore.DecodeDbFieldInternal(s);
+
+        private static SqliteConnection OpenConnection()
+        {
+            var conn = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = DbPath }.ToString());
+            conn.Open();
+            return conn;
+        }
+
+        private static bool IsValidFileId(string? fileId)
+        {
+            if (string.IsNullOrEmpty(fileId) || fileId.Length != 32) return false;
+            foreach (var c in fileId)
+                if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'))) return false;
+            return true;
+        }
+
+        // 由 UserStore.EnsureInitialized 在已持锁、已开连接时调用
+        internal static void EnsureSchema(SqliteConnection conn)
+        {
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = @"
+CREATE TABLE IF NOT EXISTS CloudFiles (
+  FileId TEXT PRIMARY KEY,
+  FileName TEXT NOT NULL DEFAULT '',
+  FileType TEXT NOT NULL DEFAULT '',
+  FileSize INTEGER NOT NULL DEFAULT 0,
+  UploaderUserId TEXT NOT NULL DEFAULT '',
+  IsUploaded INTEGER NOT NULL DEFAULT 0,
+  CreatedUtc INTEGER NOT NULL DEFAULT 0
+);";
+            cmd.ExecuteNonQuery();
+            if (!Directory.Exists(FileDir)) Directory.CreateDirectory(FileDir);
+        }
+
+        private static bool IsFileListJson(string? content)
+        {
+            if (string.IsNullOrWhiteSpace(content) || !content.TrimStart().StartsWith("[")) return false;
+            try
+            {
+                var list = JsonSerializer.Deserialize<List<Class_FileInMessage>>(content);
+                return list != null && list.Count > 0 && !string.IsNullOrEmpty(list[0].FileId);
+            }
+            catch { return false; }
+        }
+
+        private static (string Ext, string Type) DetectImage(byte[] bytes)
+        {
+            if (bytes.Length >= 8 && bytes[0] == 0x89 && bytes[1] == 0x50 && bytes[2] == 0x4E && bytes[3] == 0x47) return ("png", "image/png");
+            if (bytes.Length >= 3 && bytes[0] == 0xFF && bytes[1] == 0xD8 && bytes[2] == 0xFF) return ("jpg", "image/jpeg");
+            if (bytes.Length >= 4 && bytes[0] == (byte)'G' && bytes[1] == (byte)'I' && bytes[2] == (byte)'F' && bytes[3] == (byte)'8') return ("gif", "image/gif");
+            if (bytes.Length >= 2 && bytes[0] == (byte)'B' && bytes[1] == (byte)'M') return ("bmp", "image/bmp");
+            if (bytes.Length >= 12 && bytes[0] == (byte)'R' && bytes[8] == (byte)'W' && bytes[9] == (byte)'E' && bytes[10] == (byte)'B' && bytes[11] == (byte)'P') return ("webp", "image/webp");
+            return ("png", "image/png");
+        }
+
+        // 旧版本 Photo 消息把整张图的 Base64 塞在 MessageContent 里；启动时转成云文件并改写为新 JsonList 格式
+        internal static void MigrateLegacyPhotoMessages(SqliteConnection conn)
+        {
+            var rows = new List<(string MessageId, string StoredContent)>();
+            using (var cmd = conn.CreateCommand())
+            {
+                // MessageType 列按约定做过 Base64 编码，同时兼容早期明文
+                cmd.CommandText = "SELECT MessageId, MessageContent FROM ChatMessages WHERE MessageType IN (@encoded, @plain)";
+                cmd.Parameters.AddWithValue("@encoded", Encode("Photo"));
+                cmd.Parameters.AddWithValue("@plain", "Photo");
+                using var reader = cmd.ExecuteReader();
+                while (reader.Read())
+                {
+                    if (!reader.IsDBNull(1)) rows.Add((reader.GetString(0), reader.GetString(1)));
+                }
+            }
+
+            foreach (var row in rows)
+            {
+                try
+                {
+                    var legacyBase64 = Decode(row.StoredContent);
+                    if (string.IsNullOrEmpty(legacyBase64) || IsFileListJson(legacyBase64)) continue;
+                    var bytes = Convert.FromBase64String(legacyBase64);
+                    if (bytes.Length == 0) continue;
+
+                    var fileId = Guid.NewGuid().ToString("N");
+                    var (ext, _) = DetectImage(bytes);
+                    File.WriteAllBytes(Path.Combine(FileDir, fileId), bytes);
+
+                    using var insert = conn.CreateCommand();
+                    insert.CommandText = "INSERT OR IGNORE INTO CloudFiles (FileId,FileName,FileType,FileSize,UploaderUserId,IsUploaded,CreatedUtc) VALUES (@id,@name,@type,@size,@uid,1,@utc)";
+                    insert.Parameters.AddWithValue("@id", fileId);
+                    insert.Parameters.AddWithValue("@name", Encode($"legacy_{fileId.Substring(0, 8)}.{ext}"));
+                    insert.Parameters.AddWithValue("@type", Encode(ext));
+                    insert.Parameters.AddWithValue("@size", bytes.Length);
+                    insert.Parameters.AddWithValue("@uid", "legacy");
+                    insert.Parameters.AddWithValue("@utc", DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+                    insert.ExecuteNonQuery();
+
+                    var fileEntry = new Class_FileInMessage
+                    {
+                        FileName = $"legacy_{fileId.Substring(0, 8)}.{ext}",
+                        FileType = ext,
+                        FileSize = bytes.Length,
+                        FileId = fileId
+                    };
+                    var newContent = Encode(JsonSerializer.Serialize(new List<Class_FileInMessage> { fileEntry }));
+                    using var update = conn.CreateCommand();
+                    update.CommandText = "UPDATE ChatMessages SET MessageContent=@content WHERE MessageId=@mid";
+                    update.Parameters.AddWithValue("@content", newContent);
+                    update.Parameters.AddWithValue("@mid", row.MessageId);
+                    update.ExecuteNonQuery();
+                }
+                catch { /* 单条失败不影响启动 */ }
+            }
+        }
+
+        // 注册文件元数据（不写实体），生成 FileId
+        public static (bool Success, string FileId) PrepareUploadFile(string userId, string password, Class_CloudFile? file)
+        {
+            UserStore.EnsureInitialized();
+            lock (_lock)
+            {
+                var user = UserStore.VerifyCredentialsById(userId, password);
+                if (user == null || file == null) return (false, string.Empty);
+                var fileId = Guid.NewGuid().ToString("N");
+                using var conn = OpenConnection();
+                using var cmd = conn.CreateCommand();
+                cmd.CommandText = "INSERT INTO CloudFiles (FileId,FileName,FileType,FileSize,UploaderUserId,IsUploaded,CreatedUtc) VALUES (@id,@name,@type,@size,@uid,0,@utc)";
+                cmd.Parameters.AddWithValue("@id", fileId);
+                cmd.Parameters.AddWithValue("@name", Encode(file.FileName));
+                cmd.Parameters.AddWithValue("@type", Encode(file.FileType));
+                cmd.Parameters.AddWithValue("@size", file.FileSize);
+                cmd.Parameters.AddWithValue("@uid", user.UserId);
+                cmd.Parameters.AddWithValue("@utc", DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+                cmd.ExecuteNonQuery();
+                return (true, fileId);
+            }
+        }
+
+        // 写入实体文件；只允许注册者本人完成上传
+        public static (bool Success, string FileId) UploadFile(string userId, string password, Class_CloudFile? file)
+        {
+            UserStore.EnsureInitialized();
+            lock (_lock)
+            {
+                var user = UserStore.VerifyCredentialsById(userId, password);
+                if (user == null || file == null || !IsValidFileId(file.FileId) || string.IsNullOrEmpty(file.FileBase64)) return (false, string.Empty);
+
+                using var conn = OpenConnection();
+                string uploader;
+                using (var check = conn.CreateCommand())
+                {
+                    check.CommandText = "SELECT UploaderUserId FROM CloudFiles WHERE FileId=@id LIMIT 1";
+                    check.Parameters.AddWithValue("@id", file.FileId);
+                    var found = check.ExecuteScalar() as string;
+                    if (found == null || found != user.UserId) return (false, string.Empty);
+                    uploader = found;
+                }
+
+                byte[] bytes;
+                try { bytes = Convert.FromBase64String(file.FileBase64); }
+                catch { return (false, string.Empty); }
+
+                File.WriteAllBytes(Path.Combine(FileDir, file.FileId), bytes);
+
+                using var update = conn.CreateCommand();
+                update.CommandText = "UPDATE CloudFiles SET FileName=@name,FileType=@type,FileSize=@size,IsUploaded=1 WHERE FileId=@id";
+                update.Parameters.AddWithValue("@name", Encode(string.IsNullOrEmpty(file.FileName) ? string.Empty : file.FileName));
+                update.Parameters.AddWithValue("@type", Encode(string.IsNullOrEmpty(file.FileType) ? string.Empty : file.FileType));
+                update.Parameters.AddWithValue("@size", bytes.Length);
+                update.Parameters.AddWithValue("@id", file.FileId);
+                update.ExecuteNonQuery();
+                return (true, file.FileId);
+            }
+        }
+
+        // ===== 流式上传 / 下载（uploadFile / downloadFile 新实现，不再走 Base64-in-JSON）=====
+
+        /// <summary>header 值用 Base64(UTF-8) 编码以兼容中文密码；同时兼容未编码的旧值。</summary>
+        public static string DecodeHeaderValue(string? raw)
+        {
+            if (string.IsNullOrEmpty(raw)) return string.Empty;
+            try { return Encoding.UTF8.GetString(Convert.FromBase64String(raw)); }
+            catch { return raw; }
+        }
+
+        /// <summary>从 HTTP 请求体流式写盘；只校验注册者本人，文件名/类型沿用 prepare 时登记的元数据。</summary>
+        public static async Task<(bool Success, long Written)> UploadFileStreamAsync(string userId, string password, string fileId, Stream body)
+        {
+            UserStore.EnsureInitialized();
+            if (!IsValidFileId(fileId)) return (false, 0);
+
+            // 校验放锁内、IO 放锁外，避免大文件传输期间阻塞其它 API
+            lock (_lock)
+            {
+                var user = UserStore.VerifyCredentialsById(userId, password);
+                if (user == null) return (false, 0);
+                using var conn = OpenConnection();
+                using var check = conn.CreateCommand();
+                check.CommandText = "SELECT UploaderUserId FROM CloudFiles WHERE FileId=@id LIMIT 1";
+                check.Parameters.AddWithValue("@id", fileId);
+                var found = check.ExecuteScalar() as string;
+                if (found == null || found != user.UserId) return (false, 0);
+            }
+
+            var finalPath = Path.Combine(FileDir, fileId);
+            var partPath = finalPath + ".part";
+            long written = 0;
+            try
+            {
+                // 先写 .part，成功后再原子替换，避免中断留下半截文件
+                await using (var fs = new FileStream(partPath, FileMode.Create, FileAccess.Write, FileShare.None, 81920, useAsync: true))
+                {
+                    var buffer = new byte[81920];
+                    int n;
+                    while ((n = await body.ReadAsync(buffer, 0, buffer.Length).ConfigureAwait(false)) > 0)
+                    {
+                        await fs.WriteAsync(buffer, 0, n).ConfigureAwait(false);
+                        written += n;
+                    }
+                    await fs.FlushAsync().ConfigureAwait(false);
+                }
+                File.Move(partPath, finalPath, true);
+            }
+            catch
+            {
+                try { if (File.Exists(partPath)) File.Delete(partPath); } catch { }
+                return (false, 0);
+            }
+
+            lock (_lock)
+            {
+                using var conn = OpenConnection();
+                using var update = conn.CreateCommand();
+                update.CommandText = "UPDATE CloudFiles SET FileSize=@size,IsUploaded=1 WHERE FileId=@id";
+                update.Parameters.AddWithValue("@size", written);
+                update.Parameters.AddWithValue("@id", fileId);
+                update.ExecuteNonQuery();
+            }
+            return (true, written);
+        }
+
+        // 只返回元数据，不含 Base64
+        public static Class_CloudFile? GetFileInfo(string userId, string password, string fileId)
+        {
+            UserStore.EnsureInitialized();
+            lock (_lock)
+            {
+                var user = UserStore.VerifyCredentialsById(userId, password);
+                if (user == null || !IsValidFileId(fileId)) return null;
+                using var conn = OpenConnection();
+                using var cmd = conn.CreateCommand();
+                cmd.CommandText = "SELECT FileId,FileName,FileType,FileSize,IsUploaded FROM CloudFiles WHERE FileId=@id LIMIT 1";
+                cmd.Parameters.AddWithValue("@id", fileId);
+                using var reader = cmd.ExecuteReader();
+                if (!reader.Read()) return null;
+                return new Class_CloudFile
+                {
+                    FileId = reader.GetString(0),
+                    FileName = Decode(reader.IsDBNull(1) ? string.Empty : reader.GetString(1)),
+                    FileType = Decode(reader.IsDBNull(2) ? string.Empty : reader.GetString(2)),
+                    FileSize = reader.IsDBNull(3) ? 0 : reader.GetInt64(3),
+                    FileBase64 = string.Empty
+                };
+            }
+        }
+
+        // 异步读盘，返回含 Base64 的 CloudFile；客户端按响应流字节计算下载进度
+        public static async Task<Class_CloudFile?> DownloadFileAsync(string userId, string password, string fileId)
+        {
+            UserStore.EnsureInitialized();
+            Class_CloudFile info;
+            lock (_lock)
+            {
+                var user = UserStore.VerifyCredentialsById(userId, password);
+                if (user == null || !IsValidFileId(fileId)) return null;
+                using var conn = OpenConnection();
+                using var cmd = conn.CreateCommand();
+                cmd.CommandText = "SELECT FileId,FileName,FileType FROM CloudFiles WHERE FileId=@id LIMIT 1";
+                cmd.Parameters.AddWithValue("@id", fileId);
+                using var reader = cmd.ExecuteReader();
+                if (!reader.Read()) return null;
+                info = new Class_CloudFile
+                {
+                    FileId = reader.GetString(0),
+                    FileName = Decode(reader.IsDBNull(1) ? string.Empty : reader.GetString(1)),
+                    FileType = Decode(reader.IsDBNull(2) ? string.Empty : reader.GetString(2)),
+                    FileBase64 = string.Empty
+                };
+            }
+
+            var path = Path.Combine(FileDir, fileId);
+            if (!File.Exists(path)) return null;
+            var bytes = await File.ReadAllBytesAsync(path).ConfigureAwait(false);
+            info.FileSize = bytes.Length;
+            info.FileBase64 = Convert.ToBase64String(bytes);
+            return info;
+        }
+
+        /// <summary>流式下载前的校验与元数据（含真实磁盘大小），不把文件内容读进内存。</summary>
+        public static (string Path, string FileName, string FileType, long Size)? GetDownloadInfo(string userId, string password, string fileId)
+        {
+            UserStore.EnsureInitialized();
+            lock (_lock)
+            {
+                var user = UserStore.VerifyCredentialsById(userId, password);
+                if (user == null || !IsValidFileId(fileId)) return null;
+                using var conn = OpenConnection();
+                using var cmd = conn.CreateCommand();
+                cmd.CommandText = "SELECT FileName,FileType FROM CloudFiles WHERE FileId=@id LIMIT 1";
+                cmd.Parameters.AddWithValue("@id", fileId);
+                using var reader = cmd.ExecuteReader();
+                if (!reader.Read()) return null;
+                var name = Decode(reader.IsDBNull(0) ? string.Empty : reader.GetString(0));
+                var type = Decode(reader.IsDBNull(1) ? string.Empty : reader.GetString(1));
+                var path = Path.Combine(FileDir, fileId);
+                if (!File.Exists(path)) return null;
+                return (path, name, type, new FileInfo(path).Length);
+            }
+        }
+    }

@@ -1,4 +1,4 @@
-﻿using CommunityToolkit.WinUI;
+﻿ using CommunityToolkit.WinUI;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
@@ -8,6 +8,7 @@ using System.Net.Http;
 using System.Runtime.InteropServices.WindowsRuntime;
 using System.Text.Json;
 using System.Threading.Tasks;
+using Windows.ApplicationModel.DataTransfer;
 using Windows.Storage;
 using Windows.Storage.Pickers;
 using Windows.Storage.Streams;
@@ -34,6 +35,8 @@ namespace YunhaiUWP.Pages
         private Class_ChatMessage _spacerItem;
         private bool _isNearBottom = true;
         private static readonly HttpClientHandler _httpHandler = new HttpClientHandler { ServerCertificateCustomValidationCallback = HttpClientHandler.DangerousAcceptAnyServerCertificateValidator };
+        // 刚上传过的文件 Base64 缓存在本地，避免乐观消息再回服务端下载一次
+        // 图片预览改为直接读取本地文件流，不再缓存整图 Base64（避免大图常驻内存）
 
         public ChatContentView()
         {
@@ -57,6 +60,8 @@ namespace YunhaiUWP.Pages
 
             BuildUserNameCache();
             BuildUserImageCache();
+            // 预热本地文件索引（LocalFileIndex.json），加载列表时即可判断「已下载」状态
+            _ = CloudFileService.EnsureIndexLoadedAsync();
         }
 
         public void RefreshChatContent()
@@ -243,13 +248,14 @@ namespace YunhaiUWP.Pages
                         break;
                     case "File":
                     case "Voice":
+                    case "MultiFiles":
+                    case "MultiPhotos":
+                        SetupFileDisplay(msg);
+                        msg.PhotoImage = null;
+                        break;
                     case "VideoCall":
                     case "VoiceCall":
                         msg.DisplayContent = $"[{msg.MessageType}]";
-                        msg.PhotoImage = null;
-                        break;
-                    case "MultiFiles":
-                        msg.DisplayContent = "[多文件]";
                         msg.PhotoImage = null;
                         break;
                     case "Group":
@@ -290,20 +296,95 @@ namespace YunhaiUWP.Pages
             msg.DisplayTime = FormatMessageTime(msg.MessageSentUtc);
         }
 
+        // 文件类消息：解析 JsonList、填展示属性，必要时补拉元数据
+        private void SetupFileDisplay(Class_ChatMessage msg)
+        {
+            var entries = CloudFileService.ParseEntries(msg.MessageContentJson);
+            msg.FileEntries = entries ?? new List<Class_FileInMessage>();
+            var first = msg.FileEntries.FirstOrDefault();
+            if (first == null)
+            {
+                msg.FileName = "[文件]";
+                msg.FileSizeText = string.Empty;
+                msg.FileIcon = CloudFileService.GetFileIcon(string.Empty, string.Empty);
+                msg.FileId = string.Empty;
+                return;
+            }
+            msg.FileId = first.FileId;
+            msg.FileName = msg.FileEntries.Count > 1 ? $"{first.FileName} 等 {msg.FileEntries.Count} 个文件" : first.FileName;
+            msg.FileSizeText = CloudFileService.FormatFileSize(first.FileSize);
+            var extText = CloudFileService.GetExtension(first.FileName, first.FileType);
+            msg.FileTypeText = string.IsNullOrEmpty(extText) ? string.Empty : "." + extText;
+            msg.FileIcon = CloudFileService.GetFileIcon(first.FileName, first.FileType);
+            msg.DisplayContent = "[" + (msg.MessageType ?? "File") + "]";
+            // 是否已在本地保存过：记录按 FileId 持久化，重启后仍有效
+            msg.IsFileDownloaded = !string.IsNullOrEmpty(msg.FileId) && CloudFileService.HasDownloadRecord(msg.FileId);
+            // 展示时通过 getFileInfo 拿服务端权威元数据（名称/大小/类型）
+            if (!string.IsNullOrEmpty(first.FileId))
+                _ = RefreshFileInfoAsync(msg, first.FileId);
+        }
+
+        private async Task RefreshFileInfoAsync(Class_ChatMessage msg, string fileId)
+        {
+            var info = await CloudFileService.GetFileInfoAsync(fileId);
+            if (info == null) return;
+            // 索引就绪后以本地索引为准刷新「已下载」状态（文件被删时自动回退未下载）
+            msg.IsFileDownloaded = CloudFileService.HasDownloadRecord(fileId);
+            await Dispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Normal, () =>
+            {
+                if (!string.IsNullOrEmpty(info.FileName)) msg.FileName = info.FileName;
+                msg.FileSizeText = CloudFileService.FormatFileSize(info.FileSize);
+                var ext = CloudFileService.GetExtension(info.FileName, info.FileType);
+                msg.FileTypeText = string.IsNullOrEmpty(ext) ? string.Empty : "." + ext;
+                msg.FileIcon = CloudFileService.GetFileIcon(info.FileName, info.FileType);
+            });
+        }
+
         private static async Task LoadPhotoImageAsync(Class_ChatMessage msg)
         {
             try
             {
                 if (string.IsNullOrEmpty(msg.MessageContentJson)) return;
-                var bytes = Convert.FromBase64String(msg.MessageContentJson);
-                using var stream = new InMemoryRandomAccessStream();
-                await stream.WriteAsync(bytes.AsBuffer());
-                stream.Seek(0);
-                var bmp = new BitmapImage();
-                await bmp.SetSourceAsync(stream);
-                msg.PhotoImage = bmp;
+                var entries = CloudFileService.ParseEntries(msg.MessageContentJson);
+                if (entries != null && entries.Count > 0 && !string.IsNullOrEmpty(entries[0].FileId))
+                {
+                    var fileId = entries[0].FileId;
+                    var file = CloudFileService.GetLocalFile(fileId)
+                        ?? await CloudFileService.GetDownloadedFileAsync(fileId);
+                    if (file == null)
+                    {
+                        var (ok, temp, _, _, _) = await CloudFileService.DownloadToTempFileAsync(fileId, null);
+                        if (ok) file = temp;
+                    }
+                    if (file != null) await SetPhotoFromFileAsync(msg, file);
+                }
+                else if (CloudFileService.IsLegacyBase64(msg.MessageContentJson))
+                {
+                    // 旧格式：整张图的内联 Base64（服务端启动迁移前的本地缓存）
+                    await SetPhotoFromBase64Async(msg, msg.MessageContentJson);
+                }
             }
             catch { msg.PhotoImage = null; }
+        }
+
+        private static async Task SetPhotoFromBase64Async(Class_ChatMessage msg, string base64)
+        {
+            // Base64 解码对大图是纯 CPU 密集操作，放到线程池，避免卡 UI 线程
+            var bytes = await Task.Run(() => Convert.FromBase64String(base64));
+            using var stream = new InMemoryRandomAccessStream();
+            await stream.WriteAsync(bytes.AsBuffer());
+            stream.Seek(0);
+            var bmp = new BitmapImage();
+            await bmp.SetSourceAsync(stream);
+            msg.PhotoImage = bmp;
+        }
+
+        private static async Task SetPhotoFromFileAsync(Class_ChatMessage msg, StorageFile file)
+        {
+            using var stream = await file.OpenReadAsync();
+            var bmp = new BitmapImage();
+            await bmp.SetSourceAsync(stream);
+            msg.PhotoImage = bmp;
         }
 
         private static string FormatMessageTime(long utcSeconds)
@@ -706,69 +787,229 @@ namespace YunhaiUWP.Pages
             StorageFile file = null;
             try { file = await picker.PickSingleFileAsync(); } catch { return; }
             if (file == null) return;
+            await SendFileMessageAsync(file, "Photo");
+        }
 
-            string base64;
+        private async void Button_SendFile_Click(object sender, RoutedEventArgs e)
+        {
+            var picker = new FileOpenPicker();
+            picker.SuggestedStartLocation = PickerLocationId.DocumentsLibrary;
+            picker.ViewMode = PickerViewMode.List;
+            picker.FileTypeFilter.Add("*");
+
+            StorageFile file = null;
+            try { file = await picker.PickSingleFileAsync(); } catch { return; }
+            if (file == null) return;
+            await SendFileMessageAsync(file, "File");
+        }
+
+        // 统一流程：prepareUploadFile -> 流式 uploadFile -> 发送 JsonList 格式消息
+        private async Task SendFileMessageAsync(StorageFile file, string messageType)
+        {
+            Class_ChatMessage optimisticMsg = null;
             try
             {
-                using var stream = await file.OpenReadAsync();
-                var buffer = new Windows.Storage.Streams.Buffer((uint)stream.Size);
-                await stream.ReadAsync(buffer, (uint)stream.Size, InputStreamOptions.None);
-                base64 = Convert.ToBase64String(buffer.ToArray());
-            }
-            catch { return; }
-
-            var readMembers = JsonSerializer.Serialize(new List<string> { _currentUserId });
-            var optimisticMsg = new Class_ChatMessage
-            {
-                MessageId = Guid.NewGuid().ToString("D"),
-                MessageSentUtc = DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
-                FromUserId = _currentUserId,
-                ToChatGroupId = thisChatId,
-                MessageType = "Photo",
-                MessageContentJson = base64,
-                MessageStatus = "sent",
-                ReadMembers = readMembers
-            };
-            UpdateMessageDisplay(optimisticMsg);
-            int spacerIdx = _messages.IndexOf(_spacerItem);
-            if (spacerIdx >= 0)
-                _messages.Insert(spacerIdx, optimisticMsg);
-            else
-                _messages.Add(optimisticMsg);
-            _isNearBottom = true;
-            ScrollToSpacer();
-
-            var (success, serverMsgId) = await SendMessageAsync("Photo", base64, optimisticMsg.MessageId, optimisticMsg.MessageSentUtc);
-            if (success && !string.IsNullOrEmpty(serverMsgId))
-            {
-                optimisticMsg.MessageId = serverMsgId;
-            }
-            else if (!success)
-            {
-                optimisticMsg.MessageStatus = "failed";
-                var hint = new Class_ChatMessage
+                var props = await file.GetBasicPropertiesAsync();
+                var entry = new Class_FileInMessage
                 {
-                    MessageId = "__failed__" + optimisticMsg.MessageId,
-                    MessageSentUtc = optimisticMsg.MessageSentUtc,
+                    FileName = file.Name,
+                    FileType = CloudFileService.GetExtension(file.Name, file.FileType),
+                    FileSize = (long)props.Size,
+                    FileId = string.Empty
+                };
+
+                var (prepOk, fileId) = await CloudFileService.PrepareUploadAsync(entry.FileName, entry.FileType, entry.FileSize);
+                if (!prepOk || string.IsNullOrEmpty(fileId)) return;
+
+                entry.FileId = fileId;
+                // 只缓存 StorageFile 引用（不读整文件、不生成 Base64），乐观图片可直接从本地流预览
+                CloudFileService.RegisterLocalFile(fileId, file);
+                var contentJson = CloudFileService.SerializeEntries(new List<Class_FileInMessage> { entry });
+
+                optimisticMsg = new Class_ChatMessage
+                {
+                    MessageId = Guid.NewGuid().ToString("D"),
+                    MessageSentUtc = DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
                     FromUserId = _currentUserId,
                     ToChatGroupId = thisChatId,
-                    MessageType = "Photo",
-                    MessageContentJson = "",
-                    MessageStatus = "failed",
-                    IsFailedHint = true
+                    MessageType = messageType,
+                    MessageContentJson = contentJson,
+                    MessageStatus = "sent",
+                    ReadMembers = JsonSerializer.Serialize(new List<string> { _currentUserId })
                 };
-                var hintIdx = _messages.IndexOf(optimisticMsg);
-                if (hintIdx >= 0)
+                UpdateMessageDisplay(optimisticMsg);
+                // 文件类气泡有进度条，上传期间展示进度；图片气泡无进度条，仅后台上报
+                if (optimisticMsg.IsFileType)
                 {
-                    _messages.Insert(hintIdx + 1, hint);
+                    optimisticMsg.IsUploading = true;
+                    optimisticMsg.UploadProgress = 0;
                 }
+                int spacerIdx = _messages.IndexOf(_spacerItem);
+                if (spacerIdx >= 0) _messages.Insert(spacerIdx, optimisticMsg);
+                else _messages.Add(optimisticMsg);
+                _isNearBottom = true;
+                ScrollToSpacer();
+
+                var progress = new Progress<double>(p => optimisticMsg.UploadProgress = p);
+                var (uploadOk, _) = await CloudFileService.UploadAsync(file, fileId, progress);
+                optimisticMsg.IsUploading = false;
+                if (!uploadOk) { AddFailedHint(optimisticMsg); return; }
+
+                // 发送者本人已持有原始文件：写入本地索引（Source=upload，指向原位置），
+                // 其气泡可直接「打开所在文件夹」；原文件被删时自动回退为「未下载」，
+                // 点「重新下载」从服务端重新下载，并把索引更新到 DownloadedFiles 新位置
+                await CloudFileService.SetDownloadRecordAsync(fileId, file, entry.FileSize);
+                if (optimisticMsg.IsFileType) optimisticMsg.IsFileDownloaded = true;
+
+                var (success, serverMsgId) = await SendMessageAsync(messageType, contentJson, optimisticMsg.MessageId, optimisticMsg.MessageSentUtc);
+                if (success && !string.IsNullOrEmpty(serverMsgId))
+                    optimisticMsg.MessageId = serverMsgId;
                 else
+                    AddFailedHint(optimisticMsg);
+            }
+            catch (OperationCanceledException)
+            {
+                // 用户取消上传：移除乐观消息，不标记失败
+                if (optimisticMsg != null)
                 {
-                    var si = _messages.IndexOf(_spacerItem);
-                    if (si >= 0) _messages.Insert(si, hint);
-                    else _messages.Add(hint);
+                    optimisticMsg.IsUploading = false;
+                    _messages.Remove(optimisticMsg);
                 }
             }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("SendFileMessageAsync error: " + ex);
+                if (optimisticMsg != null)
+                {
+                    optimisticMsg.IsUploading = false;
+                    AddFailedHint(optimisticMsg);
+                }
+            }
+        }
+
+        private void AddFailedHint(Class_ChatMessage optimisticMsg)
+        {
+            optimisticMsg.MessageStatus = "failed";
+            var hint = new Class_ChatMessage
+            {
+                MessageId = "__failed__" + optimisticMsg.MessageId,
+                MessageSentUtc = optimisticMsg.MessageSentUtc,
+                FromUserId = _currentUserId,
+                ToChatGroupId = thisChatId,
+                MessageType = optimisticMsg.MessageType,
+                MessageContentJson = "",
+                MessageStatus = "failed",
+                IsFailedHint = true
+            };
+            var hintIdx = _messages.IndexOf(optimisticMsg);
+            if (hintIdx >= 0) _messages.Insert(hintIdx + 1, hint);
+            else
+            {
+                var si = _messages.IndexOf(_spacerItem);
+                if (si >= 0) _messages.Insert(si, hint);
+                else _messages.Add(hint);
+            }
+        }
+
+        // 文件气泡菜单（Button.Flyout 左键弹出）：下载 / 打开文件夹 / 重新下载。
+        // 菜单项在 XAML 里直接带 Tag={x:Bind MessageId}（与「复制/删除」菜单项同一模式）。
+        private async void Button_FileBubble_Click(object sender, RoutedEventArgs e)
+        {
+            Class_ChatMessage msg = null;
+            try
+            {
+                string action = (sender as MenuFlyoutItem)?.Text;
+                var msgId = (sender as FrameworkElement)?.Tag as string;
+                msg = _messages.FirstOrDefault(m => string.Equals(m.MessageId, msgId, StringComparison.OrdinalIgnoreCase));
+                if (msg == null || msg.FileEntries == null || msg.FileEntries.Count == 0) return;
+                var entry = msg.FileEntries[0];
+                if (string.IsNullOrEmpty(entry.FileId)) return;
+
+                // 「取消」在 IsBusy 早退之前处理：中止进行中的上传/下载，进度条由各流程自行收尾
+                if (action == "取消")
+                {
+                    CloudFileService.CancelTransfer(entry.FileId);
+                    return;
+                }
+                if (msg.IsBusy) return;
+
+                if (action == "打开文件夹")
+                {
+                    // 记录失效（本地文件被删/权限过期）则清掉状态，回退为未下载，不强行下载
+                    if (await CloudFileService.OpenContainingFolderAsync(entry.FileId)) return;
+                    CloudFileService.ClearDownloadRecord(entry.FileId);
+                    msg.IsFileDownloaded = false;
+                    return;
+                }
+
+                if (action == "重新下载")
+                {
+                    // 删除 DownloadedFiles 里的旧副本并清索引，强制重新下载
+                    await CloudFileService.DeleteIndexedFileAsync(entry.FileId);
+                    msg.IsFileDownloaded = false;
+                }
+                else if (msg.IsFileDownloaded)
+                {
+                    // 「下载」但已存在本地副本：无需重复下载
+                    return;
+                }
+
+                msg.IsDownloading = true;
+                msg.DownloadProgress = 0;
+                var progress = new Progress<double>(p => msg.DownloadProgress = p);
+                var (ok, tempFile, serverName, serverType, serverSize) = await CloudFileService.DownloadToTempFileAsync(entry.FileId, progress);
+                if (!ok || tempFile == null) return;
+
+                // 落位到 DownloadedFiles（重名自动改为 name(1).ext）并写索引
+                var displayName = !string.IsNullOrEmpty(serverName) ? serverName : (!string.IsNullOrEmpty(entry.FileName) ? entry.FileName : "download");
+                var saved = await CloudFileService.SaveDownloadedFileAsync(tempFile, entry.FileId, displayName, serverType, serverSize > 0 ? serverSize : entry.FileSize);
+                if (saved == null) return; // 落位失败，保持未下载状态，下次点击重试
+
+                msg.IsFileDownloaded = true;
+            }
+            catch (Exception ex) { Debug.WriteLine("Button_FileBubble_Click error: " + ex); }
+            finally { if (msg != null) msg.IsDownloading = false; }
+        }
+
+        // ===== 拖拽 =====
+        // 外部文件拖入消息列表 / 输入框 / 加号按钮：仅取第一个文件，按「文件」消息发送
+        private void ChatFile_DragOver(object sender, DragEventArgs e)
+        {
+            e.AcceptedOperation = DataPackageOperation.Copy;
+            e.Handled = true;
+        }
+
+        private async void ChatFile_Drop(object sender, DragEventArgs e)
+        {
+            e.Handled = true;
+            try
+            {
+                if (!e.DataView.Contains(StandardDataFormats.StorageItems)) return;
+                var items = await e.DataView.GetStorageItemsAsync();
+                var file = items?.OfType<StorageFile>().FirstOrDefault();
+                if (file == null) return;
+                await SendFileMessageAsync(file, "File");
+            }
+            catch (Exception ex) { Debug.WriteLine("ChatFile_Drop error: " + ex); }
+        }
+
+        // 文件/图片气泡按钮拖出：提供源文件（内存缓存 -> 索引/FAL -> 失败则不提供）
+        private async void Bubble_DragStarting(UIElement sender, DragStartingEventArgs args)
+        {
+            var deferral = args.GetDeferral();
+            try
+            {
+                var msgId = (sender as FrameworkElement)?.Tag as string;
+                var msg = _messages.FirstOrDefault(m => string.Equals(m.MessageId, msgId, StringComparison.OrdinalIgnoreCase));
+                var fileId = msg?.FileEntries?.FirstOrDefault()?.FileId;
+                if (string.IsNullOrEmpty(fileId)) return;
+                var file = CloudFileService.GetLocalFile(fileId) ?? await CloudFileService.GetDownloadedFileAsync(fileId);
+                if (file == null) return;
+                args.Data.SetStorageItems(new IStorageItem[] { file });
+                args.AllowedOperations = DataPackageOperation.Copy;
+            }
+            catch (Exception ex) { Debug.WriteLine("Bubble_DragStarting error: " + ex); }
+            finally { deferral.Complete(); }
         }
 
         private void TextBox_InputMessage_KeyDown(object sender, KeyRoutedEventArgs e)
@@ -830,7 +1071,6 @@ namespace YunhaiUWP.Pages
             var navPage = mainFrame?.Content as Pages.NavPage;
             await navPage?.ShowSheetAsync(typeof(EditPages.ChatGroupSettingsView), thisChatId);
         }
-        private void Button_SendFile_Click(object sender, RoutedEventArgs e) { }
         private void Button_DelaySend_Click(object sender, RoutedEventArgs e) { }
         private void Button_DynamicFontSize_Click(object sender, RoutedEventArgs e) { }
 
