@@ -43,17 +43,6 @@
             </StackPanel>
         </ScrollViewer>
 
-        <Grid Margin="0" Height="52" CornerRadius="0" Background="{ThemeResource SystemControlAltHighAcrylicElementBrush}" HorizontalAlignment="Stretch" VerticalAlignment="Top">
-
-            <Grid HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="4,0,4,4" >
-
-
-            </Grid>
-            <TextBlock FontFamily="HarmonyOS Sans SC" Text="群组邀请" HorizontalAlignment="Left" FontWeight="Bold" VerticalAlignment="Center" FontSize="24" Margin="12,0,0,2"/>
-
-            <Button Background="Transparent" IsEnabled="False" CornerRadius="0" VerticalAlignment="Bottom" HorizontalAlignment="Stretch" Height="1" Margin="0,0,0,0"/>
-
-        </Grid>
     </Grid>
 </Page>
 

@@ -23,6 +23,9 @@ namespace YunhaiUWP.Pages.NewContactPages
         protected override void OnNavigatedTo(NavigationEventArgs e)
         {
             base.OnNavigatedTo(e);
+            // 标题交给 sheet host 显示
+            Sheet.SetTitle("群组邀请");
+
             _invitationInfo = e.Parameter as Class_NewGroupInvitationInfo;
             if (_invitationInfo == null) return;
 

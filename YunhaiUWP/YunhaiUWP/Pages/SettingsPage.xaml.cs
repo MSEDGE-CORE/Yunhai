@@ -48,6 +48,13 @@ namespace YunhaiUWP.Pages
             Image_UserImage.Source = (Application.Current as App).CurrentUserInfo.UserImage;
         }
 
+        protected override void OnNavigatedTo(NavigationEventArgs e)
+        {
+            base.OnNavigatedTo(e);
+            // 标题交给 sheet host 显示
+            Sheet.SetTitle("设置");
+        }
+
         private void Logout_Click(object sender, RoutedEventArgs e)
         {
             MainPage.AppLogout();

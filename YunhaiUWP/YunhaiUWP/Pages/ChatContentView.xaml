@@ -170,7 +170,7 @@
                                         </Grid>
 
                                         <!-- 文件之容器-->
-                                        <Grid VerticalAlignment="Stretch" HorizontalAlignment="Stretch" Visibility="{x:Bind IsFileType, Converter={StaticResource BoolToVis}, Mode=OneWay}" Background="{ThemeResource ControlAltFillColorTertiaryBrush}">
+                                        <Grid VerticalAlignment="Stretch" HorizontalAlignment="Stretch" Visibility="{x:Bind IsFileType, Converter={StaticResource BoolToVis}, Mode=OneWay}" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
                                             <Grid Margin="16,16,16,16">
 
                                                 <StackPanel Orientation="Vertical" VerticalAlignment="Top" Margin="0,0,0,0" MaxWidth="220">
@@ -187,7 +187,7 @@
                                                 <muxc:ProgressBar Minimum="0" Maximum="100" Value="{x:Bind TransferProgress, Mode=OneWay}" VerticalAlignment="Bottom" Visibility="{x:Bind IsBusy, Converter={StaticResource BoolToVis}, Mode=OneWay}" Margin="-4,0,-4,-6" Height="4"/>
 
                                             </Grid>
-                                            <Button Tag="{x:Bind MessageId}" CanDrag="True" DragStarting="Bubble_DragStarting" VerticalAlignment="Stretch" Opacity="0.3" HorizontalAlignment="Stretch" Background="Transparent" BorderBrush="Transparent" BorderThickness="0" CornerRadius="8">
+                                            <Button Tag="{x:Bind MessageId}" CanDrag="True" DragStarting="Bubble_DragStarting" VerticalAlignment="Stretch" Opacity="0.6" HorizontalAlignment="Stretch" Background="Transparent" BorderBrush="Transparent" BorderThickness="0" CornerRadius="8">
                                                 <Button.Flyout>
                                                     <MenuFlyout Placement="TopEdgeAlignedLeft">
                                                         <MenuFlyoutItem Text="下载" FontFamily="HarmonyOS Sans SC" Click="Button_FileBubble_Click" Tag="{x:Bind MessageId}" Visibility="{x:Bind FileDownloadItemVis, Mode=OneWay}">
@@ -419,7 +419,7 @@
                                         </Grid>
 
                                         <!-- 文件之容器-->
-                                        <Grid VerticalAlignment="Stretch" HorizontalAlignment="Stretch" Visibility="{x:Bind IsFileType, Converter={StaticResource BoolToVis}, Mode=OneWay}" Background="{ThemeResource ControlAltFillColorTertiaryBrush}">
+                                        <Grid VerticalAlignment="Stretch" HorizontalAlignment="Stretch" Visibility="{x:Bind IsFileType, Converter={StaticResource BoolToVis}, Mode=OneWay}" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
                                             <Grid Margin="16,16,16,16">
 
                                                 <StackPanel Orientation="Vertical" Margin="0,0,48,0" MaxWidth="180">
@@ -430,7 +430,7 @@
                                                 <ProgressBar Minimum="0" Maximum="100" VerticalAlignment="Bottom" Value="{x:Bind TransferProgress, Mode=OneWay}" Visibility="{x:Bind IsBusy, Converter={StaticResource BoolToVis}, Mode=OneWay}" Margin="-4,0,-4,-6"  Height="4"/>
                                                    
                                             </Grid>
-                                            <Button Tag="{x:Bind MessageId}" CanDrag="True" DragStarting="Bubble_DragStarting" VerticalAlignment="Stretch" Opacity="0.3" HorizontalAlignment="Stretch" Background="Transparent" BorderBrush="Transparent" BorderThickness="0" CornerRadius="8">
+                                            <Button Tag="{x:Bind MessageId}" CanDrag="True" DragStarting="Bubble_DragStarting" VerticalAlignment="Stretch" Opacity="0.6" HorizontalAlignment="Stretch" Background="Transparent" BorderBrush="Transparent" BorderThickness="0" CornerRadius="8">
                                                 <Button.Flyout>
                                                     <MenuFlyout  Placement="TopEdgeAlignedLeft">
                                                         <MenuFlyoutItem Text="下载" FontFamily="HarmonyOS Sans SC" Click="Button_FileBubble_Click" Tag="{x:Bind MessageId}" Visibility="{x:Bind FileDownloadItemVis, Mode=OneWay}">

@@ -30,6 +30,8 @@ namespace YunhaiUWP.Pages.EditPages
     /// </summary>
     public sealed partial class EditMyDetailKeyName : Page
     {
+        private AppBarButton Button_SaveChanges;
+
         private const string UniversalServerAddress = "https://127.0.0.1:6101";
 
         private record EditUserImportantRequest(string UserId, string Password, string? UserKeyName, string? UserPassword);
@@ -49,6 +51,12 @@ namespace YunhaiUWP.Pages.EditPages
         protected override void OnNavigatedTo(NavigationEventArgs e)
         {
             base.OnNavigatedTo(e);
+            // 标题交给 sheet host 显示
+            Sheet.SetTitle("更改标识名");
+
+            // XAML 按钮带内部关联标记无法 reparent；改用代码创建的新按钮接管工具栏
+            // （字段重新指向新按钮，页面里所有 Button_SaveChanges.IsEnabled/Visibility 代码无需改动）
+            Button_SaveChanges = Sheet.SetCustomToolBarSaveButton("保存", Button_SaveChanges_Click);
             _ = CheckKeyNameChangeableAsync();
         }
 

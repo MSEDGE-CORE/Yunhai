@@ -27,6 +27,9 @@ namespace YunhaiUWP.Pages.EditPages
         protected override async void OnNavigatedTo(NavigationEventArgs e)
         {
             base.OnNavigatedTo(e);
+            // 标题交给 sheet host 显示
+            Sheet.SetTitle("移除成员");
+
             if (e.Parameter is string gid)
                 _groupId = gid;
             await LoadMembersAsync();

@@ -5,9 +5,10 @@
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     mc:Ignorable="d"
-    xmlns:muxc="using:Microsoft.UI.Xaml.Controls" 
+    xmlns:muxc="using:Microsoft.UI.Xaml.Controls"
     xmlns:local="using:YunhaiUWP"
     xmlns:navpage="using:YunhaiUWP.Pages"
+    xmlns:fs="using:YunhaiUWP.FluentSheet"
     SizeChanged="Page_SizeChanged">
     <Page.Resources>
         <CollectionViewSource x:Name="ContactGroupedView" IsSourceGrouped="True" />
@@ -372,64 +373,6 @@
                 </Grid>
             </Grid>
 
-        <Grid Name="GridForSheetBackground"  Visibility="Collapsed">
-            <Grid Name="GridForSheetBlackBoard" Background="Black" Opacity="0.0" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"/>
-            <Grid Background="Transparent" Name="GridForSheet" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" MaxWidth="1000" CornerRadius="8" >
-                <Grid.Resources>
-                    <Storyboard x:Name="ShowSheetStory">
-                        <DoubleAnimationUsingKeyFrames x:Name="ShowSheetDoubleAnimationY" Storyboard.TargetName="GridForSheetTranslate" Storyboard.TargetProperty="Y" Duration="0:0:0.6" EnableDependentAnimation="True">
-                            <EasingDoubleKeyFrame x:Name="ShowSheetKeyFrameY" Value="0" KeyTime="0:0:0.6">
-                                <EasingDoubleKeyFrame.EasingFunction>
-                                    <PowerEase EasingMode="EaseOut" Power="6"/>
-                                </EasingDoubleKeyFrame.EasingFunction>
-                            </EasingDoubleKeyFrame>
-                        </DoubleAnimationUsingKeyFrames>
-                        <DoubleAnimationUsingKeyFrames Storyboard.TargetName="GridForSheetBlackBoard" Storyboard.TargetProperty="Opacity" Duration="0:0:0.6" EnableDependentAnimation="True">
-                            <EasingDoubleKeyFrame Value="0.4" KeyTime="0:0:0.6">
-                                <EasingDoubleKeyFrame.EasingFunction>
-                                    <PowerEase EasingMode="EaseOut" Power="5"/>
-                                </EasingDoubleKeyFrame.EasingFunction>
-                            </EasingDoubleKeyFrame>
-                        </DoubleAnimationUsingKeyFrames>
-                    </Storyboard>
-                    <Storyboard x:Name="HideSheetStory" Completed="HideSheetStory_Completed" >
-                        <DoubleAnimationUsingKeyFrames x:Name="HideSheetDoubleAnimationY" Storyboard.TargetName="GridForSheetTranslate" Storyboard.TargetProperty="Y" Duration="0:0:0.5" EnableDependentAnimation="True">
-                            <EasingDoubleKeyFrame x:Name="HideSheetKeyFrameY" Value="0" KeyTime="0:0:0.5">
-                                <EasingDoubleKeyFrame.EasingFunction>
-                                    <ExponentialEase x:Name="HideSheetExponentialEase" EasingMode="EaseOut" Exponent="7"/>
-                                </EasingDoubleKeyFrame.EasingFunction>
-                            </EasingDoubleKeyFrame>
-                        </DoubleAnimationUsingKeyFrames>
-                        <DoubleAnimationUsingKeyFrames Storyboard.TargetName="GridForSheetBlackBoard" Storyboard.TargetProperty="Opacity" Duration="0:0:0.5" EnableDependentAnimation="True">
-                            <EasingDoubleKeyFrame Value="0" KeyTime="0:0:0.5">
-                                <EasingDoubleKeyFrame.EasingFunction>
-                                    <PowerEase EasingMode="EaseOut" Power="5"/>
-                                </EasingDoubleKeyFrame.EasingFunction>
-                            </EasingDoubleKeyFrame>
-                        </DoubleAnimationUsingKeyFrames>
-                    </Storyboard>
-                </Grid.Resources>
-                <Grid.RenderTransform>
-                    <TranslateTransform x:Name="GridForSheetTranslate" Y="0"/>
-                </Grid.RenderTransform>
-                <Grid Background="{ThemeResource LayerFillColorAltBrush}" Opacity="0.6" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"/>
-                <Grid Background="{ThemeResource SystemControlAltHighAcrylicElementBrush}" Opacity="1" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"/>
-                <Frame Name="SheetFrame"></Frame>
-            
-                <CommandBar x:Name="SheetCommandBarRight" Height="48" Background="Transparent" HorizontalAlignment="Stretch" IsOpen="False" DefaultLabelPosition="Collapsed" VerticalAlignment="Top" Margin="0,2,0,0">
-                    <AppBarButton Name="CloseSheetFrameButton"  Width="44" Click="CloseSheetFrameButton_Click" CornerRadius="8"  BorderBrush="Transparent">
-                        <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE10A;" HorizontalAlignment="Center" VerticalAlignment="Top"/>
-                    </AppBarButton>
-                </CommandBar>
-                <CommandBar x:Name="SheetCommandBarLeft" Height="48"  Background="Transparent" HorizontalAlignment="Left" IsOpen="False" DefaultLabelPosition="Collapsed" VerticalAlignment="Top" Margin="0,2,0,0">
-                    <AppBarButton Name="BackSheetFrameButton"  Width="44" Click="BackSheetFrameButton_Click" CornerRadius="8"  BorderBrush="Transparent">
-                        <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE72B;" HorizontalAlignment="Center" VerticalAlignment="Top"/>
-                    </AppBarButton>
-                </CommandBar>
-                
-            </Grid>
-            <Grid Name="GridForSheetGestureBackArea" HorizontalAlignment="Stretch" VerticalAlignment="Top" Margin="48,0,48,0" Background="Transparent" ManipulationStarted="SheetCommandBar_ManipulationStarted" ManipulationDelta="SheetCommandBar_ManipulationDelta" ManipulationCompleted="SheetCommandBar_ManipulationCompleted" ManipulationMode="TranslateY"/>
-
-        </Grid>
+        <fs:FluentSheetHost x:Name="SheetHost" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"/>
     </Grid>
 </Page>

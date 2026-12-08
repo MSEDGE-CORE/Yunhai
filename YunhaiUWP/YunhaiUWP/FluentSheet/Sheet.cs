@@ -1,0 +1,73 @@
+using System;
+using System.Threading.Tasks;
+using Windows.UI.Xaml;
+using Windows.UI.Xaml.Controls;
+using YunhaiUWP.FluentSheet;
+
+namespace YunhaiUWP
+{
+    public enum SheetAttachment
+    {
+        Stretch,
+        Center
+    }
+
+    public static class Sheet
+    {
+        private static WeakReference<FluentSheetHost>? _host;
+        private static bool _confirmBeforeClose;
+
+        public static bool ConfirmBeforeClose
+        {
+            get => _confirmBeforeClose;
+            set
+            {
+                _confirmBeforeClose = value;
+                TryGetHost()?.UpdateCloseCommandBarVisibility();
+            }
+        }
+
+        internal static void Attach(FluentSheetHost host)
+        {
+            _host = new WeakReference<FluentSheetHost>(host);
+            host.UpdateCloseCommandBarVisibility();
+        }
+
+        public static void SetConfirmBeforeClose(bool confirmBeforeClose) => ConfirmBeforeClose = confirmBeforeClose;
+
+        public static Task ShowSheetAsync(Type? pageType = null, object? target = null) => GetHost().ShowSheetAsync(pageType, target);
+
+        public static Task Close() => GetHost().CloseSheetAsync();
+
+        public static void Navigate(Type pageType, object? target = null) => GetHost().NavigateSheetPage(pageType, target);
+
+        public static void GoBack() => GetHost().GoBackInSheet();
+
+        public static void SetTitle(string? title) => GetHost().SetSheetTitle(title);
+
+        /// <summary>
+        /// 在 sheet 工具栏创建一个保存按钮（代码创建，无 XAML 关联问题），返回给调用方接管其 IsEnabled/Visibility。
+        /// 点击回调直接绑定调用方的 handler。
+        /// </summary>
+        public static AppBarButton SetCustomToolBarSaveButton(string content, RoutedEventHandler clickHandler)
+            => GetHost().SetCustomToolBarSaveButton(content, clickHandler);
+
+        public static SheetAttachment GetAttachment() => GetHost().GetSheetAttachment();
+
+        public static bool IsInSheet()
+        {
+            var host = TryGetHost();
+            return host?.IsSheetOpen == true && host.HasCurrentSheetPage;
+        }
+
+        public static bool IsInSheet(this Page page)
+        {
+            ArgumentNullException.ThrowIfNull(page);
+            return TryGetHost()?.ContainsSheetPage(page) == true;
+        }
+
+        private static FluentSheetHost GetHost() => TryGetHost() ?? throw new InvalidOperationException("The Sheet host is not available.");
+
+        private static FluentSheetHost? TryGetHost() => _host != null && _host.TryGetTarget(out var host) ? host : null;
+    }
+}

@@ -66,14 +66,12 @@ namespace YunhaiUWP.Pages
     /// </summary>
     public sealed partial class NavPage : Page
     {
-        // Public API to close the sheet frame from child pages
+        // Public API to close the sheet frame from child pages（程序化关闭，不弹确认）
         public void CloseSheet()
         {
             try
             {
-                // mirror behavior of CloseSheetFrameButton_Click
-                HideSheetKeyFrameY.Value = ActualHeight - GridForSheet.ActualOffset.Y;
-                HideSheetStory.Begin();
+                _ = SheetHost?.CloseSheetAsync();
             }
             catch (Exception ex)
             {
@@ -1377,8 +1375,7 @@ namespace YunhaiUWP.Pages
             NavChatTab.IsChecked = true;
 
             ChatList_ListView.ItemsSource = (Application.Current as App).ChatList;
-            SheetFrame.Navigate(typeof(BlankPage), null, new SuppressNavigationTransitionInfo());
-            SheetFrame.Navigated += SheetFrame_Navigated;
+            Sheet.Attach(SheetHost);
 
             var app = Application.Current as App;
             if (app?.ContactInfoList != null && app.ContactInfoList.Count > 0)
@@ -1431,9 +1428,9 @@ namespace YunhaiUWP.Pages
                 {
                     case VirtualKey.Escape:
                         {
-                            if (_sheetTcs?.Task != Task.CompletedTask)
+                            // sheet 打开时由 FluentSheetHost 自行处理（返回/关闭+确认），这里只拦截，避免双关
+                            if (SheetHost?.IsSheetOpen == true)
                             {
-                                CloseSheetFrameButton_Click(null, null);
                                 args.Handled = true;
                             }
                             break;
@@ -2196,14 +2193,6 @@ namespace YunhaiUWP.Pages
                 {
                     ContentBkg.Visibility = Visibility.Collapsed;
                 }*/
-
-
-
-                //半模态弹窗 居中720 上下留空
-                GridForSheet.MaxWidth = 700;
-                GridForSheet.HorizontalAlignment = HorizontalAlignment.Stretch;
-                GridForSheet.VerticalAlignment = VerticalAlignment.Stretch;
-                GridForSheet.Margin = new Thickness(0, ActualHeight >= 600 ? ActualHeight * 0.15 : ActualHeight * 0.1, 0, ActualHeight >= 600 ? ActualHeight * 0.15 : 0);
             }
             else if (ActualWidth > 0) // Narrow List
             {
@@ -2217,21 +2206,9 @@ namespace YunhaiUWP.Pages
                 //NavMyDetailGrid.Width = ActualWidth;
 
                 ContentOutline.Margin = new Thickness(0, 0, 0, 0);
-
-
-
-                //半模态弹窗 底部停靠，上方留空。
-                GridForSheet.MaxWidth = 700;
-                GridForSheet.HorizontalAlignment = HorizontalAlignment.Stretch;
-                GridForSheet.VerticalAlignment = VerticalAlignment.Stretch;
-                GridForSheet.Margin = new Thickness(0, ActualHeight * 0.1 < 60 ? ActualHeight * 0.1 : 60, 0, 0);
-
             }
 
             RefreshNavMainListGridVisibility();
-
-            GridForSheetGestureBackArea.Height = GridForSheet.ActualOffset.Y + 52;
-            GridForSheetGestureBackArea.MaxWidth = 500 + 96;
         }
 
         private void NavDynamicsTab_Click(object sender, RoutedEventArgs e)
@@ -2523,107 +2500,9 @@ namespace YunhaiUWP.Pages
             //Trace.WriteLine(((e.ClickedItem as Class_ContactInfo).ContactId, (e.ClickedItem as Class_ContactInfo).ContactName));
         }
 
-        private void CloseSheetFrameButton_Click(object sender, RoutedEventArgs e)
-        {
-            HideSheetKeyFrameY.Value = ActualHeight - GridForSheet.ActualOffset.Y;
-            HideSheetStory.Begin();
-        }
-        private void HideSheetStory_Completed(object sender, object e)
-        {
-            while (SheetFrame.CanGoBack)
-            {
-                SheetFrame.GoBack();
-            }
-            GridForSheetBackground.Visibility = Visibility.Collapsed;
-            try
-            {
-                _sheetTcs?.TrySetResult(true);
-            }
-            catch { }
-        }
-
-        private TaskCompletionSource<bool> _sheetTcs;
-
         public async Task ShowSheetAsync(Type pageType = null, object target = null)
         {
-            // 如果已有未完成的 sheet，先尝试取消/完成它
-            if (_sheetTcs != null && !_sheetTcs.Task.IsCompleted)
-            {
-                try { _sheetTcs.TrySetCanceled(); } catch { }
-            }
-
-            GridForSheetBackground.Visibility = Visibility.Visible;
-            SheetFrame.Navigate(pageType ?? typeof(BlankPage), target, new SuppressNavigationTransitionInfo());
-
-            GridForSheetTranslate.Y = ActualHeight - GridForSheet.ActualOffset.Y;
-            ShowSheetStory.Begin();
-
-            GridForSheetGestureBackArea.Height = GridForSheet.ActualOffset.Y + 52;
-            GridForSheetGestureBackArea.MaxWidth = 500 + 96;
-
-            _sheetTcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-            try
-            {
-                await _sheetTcs.Task.ConfigureAwait(false);
-            }
-            catch (TaskCanceledException)
-            {
-                // ignore
-            }
-        }
-
-        double _sheetInitialMouseY = -1, _sheetInitialOffsetY = 0;
-        private void SheetCommandBar_ManipulationStarted(object sender, ManipulationStartedRoutedEventArgs e)
-        {
-
-            _sheetInitialMouseY = e.Position.Y;
-            _sheetInitialOffsetY = GridForSheetTranslate.Y;
-            ShowSheetStory.Begin();
-            HideSheetStory.Begin();
-        }
-        private void SheetCommandBar_ManipulationDelta(object sender, ManipulationDeltaRoutedEventArgs e)
-        {
-            ShowSheetStory.Begin();
-            ShowSheetStory.Stop();
-            HideSheetStory.Stop();
-            GridForSheetBlackBoard.Opacity = 0.4;
-            double deltaY = e.Position.Y - _sheetInitialMouseY;
-            //Trace.WriteLine(deltaY);
-            if (deltaY > 0)
-            {
-                GridForSheetTranslate.Y = _sheetInitialOffsetY + deltaY;
-            }
-            else if (deltaY < 0)
-            {
-                if (ActualWidth >= 700)
-                {
-                    double a = ActualHeight * 0.1;
-                    double mY = -(a * (-1 / (Math.Abs(deltaY - 0) / a + 1) + 1)) + 0;
-                    GridForSheetTranslate.Y = mY;
-                }
-                else
-                {
-                    double a = ActualHeight * 0.01;
-                    double mY = -(a * (-1 / (Math.Abs(deltaY - 0) / a + 1) + 1)) + 0;
-                    GridForSheetTranslate.Y = mY;
-                }
-            }
-        }
-        private void SheetCommandBar_ManipulationCompleted(object sender, ManipulationCompletedRoutedEventArgs e)
-        {
-            double deltaY = e.Position.Y - _sheetInitialMouseY;
-            //Trace.WriteLine((e.Velocities.Linear.Y, GridForSheet.ActualOffset.Y));
-            if (e.Velocities.Linear.Y > 1 || deltaY > 0.4 * ActualHeight)
-            {
-                HideSheetKeyFrameY.Value = ActualHeight - GridForSheet.ActualOffset.Y;
-                HideSheetExponentialEase.Exponent = (e.Velocities.Linear.Y) * 4;
-                HideSheetStory.Begin();
-                HideSheetExponentialEase.Exponent = 7;
-            }
-            else
-            {
-                ShowSheetStory.Begin();
-            }
+            await SheetHost.ShowSheetAsync(pageType, target);
         }
 
         private void Button_GoToNewContactRequests_Click(object sender, RoutedEventArgs e)
@@ -2641,26 +2520,6 @@ namespace YunhaiUWP.Pages
             //NavMyDetailGrid.Visibility = Visibility.Collapsed;
             RefreshNavMainListGridVisibility();
         }*/
-
-        private void BackSheetFrameButton_Click(object sender, RoutedEventArgs e)
-        {
-            if (SheetFrame.CanGoBack)
-            {
-                SheetFrame.GoBack();
-            }
-        }
-
-        private void SheetFrame_Navigated(object sender, NavigationEventArgs e)
-        {
-            UpdateSheetBackButtonVisibility();
-        }
-
-        private void UpdateSheetBackButtonVisibility()
-        {
-            var lastEntry = SheetFrame.BackStack.LastOrDefault();
-            var showBack = SheetFrame.CanGoBack && lastEntry?.SourcePageType != typeof(BlankPage);
-            SheetCommandBarLeft.Visibility = showBack ? Visibility.Visible : Visibility.Collapsed;
-        }
 
     }
 }

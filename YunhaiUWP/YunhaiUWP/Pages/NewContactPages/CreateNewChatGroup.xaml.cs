@@ -33,6 +33,9 @@ namespace YunhaiUWP.Pages.NewContactPages
         protected override void OnNavigatedTo(NavigationEventArgs e)
         {
             base.OnNavigatedTo(e);
+            // 标题交给 sheet host 显示
+            Sheet.SetTitle("新建群组");
+
             LoadContacts();
         }
 

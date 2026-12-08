@@ -17,6 +17,8 @@ namespace YunhaiUWP.Pages.EditPages
 {
     public sealed partial class ChatGroupSettingsView : Page
     {
+        private AppBarButton Button_SaveChanges;
+
         private string _chatGroupId;
         private bool _isGroupType;
         private bool _isPersonalType;
@@ -41,6 +43,13 @@ namespace YunhaiUWP.Pages.EditPages
         protected override void OnNavigatedTo(NavigationEventArgs e)
         {
             base.OnNavigatedTo(e);
+            // 标题交给 sheet host 显示
+            Sheet.SetTitle("编辑聊天");
+
+            // XAML 按钮带内部关联标记无法 reparent；改用代码创建的新按钮接管工具栏
+            // （字段重新指向新按钮，页面里所有 Button_SaveChanges.IsEnabled/Visibility 代码无需改动）
+            Button_SaveChanges = Sheet.SetCustomToolBarSaveButton("保存", Button_SaveChanges_Click);
+
             _chatGroupId = e.Parameter as string ?? "";
             _isPersonalType = false;
             LoadSettings();

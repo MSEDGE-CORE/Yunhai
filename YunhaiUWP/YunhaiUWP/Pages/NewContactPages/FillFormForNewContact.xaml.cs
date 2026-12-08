@@ -23,6 +23,9 @@ namespace YunhaiUWP.Pages.NewContactPages
         protected override void OnNavigatedTo(NavigationEventArgs e)
         {
             base.OnNavigatedTo(e);
+            // 标题交给 sheet host 显示
+            Sheet.SetTitle("添加联系人");
+
             _contactInfo = e.Parameter as Class_ContactInfo;
             if (_contactInfo == null) return;
 

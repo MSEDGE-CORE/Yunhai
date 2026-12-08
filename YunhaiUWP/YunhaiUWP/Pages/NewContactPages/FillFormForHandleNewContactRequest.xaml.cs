@@ -22,6 +22,9 @@ namespace YunhaiUWP.Pages.NewContactPages
         protected override void OnNavigatedTo(NavigationEventArgs e)
         {
             base.OnNavigatedTo(e);
+            // 标题交给 sheet host 显示
+            Sheet.SetTitle("好友申请");
+
             _requestInfo = e.Parameter as Class_NewContactRequestInfo;
             if (_requestInfo == null) return;
 

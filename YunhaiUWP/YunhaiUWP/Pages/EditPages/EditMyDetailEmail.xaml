@@ -21,21 +21,10 @@
                 </Grid>
                 <Grid>
                     <TextBlock HorizontalAlignment="Left" Margin="0,12,0,1" VerticalAlignment="Center" Name="ErrorTip" FontFamily="HarmonyOS Sans SC" Foreground="{ThemeResource SystemFillColorCriticalBrush}"/>
-                    <Button Name="Button_SaveChanges" Content="保存"  VerticalAlignment="Center" Margin="0,16,0,0" HorizontalAlignment="Right" Width="64" Click="Button_SaveChanges_Click" Style="{StaticResource AccentButtonStyle}" FontFamily="HarmonyOS Sans SC" />
                 </Grid>
             </StackPanel>
         </Grid>
 
-        <Grid Margin="0" Height="52" CornerRadius="0" Background="{ThemeResource SystemControlAltHighAcrylicElementBrush}" HorizontalAlignment="Stretch" VerticalAlignment="Top">
 
-            <Grid HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="4,0,4,4" >
-
-
-            </Grid>
-            <TextBlock FontFamily="HarmonyOS Sans SC" Text="更改绑定邮箱" HorizontalAlignment="Left" FontWeight="Bold" VerticalAlignment="Center" FontSize="24" Margin="48,0,0,2"/>
-
-            <Button Background="Transparent" IsEnabled="False" CornerRadius="0" VerticalAlignment="Bottom" HorizontalAlignment="Stretch" Height="1" Margin="0,0,0,0"/>
-
-        </Grid>
     </Grid>
 </Page>
