@@ -694,14 +694,30 @@ namespace YunhaiUWP
                 try
                 {
                     var (savedChatList, savedChatGroupInfo) = await App.LoadChatListLocallyAsync(user.UserId ?? string.Empty).ConfigureAwait(false);
+                    // 与离线登录保持一致：先把本地缓存的联系人填充进内存。
+                    // 否则进入 NavPage 时联系人仍为空，头像/备注只能等后台循环逐个拉取，
+                    // 用户抢先打开聊天页就会出现「无头像 + 备注显示 UserId」。
+                    var savedContacts = await App.LoadContactsLocallyAsync(user.UserId ?? string.Empty).ConfigureAwait(false);
                     if (dispatcher != null)
                     {
-                        await dispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Normal, () =>
+                        await dispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Normal, async () =>
                         {
                             (Application.Current as App).ChatList = savedChatList != null
                                 ? new ObservableCollection<Class_ChatList>(savedChatList)
                                 : new ObservableCollection<Class_ChatList>();
-                            (Application.Current as App).ContactInfoList = new ObservableCollection<Class_ContactInfo>();
+                            if (savedContacts != null)
+                            {
+                                foreach (var c in savedContacts)
+                                {
+                                    if (!string.IsNullOrEmpty(c.ContactImageBase64))
+                                    {
+                                        try { c.ContactImage = await App.Base64ToBitmapImageAsync(c.ContactImageBase64); } catch { }
+                                    }
+                                }
+                            }
+                            (Application.Current as App).ContactInfoList = savedContacts != null
+                                ? new ObservableCollection<Class_ContactInfo>(savedContacts)
+                                : new ObservableCollection<Class_ContactInfo>();
                             (Application.Current as App).ChatGroupInfo = savedChatGroupInfo != null
                                 ? new ObservableCollection<Class_ChatGroupInfo>(savedChatGroupInfo)
                                 : new ObservableCollection<Class_ChatGroupInfo>();

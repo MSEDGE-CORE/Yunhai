@@ -48,7 +48,7 @@
                                     <Grid Background="Transparent" Height="64" Visibility="{Binding ShowInList, Converter={StaticResource BoolToVisibilityConverter}, Mode=OneWay}">
 
                                         <Grid Width="40" Height="40" CornerRadius="20" HorizontalAlignment="Left" VerticalAlignment="Center" >
-                                            <Image Source="{Binding ChatImage}" Width="40" Height="40" Stretch="Uniform" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="0,0,0,0"/>
+                                            <Image Source="{Binding ChatImage}" Stretch="UniformToFill" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,0,0,0"/>
                                         </Grid>
                                         <TextBlock Text="{Binding ChatName}" FontFamily="HarmonyOS Sans SC" FontSize="16" HorizontalAlignment="Left" FontWeight="Bold" VerticalAlignment="Top" Margin="50,12,50,0"/>
                                         <TextBlock Text="{Binding RecentMsg}" FontFamily="HarmonyOS Sans SC" FontSize="12" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="50,34,50,0"  Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
@@ -185,7 +185,7 @@
                                 <DataTemplate x:DataType="local:Class_ContactInfo">
                                     <Grid Height="48">
                                         <Grid Width="28" Height="28" CornerRadius="14" HorizontalAlignment="Left" VerticalAlignment="Center">
-                                            <Image Source="{Binding ContactImage}" Width="28" Height="28" Stretch="Uniform" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="0,0,0,0"/>
+                                            <Image Source="{Binding ContactImage}" Stretch="UniformToFill" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,0,0,0"/>
                                         </Grid>
                                         <TextBlock Text="{Binding DisplayName}" FontFamily="HarmonyOS Sans SC" FontSize="16" HorizontalAlignment="Left" FontWeight="Bold" VerticalAlignment="Center" Margin="40,0,0,2"/>
 

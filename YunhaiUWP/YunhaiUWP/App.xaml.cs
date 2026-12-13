@@ -3,12 +3,14 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices.WindowsRuntime;
 using System.Threading.Tasks;
 using Windows.ApplicationModel;
 using Windows.ApplicationModel.Activation;
+using Windows.Globalization.Collation;
 using Windows.Storage;
 using Windows.Storage.Streams;
 using Windows.UI.Xaml;
@@ -138,6 +140,52 @@ namespace YunhaiUWP
     {
         public GroupInfoList(IEnumerable<Class_ContactInfo> items) : base(items) { }
         public object Key { get; set; }
+    }
+
+    /// <summary>
+    /// 联系人分组：把「拼音X」与「X」归一化到单套 A-Z + # 骨架，中英混排。
+    /// 三处联系人列表（主页 / 新建群 / 邀请成员）共用此实现，避免各自复制导致行为漂移。
+    /// </summary>
+    public static class ContactGroupHelper
+    {
+        // 固定 zh-CN：避免随系统语言漂移（en-US 下汉字会返回「漢字/汉字」，整批掉进「其他」）
+        private static readonly CharacterGroupings _groupings = new CharacterGroupings("zh-CN");
+        // 组内排序固定用 zh-CN collation，中英按拼音/字母混排，不依赖当前区域性
+        private static readonly StringComparer _zhComparer =
+            StringComparer.Create(CultureInfo.GetCultureInfo("zh-CN"), false);
+
+        /// <summary>
+        /// 归一化组键：字母直接用；「拼音X」取末位字母；其余（含空名 / emoji / Lookup 失败）归 #。
+        /// </summary>
+        public static string NormalizeGroupKey(string displayName)
+        {
+            if (string.IsNullOrWhiteSpace(displayName)) return "#";
+
+            // 取首个 Unicode 标量，避免 Substring(0,1) 截断 emoji 等代理对字符
+            var first = displayName.EnumerateRunes().First().ToString();
+            var label = _groupings.Lookup(first.ToUpperInvariant()) ?? string.Empty;
+
+            // Lookup 失败时返回输入值本身，不能只靠 ?? "#"，必须严格校验标签格式
+            if (label.Length == 1 && label[0] >= 'A' && label[0] <= 'Z') return label;
+            if (label.Length == 3 && label.StartsWith("拼音", StringComparison.Ordinal)
+                && label[2] >= 'A' && label[2] <= 'Z')
+                return label[2].ToString();
+            return "#";
+        }
+
+        public static ObservableCollection<GroupInfoList> BuildGroups(
+            IEnumerable<Class_ContactInfo> contacts)
+        {
+            var list = contacts as IList<Class_ContactInfo> ?? contacts.ToList();
+            foreach (var c in list) c.GroupName = NormalizeGroupKey(c.DisplayName);
+
+            var groups = list
+                .OrderBy(c => c.DisplayName ?? string.Empty, _zhComparer)
+                .GroupBy(c => c.GroupName)
+                .OrderBy(g => g.Key, StringComparer.Ordinal)
+                .Select(g => new GroupInfoList(g) { Key = g.Key });
+            return new ObservableCollection<GroupInfoList>(groups);
+        }
     }
 
     public class Class_ChatGroupInfo : INotifyPropertyChanged

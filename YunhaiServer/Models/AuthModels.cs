@@ -438,6 +438,17 @@ CREATE TABLE IF NOT EXISTS ChatGroupUserSettings (
     private static string EncodeStr(string? s) => string.IsNullOrEmpty(s) ? string.Empty : Convert.ToBase64String(Encoding.UTF8.GetBytes(s));
     private static string DecodeStr(string? s) => string.IsNullOrEmpty(s) ? string.Empty : Encoding.UTF8.GetString(Convert.FromBase64String(s));
 
+    // 11 位随机字母（A-Za-z，52^11≈7.5e18 种）。密码学随机，用于 userKeyName / 图片 FileName。
+    // 仅含字母，无 / + = 等字符，三端文件名/标识均合法。调用方需自行查重。
+    private const string AlphaChars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+    internal static string RandomAlpha(int length = 11)
+    {
+        var buf = new char[length];
+        for (int i = 0; i < length; i++)
+            buf[i] = AlphaChars[RandomNumberGenerator.GetInt32(AlphaChars.Length)];
+        return new string(buf);
+    }
+
     private static string EncodeDbField(string? s) => EncodeStr(s);
     internal static string EncodeDbFieldInternal(string? s) => EncodeStr(s);
     internal static string DecodeDbFieldInternal(string? s) => string.IsNullOrEmpty(s) ? string.Empty : (IsBase64String(s) ? DecodeStr(s) : s);
@@ -588,9 +599,18 @@ CREATE TABLE IF NOT EXISTS ChatGroupUserSettings (
             using var cmd = conn.CreateCommand();
             cmd.CommandText = @"INSERT INTO Users (UserId,Email,UserName,PasswordHash,Salt,Iterations,UserCustomText,UserContacts,UserImageBase64,UserKeyName,KeyNameLastChangedUnix)
 VALUES (@id,@email,@username,@hash,@salt,@iterations,@custom,@friends,@image,@key,@keychanged)";
-            var firstBase64 = EncodeStr(userId);
-            var keyName = firstBase64.Length <= 3 ? firstBase64 : firstBase64.Substring(0, 3);
-            keyName = EncodeStr(DateTime.Now.Ticks.ToString().Substring(6)) + keyName;
+            // userKeyName：11 位随机字母 + 查重（注册已持 _lock 与 conn，直接复用）
+            string keyName;
+            using (var keyCheck = conn.CreateCommand())
+            {
+                keyCheck.CommandText = "SELECT 1 FROM Users WHERE UserKeyName=@key LIMIT 1";
+                do
+                {
+                    keyName = RandomAlpha(11);
+                    keyCheck.Parameters.Clear();
+                    keyCheck.Parameters.AddWithValue("@key", EncodeDbField(keyName));
+                } while (keyCheck.ExecuteScalar() != null);
+            }
             cmd.Parameters.AddWithValue("@id", userId);
             cmd.Parameters.AddWithValue("@email", EncodeDbField(email));
             cmd.Parameters.AddWithValue("@username", EncodeDbField(userName ?? string.Empty));
@@ -1022,6 +1042,11 @@ VALUES (@id,@email,@username,@hash,@salt,@iterations,@custom,@friends,@image,@ke
             var user = VerifyCredentialsById(userId, password);
             if (user == null) return new List<Dictionary<string, object>>();
 
+            // 未处理申请超过 3 天视为过期（惰性过期：拉取时判定并写回 db）
+            const long ExpireAfterSeconds = 3L * 24 * 60 * 60;
+            var nowUtc = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            var expiredIds = new List<string>();
+
             var results = new List<Dictionary<string, object>>();
             var connString = new SqliteConnectionStringBuilder { DataSource = DbPath }.ToString();
             using var conn = new SqliteConnection(connString);
@@ -1037,15 +1062,19 @@ VALUES (@id,@email,@username,@hash,@salt,@iterations,@custom,@friends,@image,@ke
                 using var reader = cmd.ExecuteReader();
                 while (reader.Read())
                 {
+                    var requestId = reader.GetString(0);
                     var handled = reader.GetInt32(4);
                     var response = reader.GetInt32(5);
-                    int handledStatus = handled == 0 ? 0 : (response == 1 ? 1 : -1);
+                    var requestUtc = reader.GetInt64(3);
+                    bool expired = handled == 0 && (nowUtc - requestUtc) > ExpireAfterSeconds;
+                    if (expired) expiredIds.Add(requestId);
+                    int handledStatus = expired ? -2 : (handled == 0 ? 0 : (response == -2 ? -2 : (response == 1 ? 1 : -1)));
                     var dict = new Dictionary<string, object>
                     {
-                        ["RequestId"] = reader.GetString(0),
+                        ["RequestId"] = requestId,
                         ["FromUser"] = reader.GetString(1),
                         ["FirstMessage"] = reader.IsDBNull(2) ? string.Empty : DecodeDbField(reader.GetString(2)),
-                        ["RequestUtc"] = reader.GetInt64(3),
+                        ["RequestUtc"] = requestUtc,
                         ["HandledStatus"] = handledStatus,
                         ["Direction"] = "received"
                     };
@@ -1063,19 +1092,35 @@ VALUES (@id,@email,@username,@hash,@salt,@iterations,@custom,@friends,@image,@ke
                 using var reader = cmd.ExecuteReader();
                 while (reader.Read())
                 {
+                    var requestId = reader.GetString(0);
                     var handled = reader.GetInt32(4);
                     var response = reader.GetInt32(5);
-                    int handledStatus = handled == 0 ? 0 : (response == 1 ? 1 : -1);
+                    var requestUtc = reader.GetInt64(3);
+                    bool expired = handled == 0 && (nowUtc - requestUtc) > ExpireAfterSeconds;
+                    if (expired) expiredIds.Add(requestId);
+                    int handledStatus = expired ? -2 : (handled == 0 ? 0 : (response == -2 ? -2 : (response == 1 ? 1 : -1)));
                     var dict = new Dictionary<string, object>
                     {
-                        ["RequestId"] = reader.GetString(0),
+                        ["RequestId"] = requestId,
                         ["ToUser"] = reader.GetString(1),
                         ["FirstMessage"] = reader.IsDBNull(2) ? string.Empty : DecodeDbField(reader.GetString(2)),
-                        ["RequestUtc"] = reader.GetInt64(3),
+                        ["RequestUtc"] = requestUtc,
                         ["HandledStatus"] = handledStatus,
                         ["Direction"] = "sent"
                     };
                     results.Add(dict);
+                }
+            }
+
+            // 惰性过期写回 db（幂等：仅关闭仍未处理的申请，避免重复覆盖已接受/已拒绝）
+            if (expiredIds.Count > 0)
+            {
+                foreach (var id in expiredIds.Distinct())
+                {
+                    using var upd = conn.CreateCommand();
+                    upd.CommandText = "UPDATE ContactRequests SET Handled = 1, Response = -2 WHERE RequestId = @id AND Handled = 0";
+                    upd.Parameters.AddWithValue("@id", id);
+                    upd.ExecuteNonQuery();
                 }
             }
 
@@ -1095,37 +1140,58 @@ VALUES (@id,@email,@username,@hash,@salt,@iterations,@custom,@friends,@image,@ke
             using var conn = new SqliteConnection(connString);
             conn.Open();
             using var cmd = conn.CreateCommand();
-            cmd.CommandText = "SELECT FromUserId,ToUserId,Handled,FirstMessage FROM ContactRequests WHERE RequestId = @id LIMIT 1";
+            cmd.CommandText = "SELECT FromUserId,ToUserId,Handled,FirstMessage,RequestUnix FROM ContactRequests WHERE RequestId = @id LIMIT 1";
             cmd.Parameters.AddWithValue("@id", requestId);
             using var reader = cmd.ExecuteReader();
             if (!reader.Read()) return false;
             var fromUser = reader.GetString(0);
             var toUser = reader.GetString(1);
             var handled = reader.GetInt32(2);
-            var firstMessage = reader.IsDBNull(3) ? string.Empty : DecodeDbField(reader.GetString(3));
             if (!string.Equals(toUser, user.UserId, StringComparison.OrdinalIgnoreCase)) return false;
             if (handled != 0) return false;
             reader.Close();
 
-            using var upd = conn.CreateCommand();
-            upd.CommandText = "UPDATE ContactRequests SET Handled = 1, Response = @resp WHERE RequestId = @id";
-            upd.Parameters.AddWithValue("@resp", response ? 1 : 0);
-            upd.Parameters.AddWithValue("@id", requestId);
-            upd.ExecuteNonQuery();
-
-            if (response)
+            if (!response)
             {
-                AddFriendInternal(user.UserId, fromUser);
-                AddFriendInternal(fromUser, user.UserId);
-                var groupId = ChatGroupStore.CreateContactGroup(user.UserId, fromUser);
-                if (!string.IsNullOrEmpty(firstMessage) && !string.IsNullOrEmpty(groupId))
+                // 拒绝：行为不变，仅关闭当前申请条（Response=0）
+                using var upd = conn.CreateCommand();
+                upd.CommandText = "UPDATE ContactRequests SET Handled = 1, Response = 0 WHERE RequestId = @id";
+                upd.Parameters.AddWithValue("@id", requestId);
+                upd.ExecuteNonQuery();
+                return true;
+            }
+
+            // 同意：收集双方之间所有未处理申请（双向），按申请时间升序
+            var pending = new List<(string RequestId, string FromUserId, string Message, long Utc)>();
+            using (var q = conn.CreateCommand())
+            {
+                q.CommandText = "SELECT RequestId,FromUserId,FirstMessage,RequestUnix FROM ContactRequests WHERE Handled = 0 AND ((FromUserId = @a AND ToUserId = @b) OR (FromUserId = @b AND ToUserId = @a)) ORDER BY RequestUnix ASC";
+                q.Parameters.AddWithValue("@a", user.UserId);
+                q.Parameters.AddWithValue("@b", fromUser);
+                using var r = q.ExecuteReader();
+                while (r.Read())
                 {
-                    ChatGroupStore.SendFirstMessageAndSystemNotice(groupId, fromUser, firstMessage);
+                    pending.Add((r.GetString(0), r.GetString(1),
+                        r.IsDBNull(2) ? string.Empty : DecodeDbField(r.GetString(2)), r.GetInt64(3)));
                 }
-                else if (!string.IsNullOrEmpty(groupId))
-                {
-                    ChatGroupStore.SendSystemNoticeOnly(groupId);
-                }
+            }
+
+            AddFriendInternal(user.UserId, fromUser);
+            AddFriendInternal(fromUser, user.UserId);
+            var groupId = ChatGroupStore.CreateContactGroup(user.UserId, fromUser);
+            if (!string.IsNullOrEmpty(groupId))
+            {
+                var greetings = pending.Select(p => (p.FromUserId, p.Message, p.Utc)).ToList();
+                ChatGroupStore.SendGreetingBatchAndSystemNotice(groupId, greetings);
+            }
+
+            // 补发完成后，统一关闭所有相关申请条（Response=1）
+            foreach (var p in pending)
+            {
+                using var upd = conn.CreateCommand();
+                upd.CommandText = "UPDATE ContactRequests SET Handled = 1, Response = 1 WHERE RequestId = @id AND Handled = 0";
+                upd.Parameters.AddWithValue("@id", p.RequestId);
+                upd.ExecuteNonQuery();
             }
 
             return true;
@@ -2213,6 +2279,45 @@ public static class ChatGroupStore
              cmd2.Parameters.AddWithValue("@thread", EncodeDbField(message.ToGroupThreadId ?? string.Empty));
              cmd2.ExecuteNonQuery();
 
+             // 图片消息：重置云文件名 = 11 位随机字母 + "." + 扩展名，查重后写回 CloudFiles。
+             // 图片气泡无下载按钮，FileName 即客户端落位/复制所用的名字（见客户端方案 A）。
+             // 已持 _lock 与 conn，直接复用；改名失败不影响消息落库。
+             if (string.Equals(message.MessageType, "Photo", StringComparison.OrdinalIgnoreCase)
+                 && !string.IsNullOrEmpty(message.MessageContent))
+             {
+                 try
+                 {
+                     var entries = JsonSerializer.Deserialize<List<Class_FileInMessage>>(message.MessageContent);
+                     if (entries != null && entries.Count > 0)
+                     {
+                         using var nameCheck = conn.CreateCommand();
+                         nameCheck.CommandText = "SELECT 1 FROM CloudFiles WHERE FileName=@name LIMIT 1";
+                         using var nameUpdate = conn.CreateCommand();
+                         nameUpdate.CommandText = "UPDATE CloudFiles SET FileName=@name WHERE FileId=@id";
+                         foreach (var entry in entries)
+                         {
+                             if (string.IsNullOrEmpty(entry.FileId)) continue;
+                             // FileType 可能是 "jpg" 或 "image/jpeg"，统一取末段、去前导点
+                             var rawType = entry.FileType ?? string.Empty;
+                             var ext = rawType.Contains('/') ? rawType.Substring(rawType.LastIndexOf('/') + 1) : rawType;
+                             ext = ext.TrimStart('.');
+                             string newName;
+                             do
+                             {
+                                 newName = UserStore.RandomAlpha(11) + (string.IsNullOrEmpty(ext) ? string.Empty : "." + ext);
+                                 nameCheck.Parameters.Clear();
+                                 nameCheck.Parameters.AddWithValue("@name", EncodeDbField(newName));
+                             } while (nameCheck.ExecuteScalar() != null);
+                             nameUpdate.Parameters.Clear();
+                             nameUpdate.Parameters.AddWithValue("@name", EncodeDbField(newName));
+                             nameUpdate.Parameters.AddWithValue("@id", entry.FileId);
+                             nameUpdate.ExecuteNonQuery();
+                         }
+                     }
+                 }
+                 catch { /* 改名失败不影响消息落库 */ }
+             }
+
              return msgId;
          }
      }
@@ -2463,8 +2568,12 @@ public static class ChatGroupStore
 
     internal static void SendMessageFromUser(string groupId, string fromUserId, string content, SqliteConnection conn)
     {
+        SendMessageFromUser(groupId, fromUserId, content, DateTimeOffset.UtcNow.ToUnixTimeSeconds(), conn);
+    }
+
+    internal static void SendMessageFromUser(string groupId, string fromUserId, string content, long utc, SqliteConnection conn)
+    {
         var msgId = Guid.NewGuid().ToString("D");
-        var utc = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
         using var cmd = conn.CreateCommand();
         cmd.CommandText = "INSERT INTO ChatMessages (MessageId,MessageSentUtc,FromUserId,ToChatGroupId,MessageType,MessageContent,MessageQuoteMessageId,MessageStatus,ReadMembers,ToGroupThreadId) VALUES (@id,@utc,@from,@gid,@type,@content,@quote,@status,@read,@thread)";
         cmd.Parameters.AddWithValue("@id", msgId);
@@ -2499,6 +2608,23 @@ public static class ChatGroupStore
             var connString = new SqliteConnectionStringBuilder { DataSource = DbPath }.ToString();
             using var conn = new SqliteConnection(connString);
             conn.Open();
+            SendSystemMessage(groupId, "联系人添加成功", DateTimeOffset.UtcNow.ToUnixTimeSeconds(), conn);
+        }
+    }
+
+    // 同意好友申请时：按申请时间升序批量补发所有打招呼消息（各自以原 FromUserId 发送、时间戳用 RequestUnix），最后仅发一条系统消息
+    internal static void SendGreetingBatchAndSystemNotice(string groupId, List<(string FromUserId, string Message, long Utc)> greetings)
+    {
+        lock (_lock)
+        {
+            var connString = new SqliteConnectionStringBuilder { DataSource = DbPath }.ToString();
+            using var conn = new SqliteConnection(connString);
+            conn.Open();
+            foreach (var g in greetings)
+            {
+                if (string.IsNullOrEmpty(g.Message)) continue;
+                SendMessageFromUser(groupId, g.FromUserId, g.Message, g.Utc, conn);
+            }
             SendSystemMessage(groupId, "联系人添加成功", DateTimeOffset.UtcNow.ToUnixTimeSeconds(), conn);
         }
     }

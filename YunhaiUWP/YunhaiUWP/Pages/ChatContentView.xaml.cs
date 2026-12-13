@@ -35,6 +35,20 @@ namespace YunhaiUWP.Pages
         private Class_ChatMessage _spacerItem;
         private bool _isNearBottom = true;
         private static readonly HttpClientHandler _httpHandler = new HttpClientHandler { ServerCertificateCustomValidationCallback = HttpClientHandler.DangerousAcceptAnyServerCertificateValidator };
+
+        // 「图片」选择框与「拖入文件」判定共用同一份扩展名，避免两处类型漂移。
+        private static readonly string[] PhotoExtensions = { ".jpg", ".jpeg", ".png", ".bmp", ".gif" };
+
+        /// <summary>按「图片」选择框的 FileTypeFilter 判定文件是否为图片。</summary>
+        private static bool IsPhotoFile(StorageFile file)
+        {
+            if (file == null) return false;
+            var ext = file.FileType;
+            if (string.IsNullOrEmpty(ext)) ext = CloudFileService.GetExtension(file.Name, string.Empty);
+            if (string.IsNullOrEmpty(ext)) return false;
+            if (ext[0] != '.') ext = "." + ext;
+            return PhotoExtensions.Contains(ext, StringComparer.OrdinalIgnoreCase);
+        }
         // 刚上传过的文件 Base64 缓存在本地，避免乐观消息再回服务端下载一次
         // 图片预览改为直接读取本地文件流，不再缓存整图 Base64（避免大图常驻内存）
 
@@ -75,6 +89,17 @@ namespace YunhaiUWP.Pages
             }
         }
 
+        /// <summary>
+        /// 联系人头像/备注异步加载完成后刷新聊天页标题，补上 RefreshChatContent 不覆盖的 TitleText。
+        /// </summary>
+        public void RefreshHeader()
+        {
+            if (thisChatInfo != null)
+                TitleText.Text = thisChatInfo.ChatName ?? thisChatId;
+            else
+                TitleText.Text = thisChatId;
+        }
+
         public void OnNewMessagesReceived(List<Class_ChatMessage> newMsgs)
         {
             if (newMsgs == null || newMsgs.Count == 0) return;
@@ -86,6 +111,7 @@ namespace YunhaiUWP.Pages
                 if (msg.MessageStatus == "deleted") continue;
                 if (_locallyDeletedIds.Contains(msg.MessageId ?? "")) continue;
                 var existing = _messages.FirstOrDefault(m => string.Equals(m.MessageId, msg.MessageId, StringComparison.OrdinalIgnoreCase));
+                if (existing != null && existing.MessageStatus == "deleted") continue;
                 if (existing != null)
                 {
                     existing.MessageStatus = msg.MessageStatus;
@@ -113,12 +139,21 @@ namespace YunhaiUWP.Pages
         public void LoadInitialMessages(List<Class_ChatMessage> msgs)
         {
             if (msgs == null || msgs.Count == 0) return;
+            // 防御性排序：缓存顺序取决于历次拉取，新成员一次拿到大量历史消息时可能乱序，
+            // 这里统一按时间戳升序，保证气泡从旧到新排列。
+            msgs = msgs.OrderBy(m => m.MessageSentUtc).ToList();
             _isNearBottom = true;
             _messages.Clear();
             ApplyNickNamesFromMessages(msgs);
             foreach (var msg in msgs)
             {
-                if (msg.MessageStatus == "deleted") continue;
+                if (msg.MessageStatus == "deleted")
+                {
+                    // 本机删除过的消息：记入本实例过滤集合，防止接收循环把它重新推回来
+                    if (!string.IsNullOrEmpty(msg.MessageId))
+                        _locallyDeletedIds.Add(msg.MessageId);
+                    continue;
+                }
                 if (_locallyDeletedIds.Contains(msg.MessageId ?? "")) continue;
                 UpdateMessageDisplay(msg);
                 _messages.Add(msg);
@@ -348,13 +383,28 @@ namespace YunhaiUWP.Pages
                 var entries = CloudFileService.ParseEntries(msg.MessageContentJson);
                 if (entries != null && entries.Count > 0 && !string.IsNullOrEmpty(entries[0].FileId))
                 {
-                    var fileId = entries[0].FileId;
+                    var entry = entries[0];
+                    var fileId = entry.FileId;
                     var file = CloudFileService.GetLocalFile(fileId)
                         ?? await CloudFileService.GetDownloadedFileAsync(fileId);
                     if (file == null)
                     {
-                        var (ok, temp, _, _, _) = await CloudFileService.DownloadToTempFileAsync(fileId, null);
-                        if (ok) file = temp;
+                        // 图片气泡没有「下载」按钮，预览是图片本地化的唯一路径。
+                        // 不能用临时文件（Yunhai_{fileId}.tmp）直接预览就结束：那样内存缓存里
+                        // 留下的是 .tmp，复制 / 拖拽图片会带出 .tmp 文件名。
+                        // 这里用服务端返回的真实文件名把 tmp 落位到 Downloads 并写索引，
+                        // SaveDownloadedFileAsync 内部会用正确文件名的副本覆盖内存缓存。
+                        var (ok, temp, serverName, serverType, serverSize) =
+                            await CloudFileService.DownloadToTempFileAsync(fileId, null);
+                        if (ok && temp != null)
+                        {
+                            var displayName = !string.IsNullOrEmpty(serverName) ? serverName
+                                : (!string.IsNullOrEmpty(entry.FileName) ? entry.FileName : "image");
+                            var saved = await CloudFileService.SaveDownloadedFileAsync(
+                                temp, fileId, displayName, serverType,
+                                serverSize > 0 ? serverSize : entry.FileSize);
+                            file = saved ?? temp; // 落位失败则退回临时文件，至少能正常预览
+                        }
                     }
                     if (file != null) await SetPhotoFromFileAsync(msg, file);
                 }
@@ -573,13 +623,17 @@ namespace YunhaiUWP.Pages
             return _messages.FirstOrDefault(m => string.Equals(m.MessageId, messageId, StringComparison.OrdinalIgnoreCase));
         }
 
-        private void UpdateCachedMessageStatus(string messageId, string newStatus)
+        private NavPage GetNavPage()
         {
             var rootFrame = Window.Current.Content as Frame;
             var mainPage = rootFrame?.Content as MainPage;
             var mainFrame = mainPage?.FindName("MainFrame") as Frame;
-            var navPage = mainFrame?.Content as NavPage;
-            navPage?.UpdateCachedMessageStatus(thisChatId, messageId, newStatus);
+            return mainFrame?.Content as NavPage;
+        }
+
+        private void UpdateCachedMessageStatus(string messageId, string newStatus)
+        {
+            GetNavPage()?.UpdateCachedMessageStatus(thisChatId, messageId, newStatus);
         }
 
         private async void MenuFlyout_RecallSelf_Click(object sender, RoutedEventArgs e)
@@ -618,16 +672,43 @@ namespace YunhaiUWP.Pages
             navPage?.ContentContainerNavigator(typeof(ContactDetailView), userId);
         }
 
-        private void MenuFlyout_Copy_Click(object sender, RoutedEventArgs e)
+        private async void MenuFlyout_Copy_Click(object sender, RoutedEventArgs e)
         {
             var msgId = (sender as MenuFlyoutItem)?.Tag as string;
             var msg = FindMessageById(msgId);
             if (msg == null || msg.IsSpacer) return;
+
+            // 图片/文件消息：把原始文件放进剪贴板（图片再额外提供位图），
+            // 而不是复制 "[图片]" / "[文件]" 这类占位文本。
+            // Photo 消息未走 SetupFileDisplay，FileEntries 可能为空，这里直接从消息内容再解析一次。
+            var entries = msg.FileEntries;
+            if (entries == null || entries.Count == 0)
+                entries = CloudFileService.ParseEntries(msg.MessageContentJson);
+            var fileId = entries?.FirstOrDefault()?.FileId;
+            if (!string.IsNullOrEmpty(fileId))
+            {
+                var file = CloudFileService.GetLocalFile(fileId) ?? await CloudFileService.GetDownloadedFileAsync(fileId);
+                if (file != null)
+                {
+                    var dp = new DataPackage();
+                    dp.SetStorageItems(new IStorageItem[] { file });
+                    if (IsPhotoFile(file))
+                    {
+                        // 位图格式让画图 / 其它聊天框可以直接粘贴出图片
+                        try { dp.SetBitmap(RandomAccessStreamReference.CreateFromFile(file)); }
+                        catch { }
+                    }
+                    Clipboard.SetContent(dp);
+                    return;
+                }
+                // 本地尚无副本（未下载）：不隐式触发下载，回退为占位文本
+            }
+
             var text = msg.DisplayContent;
             if (string.IsNullOrEmpty(text)) return;
-            var dataPackage = new Windows.ApplicationModel.DataTransfer.DataPackage();
+            var dataPackage = new DataPackage();
             dataPackage.SetText(text);
-            Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(dataPackage);
+            Clipboard.SetContent(dataPackage);
         }
 
         private async void MenuFlyout_Tickle_Click(object sender, RoutedEventArgs e)
@@ -706,6 +787,16 @@ namespace YunhaiUWP.Pages
 
             _locallyDeletedIds.Add(msg.MessageId ?? "");
             _messages.Remove(msg);
+
+            // 纯客户端删除：把内存缓存中的该消息标记为 deleted 并写回本地 .dpapi，
+            // 否则重启后（或页面重建、服务端推送时）消息会重新出现。不通知服务端。
+            try
+            {
+                var navPageDel = GetNavPage();
+                if (navPageDel != null)
+                    await navPageDel.MarkMessageDeletedAsync(thisChatId, msg.MessageId);
+            }
+            catch (Exception exDel) { Debug.WriteLine("Delete message persist error: " + exDel); }
         }
 
         private async void Button_SendMessage_Click(Microsoft.UI.Xaml.Controls.SplitButton sender, Microsoft.UI.Xaml.Controls.SplitButtonClickEventArgs args)
@@ -778,11 +869,7 @@ namespace YunhaiUWP.Pages
             var picker = new FileOpenPicker();
             picker.SuggestedStartLocation = PickerLocationId.PicturesLibrary;
             picker.ViewMode = PickerViewMode.Thumbnail;
-            picker.FileTypeFilter.Add(".jpg");
-            picker.FileTypeFilter.Add(".jpeg");
-            picker.FileTypeFilter.Add(".png");
-            picker.FileTypeFilter.Add(".bmp");
-            picker.FileTypeFilter.Add(".gif");
+            foreach (var ext in PhotoExtensions) picker.FileTypeFilter.Add(ext);
 
             StorageFile file = null;
             try { file = await picker.PickSingleFileAsync(); } catch { return; }
@@ -972,7 +1059,8 @@ namespace YunhaiUWP.Pages
         }
 
         // ===== 拖拽 =====
-        // 外部文件拖入消息列表 / 输入框 / 加号按钮：仅取第一个文件，按「文件」消息发送
+        // 外部文件拖入消息列表 / 输入框 / 加号按钮：仅取第一个文件；
+        // 扩展名命中「图片」选择框的类型就按图片消息发送，其余按文件消息发送
         private void ChatFile_DragOver(object sender, DragEventArgs e)
         {
             e.AcceptedOperation = DataPackageOperation.Copy;
@@ -988,7 +1076,7 @@ namespace YunhaiUWP.Pages
                 var items = await e.DataView.GetStorageItemsAsync();
                 var file = items?.OfType<StorageFile>().FirstOrDefault();
                 if (file == null) return;
-                await SendFileMessageAsync(file, "File");
+                await SendFileMessageAsync(file, IsPhotoFile(file) ? "Photo" : "File");
             }
             catch (Exception ex) { Debug.WriteLine("ChatFile_Drop error: " + ex); }
         }

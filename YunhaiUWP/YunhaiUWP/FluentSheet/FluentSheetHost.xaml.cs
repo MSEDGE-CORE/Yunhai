@@ -47,7 +47,6 @@ namespace YunhaiUWP.FluentSheet
             switch (args.VirtualKey)
             {
                 case VirtualKey.Escape:
-                case VirtualKey.Back:
                     _ = GoBackOrCloseAsync();
                     args.Handled = true;
                     break;

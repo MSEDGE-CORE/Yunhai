@@ -7,7 +7,6 @@ using System.Runtime.InteropServices.WindowsRuntime;
 using System.Threading.Tasks;
 using Windows.Foundation;
 using Windows.Foundation.Collections;
-using Windows.Globalization.Collation;
 using Windows.UI.Core;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
@@ -23,7 +22,6 @@ namespace YunhaiUWP.Pages.NewContactPages
     public sealed partial class CreateNewChatGroup : Page
     {
         private ObservableCollection<GroupInfoList> _contactGroups = new ObservableCollection<GroupInfoList>();
-        private static CharacterGroupings _groupings = new CharacterGroupings();
 
         public CreateNewChatGroup()
         {
@@ -44,21 +42,7 @@ namespace YunhaiUWP.Pages.NewContactPages
             var app = Application.Current as App;
             if (app?.ContactInfoList == null) return;
 
-            foreach (var c in app.ContactInfoList)
-            {
-                var name = c.DisplayName;
-                if (string.IsNullOrEmpty(name)) name = "#";
-                c.GroupName = _groupings.Lookup(name.Substring(0, 1).ToUpper()) ?? "#";
-                if (string.IsNullOrEmpty(c.GroupName) || c.GroupName == "\uFFFD") c.GroupName = "#";
-            }
-
-            var query = from item in app.ContactInfoList
-                        orderby item.DisplayName
-                        group item by item.GroupName into g
-                        orderby g.Key
-                        select new GroupInfoList(g) { Key = g.Key };
-
-            _contactGroups = new ObservableCollection<GroupInfoList>(query);
+            _contactGroups = ContactGroupHelper.BuildGroups(app.ContactInfoList);
             ContactSelectionGroupedView.Source = _contactGroups;
             ContactListForSelection_ListView.ItemsSource = ContactSelectionGroupedView.View;
         }

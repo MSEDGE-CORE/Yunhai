@@ -12,7 +12,6 @@ using System.Threading.Tasks;
 using Windows.ApplicationModel.Contacts;
 using Windows.Foundation;
 using Windows.Foundation.Collections;
-using Windows.Globalization.Collation;
 using Windows.System;
 using Windows.UI.Core;
 using Windows.UI.ViewManagement;
@@ -88,25 +87,9 @@ namespace YunhaiUWP.Pages
 
         private HashSet<string> _knownContactIds = new HashSet<string>();
         private ObservableCollection<GroupInfoList> _contactGroups = new ObservableCollection<GroupInfoList>();
-        private static CharacterGroupings _groupings = new CharacterGroupings();
-
         public static ObservableCollection<GroupInfoList> GetContactsGrouped(ObservableCollection<Class_ContactInfo> contacts)
         {
-            foreach (var c in contacts)
-            {
-                var name = c.DisplayName;
-                if (string.IsNullOrEmpty(name)) name = "#";
-                c.GroupName = _groupings.Lookup(name.Substring(0, 1).ToUpper()) ?? "#";
-                if (string.IsNullOrEmpty(c.GroupName) || c.GroupName == "\uFFFD") c.GroupName = "#";
-            }
-
-            var query = from item in contacts
-                        orderby item.DisplayName
-                        group item by item.GroupName into g
-                        orderby g.Key
-                        select new GroupInfoList(g) { Key = g.Key };
-
-            return new ObservableCollection<GroupInfoList>(query);
+            return ContactGroupHelper.BuildGroups(contacts);
         }
 
         public async void RefreshContactGroups()
@@ -223,6 +206,8 @@ namespace YunhaiUWP.Pages
                             });
                         }
                         RefreshContactGroups();
+                        FillContactGroupImages();
+                        RefreshOpenedChatViews();
                         tcs.SetResult(true);
                     }
                     catch (Exception ex)
@@ -337,6 +322,7 @@ namespace YunhaiUWP.Pages
 
                             RefreshContactGroups();
                             FillContactGroupImages();
+                            RefreshOpenedChatViews();
                             tcs.SetResult(true);
                         }
                         catch (Exception ex)
@@ -456,6 +442,8 @@ namespace YunhaiUWP.Pages
         private Dictionary<string, string> _cachedMyNickName = new Dictionary<string, string>();
         private Dictionary<string, string> _cachedRemarkForGroup = new Dictionary<string, string>();
         private Dictionary<string, List<Class_ChatMessage>> _cachedMessagesPerGroup = new Dictionary<string, List<Class_ChatMessage>>();
+        // 本机已删除消息 id：独立于 _cachedMessagesPerGroup 的加载时序，供会话列表预览过滤使用。
+        private readonly HashSet<string> _locallyDeletedMessageIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         internal static async Task<CustomizedChatGroupDto> FetchCustomizedChatGroupAsync(string targetGroupId)
         {
@@ -569,7 +557,20 @@ namespace YunhaiUWP.Pages
             }
         }
 
+        // 会话列表预览只展示第一行：裁掉第一个换行（含 \r \n \r\n）及其后全部内容。
+        private static string TruncateRecentMsgAtNewline(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return text;
+            int idx = text.IndexOfAny(new[] { '\r', '\n' });
+            return idx >= 0 ? text.Substring(0, idx) : text;
+        }
+
         private static string FormatRecentMsg(string messageType, string messageContent, string fromUserId, string toChatGroupType, List<string> toChatGroupMembers, string currentUserId, ObservableCollection<Class_ContactInfo> contactList, string currentUserName, Dictionary<string, string> cachedMyNickName, string toChatGroupId, string fromUserNickName)
+        {
+            return TruncateRecentMsgAtNewline(FormatRecentMsgCore(messageType, messageContent, fromUserId, toChatGroupType, toChatGroupMembers, currentUserId, contactList, currentUserName, cachedMyNickName, toChatGroupId, fromUserNickName));
+        }
+
+        private static string FormatRecentMsgCore(string messageType, string messageContent, string fromUserId, string toChatGroupType, List<string> toChatGroupMembers, string currentUserId, ObservableCollection<Class_ContactInfo> contactList, string currentUserName, Dictionary<string, string> cachedMyNickName, string toChatGroupId, string fromUserNickName)
         {
             if (string.IsNullOrEmpty(messageContent) && messageType != "Tickle") return "[消息已撤回]";
             string senderName = null;
@@ -672,6 +673,10 @@ namespace YunhaiUWP.Pages
                 else if (handledStatus == -1)
                 {
                     time += isSent ? "  被拒绝" : "  已拒绝";
+                }
+                else if (handledStatus == -2)
+                {
+                    time += "  已过期";
                 }
                 return time;
             }
@@ -1406,6 +1411,143 @@ namespace YunhaiUWP.Pages
                 cache[idx].MessageStatus = newStatus;
         }
 
+        /// <summary>
+        /// 本机删除消息（不通知服务端）：把内存缓存中的消息标记为 deleted 并立即写回本地 .dpapi，
+        /// 避免重启后从本地缓存重新出现；同时维护会话列表预览。
+        /// 若缓存中尚无该消息（如刚发送的乐观消息），写入一条 deleted 占位，防止服务端推送把它复活。
+        /// </summary>
+        public async Task MarkMessageDeletedAsync(string chatGroupId, string messageId)
+        {
+            if (string.IsNullOrEmpty(chatGroupId) || string.IsNullOrEmpty(messageId)) return;
+            lock (_locallyDeletedMessageIds) _locallyDeletedMessageIds.Add(messageId);
+
+            if (!_cachedMessagesPerGroup.TryGetValue(chatGroupId, out var cache))
+            {
+                cache = new List<Class_ChatMessage>();
+                _cachedMessagesPerGroup[chatGroupId] = cache;
+            }
+
+            var idx = cache.FindIndex(c => string.Equals(c.MessageId, messageId, StringComparison.OrdinalIgnoreCase));
+            long deletedUtc = 0;
+            if (idx >= 0)
+            {
+                cache[idx].MessageStatus = "deleted";
+                deletedUtc = cache[idx].MessageSentUtc;
+            }
+            else
+            {
+                cache.Add(new Class_ChatMessage
+                {
+                    MessageId = messageId,
+                    ToChatGroupId = chatGroupId,
+                    MessageType = "Text",
+                    MessageContentJson = "",
+                    MessageStatus = "deleted",
+                    ReadMembers = "[]"
+                });
+            }
+
+            try
+            {
+                var appList = Application.Current as App;
+                var chatItem = appList?.ChatList?.FirstOrDefault(c => c.ChatId == chatGroupId);
+                // 删掉的正是会话列表当前预览所指的那条：预览必须跳过 deleted，
+                // 回退到缓存里最近一条可显示消息（recalled/deleted 都跳过），而不是残留「已删除」占位。
+                if (chatItem != null && idx >= 0 && chatItem.RecentMsgUtc == deletedUtc)
+                    RebuildChatListPreviewFromCache(chatGroupId);
+            }
+            catch (Exception exList) { Debug.WriteLine("MarkMessageDeletedAsync chatlist error: " + exList); }
+
+            try
+            {
+                var app = Application.Current as App;
+                if (app?.CurrentUserInfo != null)
+                {
+                    await App.SaveChatContentLocallyAsync(app.CurrentUserInfo.UserId, chatGroupId, cache);
+                    await App.SaveChatListLocallyAsync(app.CurrentUserInfo.UserId, app.ChatList, app.ChatGroupInfo);
+                }
+            }
+            catch (Exception ex) { Debug.WriteLine("MarkMessageDeletedAsync save error: " + ex); }
+        }
+
+        /// <summary>
+        /// 拉取消息后把整个会话列表按 RecentMsgUtc 降序重排。
+        /// 新成员首次拉取会一次新建多个会话（时间戳是历史消息），只靠 Insert(0) 会乱序；
+        /// 用 Move 就地调整，避免清空重建导致列表跳动，并按对象引用保持当前选中项。
+        /// </summary>
+        private void SortChatListByRecentUtc(ObservableCollection<Class_ChatList> list)
+        {
+            if (list == null || list.Count < 2) return;
+            var selected = ChatList_ListView?.SelectedItem as Class_ChatList;
+            var sorted = list.OrderByDescending(c => c.RecentMsgUtc).ToList();
+            bool changed = false;
+            for (int i = 0; i < sorted.Count; i++)
+            {
+                if (!ReferenceEquals(list[i], sorted[i])) { changed = true; break; }
+            }
+            if (!changed) return;
+
+            for (int i = 0; i < sorted.Count; i++)
+            {
+                if (ReferenceEquals(list[i], sorted[i])) continue;
+                int oldIdx = list.IndexOf(sorted[i]);
+                if (oldIdx >= 0) list.Move(oldIdx, i);
+            }
+            if (selected != null && ChatList_ListView != null)
+            {
+                int idx = list.IndexOf(selected);
+                if (idx >= 0) ChatList_ListView.SelectedIndex = idx;
+            }
+        }
+
+        /// <summary>
+        /// 从缓存回退会话列表预览：只取最近一条可显示消息（跳过 recalled 与本机 deleted）。
+        /// 当前预览所指的消息被删除/撤回后调用，避免预览残留已删除内容；无可显示消息时清空预览。
+        /// </summary>
+        private void RebuildChatListPreviewFromCache(string chatGroupId)
+        {
+            var app = Application.Current as App;
+            var chatItem = app?.ChatList?.FirstOrDefault(c => c.ChatId == chatGroupId);
+            if (chatItem == null || !_cachedMessagesPerGroup.TryGetValue(chatGroupId, out var cache)) return;
+
+            var visible = cache
+                .Where(m => !string.IsNullOrEmpty(m.MessageId)
+                            && m.MessageStatus != "recalled"
+                            && m.MessageStatus != "deleted")
+                .OrderByDescending(m => m.MessageSentUtc)
+                .FirstOrDefault();
+
+            if (visible == null)
+            {
+                chatItem.RecentMsg = string.Empty;
+                chatItem.RecentMsgUtc = 0;
+                chatItem.RecentTime = string.Empty;
+                return;
+            }
+
+            _cachedGroupInfo.TryGetValue(chatGroupId, out var gInfo);
+            chatItem.RecentMsgUtc = visible.MessageSentUtc;
+            chatItem.RecentMsg = FormatRecentMsg(visible.MessageType, visible.MessageContentJson, visible.FromUserId,
+                gInfo.Item2 ?? string.Empty, gInfo.Item3 ?? new List<string>(),
+                app.CurrentUserInfo?.UserId, app.ContactInfoList, app.CurrentUserInfo?.UserName,
+                _cachedMyNickName, chatGroupId, visible.FromUserNickName);
+            chatItem.RecentTime = FormatChatTime(visible.MessageSentUtc);
+        }
+
+        /// <summary>
+        /// 该消息是否已在本机被删除（用于过滤服务端推送与会话列表预览，防止复活）。
+        /// 优先查删除时即时维护的 id 集合，避免本地缓存尚未加载完成的时序窗口漏过滤。
+        /// </summary>
+        public bool IsMessageLocallyDeleted(string chatGroupId, string messageId)
+        {
+            if (string.IsNullOrEmpty(messageId)) return false;
+            lock (_locallyDeletedMessageIds)
+                if (_locallyDeletedMessageIds.Contains(messageId)) return true;
+            return _cachedMessagesPerGroup.TryGetValue(chatGroupId, out var cache)
+                && cache.Any(c => string.Equals(c.MessageId, messageId, StringComparison.OrdinalIgnoreCase)
+                               && c.MessageStatus == "deleted");
+        }
+
         private void TimeRefreshTimer_Tick(object sender, object e)
         {
             var app = Application.Current as App;
@@ -1497,6 +1639,24 @@ namespace YunhaiUWP.Pages
             }
         }
 
+        /// <summary>
+        /// 联系人头像/备注异步加载完成后，刷新所有已打开的聊天页。
+        /// ChatContentView 在打开时对姓名/头像做一次性快照，联系人晚到不会自愈，需显式重建。
+        /// 调用方须在 UI 线程。
+        /// </summary>
+        private void RefreshOpenedChatViews()
+        {
+            var app = Application.Current as App;
+            if (app?.BkgChatList == null) return;
+            foreach (var bkg in app.BkgChatList.ToList())
+            {
+                var chatView = bkg.frame?.Content as ChatContentView;
+                if (chatView == null) continue;
+                chatView.RefreshChatContent();
+                chatView.RefreshHeader();
+            }
+        }
+
         private void StartMessageReceiveLoop()
         {
             try
@@ -1546,11 +1706,22 @@ namespace YunhaiUWP.Pages
                                 var existingIds = new HashSet<string>(app.NewContactRequestInfoList.Select(x => x.RequestId));
                                 var newIds = new HashSet<string>(allItems.Select(r => r.RequestId));
 
+                                // 已缓存条目若状态被服务端更新（如过期为 -2），记录以便同步刷新显示
+                                var statusUpdates = new Dictionary<string, (int status, string dir, long utc)>();
                                 var newEntries = new List<Class_NewContactRequestInfo>();
                                 var imageBase64Map = new Dictionary<string, string>();
                                 foreach (var req in allItems)
                                 {
-                                    if (existingIds.Contains(req.RequestId)) continue;
+                                    if (existingIds.Contains(req.RequestId))
+                                    {
+                                        var localExisting = app.NewContactRequestInfoList.FirstOrDefault(x => x.RequestId == req.RequestId);
+                                        if (localExisting != null && localExisting.HandledStatus != req.HandledStatus)
+                                        {
+                                            var dirExisting = string.Equals(req.Direction, "sent", StringComparison.OrdinalIgnoreCase) ? "sent" : "received";
+                                            statusUpdates[req.RequestId] = (req.HandledStatus, dirExisting, req.RequestUtc);
+                                        }
+                                        continue;
+                                    }
 
                                     var isSent = string.Equals(req.Direction, "sent", StringComparison.OrdinalIgnoreCase);
                                     var targetId = isSent ? req.ToUser : req.FromUser;
@@ -1613,6 +1784,36 @@ namespace YunhaiUWP.Pages
                                     {
                                         if (!newIds.Contains(app.NewContactRequestInfoList[i].RequestId))
                                             app.NewContactRequestInfoList.RemoveAt(i);
+                                    }
+
+                                    // 状态变化的已缓存条目：移除旧对象并按新状态重建，触发列表刷新（显示"已过期"等）
+                                    foreach (var kv in statusUpdates)
+                                    {
+                                        for (int i = app.NewContactRequestInfoList.Count - 1; i >= 0; i--)
+                                        {
+                                            var old = app.NewContactRequestInfoList[i];
+                                            if (old.RequestId != kv.Key) continue;
+                                            var rebuilt = new Class_NewContactRequestInfo
+                                            {
+                                                ContactId = old.ContactId,
+                                                ContactKeyName = old.ContactKeyName,
+                                                RemarkForContact = old.RemarkForContact,
+                                                ContactName = old.ContactName,
+                                                ContactImage = old.ContactImage,
+                                                ContactCustomText = old.ContactCustomText,
+                                                GroupName = old.GroupName,
+                                                DisplayName = old.DisplayName,
+                                                FirstMessage = old.FirstMessage,
+                                                RequestUtc = kv.Value.utc,
+                                                RequestTime = FormatRequestTime(kv.Value.utc, kv.Value.status, kv.Value.dir),
+                                                RequestId = kv.Key,
+                                                HandledStatus = kv.Value.status,
+                                                Direction = kv.Value.dir
+                                            };
+                                            app.NewContactRequestInfoList.RemoveAt(i);
+                                            app.NewContactRequestInfoList.Insert(i, rebuilt);
+                                            break;
+                                        }
                                     }
 
                                     foreach (var entry in newEntries)
@@ -1791,6 +1992,10 @@ namespace YunhaiUWP.Pages
                                 var isFirstFetch = _lastMessageUtc == 0;
                                 var fetchFrom = isFirstFetch ? currentUtc - 86400 : _lastMessageUtc;
                                 var messages = await FetchNewChatMessagesAsync(fetchFrom, currentUtc).ConfigureAwait(false);
+                                // 服务端返回顺序不保证按时间：新成员首次拉取会一次拿到大量历史消息，
+                                // 统一按时间戳升序，保证会话列表预览、消息气泡、缓存写入三处顺序一致。
+                                if (messages != null && messages.Count > 1)
+                                    messages = messages.OrderBy(m => m.MessageSentUtc).ToList();
 
                                 // 3️⃣ 无消息时跳过整个 UI 回调，直接赋值并进入延时
                                 if (messages == null || messages.Count == 0)
@@ -1804,24 +2009,32 @@ namespace YunhaiUWP.Pages
                                     var app4 = Application.Current as App;
                                     if (app4 != null)
                                     {
-                                        // 按聊天组分组，取每组最新的一条消息用于 ChatList 显示
+                                        // 会话列表预览必须跳过 deleted：服务端不知道本机删除，仍会把原消息推回来；
+                                        // 服务端自身标记 deleted 的也一并跳过。后续时间戳、排序、预览、未读数都基于这个集合。
+                                        var previewMessages = messages
+                                            .Where(m => m.MessageStatus != "deleted"
+                                                        && !IsMessageLocallyDeleted(m.ToChatGroupId, m.MessageId))
+                                            .ToList();
+
+                                        // 按聊天组分组，取每组最新的一条可显示消息用于 ChatList 时间戳/排序
                                         // 同时检测 status/recalled 变更，更新已有条目
-                                        var latestPerGroup = messages
+                                        var latestPerGroup = previewMessages
                                             .GroupBy(m => m.ToChatGroupId)
                                             .Select(g => g.OrderByDescending(m => m.MessageSentUtc).First())
                                             .ToList();
 
-                                        // 收集每组中最近一条非 recalled 的消息（用于 ChatList RecentMsg 显示）
-                                        var latestNonRecalledPerGroup = messages
+                                        // 每组中最近一条非 recalled / 非 deleted 的消息，用于 ChatList RecentMsg 显示
+                                        var latestDisplayablePerGroup = previewMessages
                                             .GroupBy(m => m.ToChatGroupId)
                                             .ToDictionary(
                                                 g => g.Key,
-                                                g => g.Where(m => m.MessageStatus != "recalled").OrderByDescending(m => m.MessageSentUtc).FirstOrDefault()
+                                                g => g.Where(m => m.MessageStatus != "recalled" && m.MessageStatus != "deleted")
+                                                      .OrderByDescending(m => m.MessageSentUtc).FirstOrDefault()
                                             );
 
-                                        // 计算每组未读消息数（不含 recalled/deleted，不含当前用户已读的）
+                                        // 计算每组未读消息数（不含 recalled/deleted 与本机已删除，不含当前用户已读的）
                                         var currentUserId = app4.CurrentUserInfo?.UserId;
-                                        var unreadPerGroup = messages
+                                        var unreadPerGroup = previewMessages
                                             .GroupBy(m => m.ToChatGroupId)
                                             .ToDictionary(
                                                 g => g.Key,
@@ -1865,7 +2078,7 @@ namespace YunhaiUWP.Pages
                                                 foreach (var msg in latestPerGroup)
                                                 {
                                                     var existing = app4.ChatList.FirstOrDefault(c => c.ChatId == msg.ToChatGroupId);
-                                                    var displayMsg = latestNonRecalledPerGroup.ContainsKey(msg.ToChatGroupId) ? latestNonRecalledPerGroup[msg.ToChatGroupId] : msg;
+                                                    var displayMsg = latestDisplayablePerGroup.ContainsKey(msg.ToChatGroupId) ? latestDisplayablePerGroup[msg.ToChatGroupId] : msg;
                                                     if (existing != null)
                                                     {
                                                         if (_cachedDoNotDisturb.ContainsKey(msg.ToChatGroupId) && existing.DoNotDisturb != _cachedDoNotDisturb[msg.ToChatGroupId])
@@ -1974,37 +2187,10 @@ namespace YunhaiUWP.Pages
                                                     }
                                                 }
 
-                                                // 2️增量排序：仅在位置真正变化时才移动
-                                                foreach (var item in updatedItems)
-                                                {
-                                                    int idx = app4.ChatList.IndexOf(item);
-                                                    if (idx < 0) continue;
-                                                    int insertAt = 0;
-                                                    for (int k = 0; k < app4.ChatList.Count; k++)
-                                                    {
-                                                        if (k != idx && app4.ChatList[k].RecentMsgUtc < item.RecentMsgUtc)
-                                                        {
-                                                            insertAt = k;
-                                                            break;
-                                                        }
-                                                        insertAt = k + 1;
-                                                    }
-                                                    if (insertAt > idx) insertAt--;
-                                                    if (insertAt != idx)
-                                                    {
-                                                        bool isSelected = false;
-                                                        if (ChatList_ListView.SelectedIndex == idx)
-                                                        {
-                                                            isSelected = true;
-                                                        }
-                                                        app4.ChatList.RemoveAt(idx);
-                                                        app4.ChatList.Insert(insertAt, item);
-                                                        if (isSelected)
-                                                        {
-                                                            ChatList_ListView.SelectedIndex = 0;
-                                                        }
-                                                    }
-                                                }
+                                                // 3️⃣ 全量按时间戳排序：新成员首次拉取会一次为多个会话新建条目（历史消息时间戳），
+                                                // 旧的「新建项 Insert(0) + 只重排 updatedItems」会把列表顺序打乱；
+                                                // 这里统一按 RecentMsgUtc 降序重排整个 ChatList，并保持当前选中项。
+                                                SortChatListByRecentUtc(app4.ChatList);
 
                                                 tcs4.TrySetResult(true);
                                             }
@@ -2053,7 +2239,11 @@ namespace YunhaiUWP.Pages
                                             var cache = _cachedMessagesPerGroup[msg.ToChatGroupId];
                                             var idx = cache.FindIndex(c => string.Equals(c.MessageId, msg.MessageId, StringComparison.OrdinalIgnoreCase));
                                             if (idx >= 0)
+                                            {
+                                                // 本机已删除的消息不允许被服务端推送覆盖复活（本机删除只隐藏本机显示）
+                                                if (cache[idx].MessageStatus == "deleted") continue;
                                                 cache[idx] = msg;
+                                            }
                                             else
                                                 cache.Add(msg);
                                         }
@@ -2083,7 +2273,10 @@ namespace YunhaiUWP.Pages
                                                     {
                                                         var chatView = bkg.frame?.Content as ChatContentView;
                                                         if (chatView == null || chatView.thisChatId != bkg.ChatId) continue;
-                                                        var groupMsgs = allNewClassMsgs.Where(m => m.ToChatGroupId == bkg.ChatId).ToList();
+                                                        var groupMsgs = allNewClassMsgs
+                                                            .Where(m => m.ToChatGroupId == bkg.ChatId
+                                                                     && !IsMessageLocallyDeleted(bkg.ChatId, m.MessageId))
+                                                            .ToList();
                                                         if (groupMsgs.Count == 0) continue;
                                                         chatView.OnNewMessagesReceived(groupMsgs);
                                                     }
@@ -2482,7 +2675,14 @@ namespace YunhaiUWP.Pages
                     {
                         var loaded = await App.LoadAllChatContentLocallyAsync(app.CurrentUserInfo.UserId, groupIds);
                         foreach (var kv in loaded)
+                        {
                             _cachedMessagesPerGroup[kv.Key] = kv.Value;
+                            // 重启后恢复本机删除记录，供会话列表预览过滤（不依赖拉取循环与缓存加载的先后）
+                            lock (_locallyDeletedMessageIds)
+                                foreach (var m in kv.Value)
+                                    if (m.MessageStatus == "deleted" && !string.IsNullOrEmpty(m.MessageId))
+                                        _locallyDeletedMessageIds.Add(m.MessageId);
+                        }
                     }
                     catch (Exception ex) { Debug.WriteLine("LoadChatContentLocally error: " + ex); }
                 }

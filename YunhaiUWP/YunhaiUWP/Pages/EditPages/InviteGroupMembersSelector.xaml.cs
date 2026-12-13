@@ -4,7 +4,6 @@ using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Linq;
 using System.Threading.Tasks;
-using Windows.Globalization.Collation;
 using Windows.UI.Core;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
@@ -15,7 +14,6 @@ namespace YunhaiUWP.Pages.EditPages
     public sealed partial class InviteGroupMembersSelector : Page
     {
         private ObservableCollection<GroupInfoList> _contactGroups = new ObservableCollection<GroupInfoList>();
-        private static CharacterGroupings _groupings = new CharacterGroupings();
         private string _groupId;
 
         public InviteGroupMembersSelector()
@@ -46,21 +44,7 @@ namespace YunhaiUWP.Pages.EditPages
 
             var available = app.ContactInfoList.Where(c => !existingMembers.Contains(c.ContactId)).ToList();
 
-            foreach (var c in available)
-            {
-                var name = c.DisplayName;
-                if (string.IsNullOrEmpty(name)) name = "#";
-                c.GroupName = _groupings.Lookup(name.Substring(0, 1).ToUpper()) ?? "#";
-                if (string.IsNullOrEmpty(c.GroupName) || c.GroupName == "\uFFFD") c.GroupName = "#";
-            }
-
-            var query = from item in available
-                        orderby item.DisplayName
-                        group item by item.GroupName into g
-                        orderby g.Key
-                        select new GroupInfoList(g) { Key = g.Key };
-
-            _contactGroups = new ObservableCollection<GroupInfoList>(query);
+            _contactGroups = ContactGroupHelper.BuildGroups(available);
             ContactSelectionGroupedView.Source = _contactGroups;
             ContactListForSelection_ListView.ItemsSource = ContactSelectionGroupedView.View;
         }
