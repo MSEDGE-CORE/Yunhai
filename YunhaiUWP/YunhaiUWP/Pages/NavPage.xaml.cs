@@ -2466,7 +2466,7 @@ namespace YunhaiUWP.Pages
 
         private async void Menu_Settings_Click(object sender, RoutedEventArgs e)
         {
-            await ShowSheetAsync(typeof(SettingsPage));
+            await ShowSheetAsync(typeof(SettingsPages.Home));
         }
 
         private void ListView_ItemClick(object sender, ItemClickEventArgs e)

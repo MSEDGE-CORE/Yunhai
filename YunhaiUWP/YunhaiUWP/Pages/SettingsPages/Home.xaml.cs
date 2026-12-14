@@ -11,16 +11,17 @@ using Windows.UI.Xaml.Controls.Primitives;
 using Windows.UI.Xaml.Data;
 using Windows.UI.Xaml.Input;
 using Windows.UI.Xaml.Media;
+using Windows.UI.Xaml.Media.Animation;
 using Windows.UI.Xaml.Navigation;
 
 // https://go.microsoft.com/fwlink/?LinkId=234238 上介绍了“空白页”项模板
 
-namespace YunhaiUWP.Pages
+namespace YunhaiUWP.Pages.SettingsPages
 {
     /// <summary>
     /// 可用于自身或导航至 Frame 内部的空白页。
     /// </summary>
-    public sealed partial class SettingsPage : Page
+    public sealed partial class Home : Page
     {
         private static T FindParentOfType<T>(DependencyObject child) where T : DependencyObject
         {
@@ -39,11 +40,9 @@ namespace YunhaiUWP.Pages
             get { return (Window.Current.Content as Frame)?.Content as MainPage; }
         }
 
-
-        public SettingsPage()
+        public Home()
         {
             this.InitializeComponent();
-
             TextBlock_UserName.Text = (Application.Current as App).CurrentUserInfo.UserName;
             Image_UserImage.Source = (Application.Current as App).CurrentUserInfo.UserImage;
         }
@@ -75,13 +74,19 @@ namespace YunhaiUWP.Pages
                 var rootFrame = Window.Current?.Content as Frame;
                 var mainPage = rootFrame?.Content as MainPage;
                 var nav2 = mainPage?.FindName("NavPage") as Pages.NavPage;
-                if (nav2 != null) 
+                if (nav2 != null)
                 {
                     nav2.ContentContainerNavigator(typeof(ContactDetailView), (Application.Current as App).CurrentUserInfo.UserId);
                     nav2.CloseSheet();
                 }
 
             }
+        }
+
+        private void Button_GoToAbout_Click(object sender, RoutedEventArgs e)
+        {
+            Frame.Navigate(typeof(About), null, new SlideNavigationTransitionInfo() { Effect = SlideNavigationTransitionEffect.FromRight });
+
         }
     }
 }

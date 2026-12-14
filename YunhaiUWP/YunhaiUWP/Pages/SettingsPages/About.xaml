@@ -1,0 +1,152 @@
+﻿<Page
+    x:Class="YunhaiUWP.Pages.SettingsPages.About"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:YunhaiUWP.Pages.SettingsPages"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    mc:Ignorable="d"
+    xmlns:muxc="using:Microsoft.UI.Xaml.Controls"
+    xmlns:controls="using:CommunityToolkit.WinUI.Controls"      
+    xmlns:ui="using:CommunityToolkit.WinUI"
+    SizeChanged="Page_SizeChanged">
+
+    <Grid HorizontalAlignment="Stretch" >
+        <Grid.Resources>
+            <Storyboard x:Name="ShowUpdateLogStory">
+                <DoubleAnimationUsingKeyFrames Storyboard.TargetName="UpdateLogStackPanelTranslateTransform" Storyboard.TargetProperty="Y" Duration="0:0:0.6" EnableDependentAnimation="True">
+                    <EasingDoubleKeyFrame Value="0" KeyTime="0:0:0.6">
+                        <EasingDoubleKeyFrame.EasingFunction>
+                            <PowerEase EasingMode="EaseOut" Power="6" />
+                        </EasingDoubleKeyFrame.EasingFunction>
+                    </EasingDoubleKeyFrame>
+                </DoubleAnimationUsingKeyFrames>
+                <DoubleAnimationUsingKeyFrames Storyboard.TargetName="UpdateLogStackPanel" Storyboard.TargetProperty="Opacity" Duration="0:0:0.6" EnableDependentAnimation="True">
+                    <EasingDoubleKeyFrame Value="1" KeyTime="0:0:0.6">
+                        <EasingDoubleKeyFrame.EasingFunction>
+                            <PowerEase EasingMode="EaseOut" Power="5" />
+                        </EasingDoubleKeyFrame.EasingFunction>
+                    </EasingDoubleKeyFrame>
+                </DoubleAnimationUsingKeyFrames>
+
+                <DoubleAnimationUsingKeyFrames Storyboard.TargetName="GridAppIcon" Storyboard.TargetProperty="Width" Duration="0:0:0.6" EnableDependentAnimation="True">
+                    <EasingDoubleKeyFrame Value="72" KeyTime="0:0:0.6">
+                        <EasingDoubleKeyFrame.EasingFunction>
+                            <PowerEase EasingMode="EaseOut" Power="6" />
+                        </EasingDoubleKeyFrame.EasingFunction>
+                    </EasingDoubleKeyFrame>
+                </DoubleAnimationUsingKeyFrames>
+                <DoubleAnimationUsingKeyFrames Storyboard.TargetName="GridAppIcon" Storyboard.TargetProperty="Height" Duration="0:0:0.6" EnableDependentAnimation="True">
+                    <EasingDoubleKeyFrame Value="72" KeyTime="0:0:0.6">
+                        <EasingDoubleKeyFrame.EasingFunction>
+                            <PowerEase EasingMode="EaseOut" Power="6" />
+                        </EasingDoubleKeyFrame.EasingFunction>
+                    </EasingDoubleKeyFrame>
+                </DoubleAnimationUsingKeyFrames>
+            </Storyboard>
+            <Storyboard x:Name="HideUpdateLogStory" Completed="HideUpdateLogStory_Completed">
+                <DoubleAnimationUsingKeyFrames Storyboard.TargetName="UpdateLogStackPanelTranslateTransform" Storyboard.TargetProperty="Y" BeginTime="0:0:0.2" Duration="0:0:0.5" EnableDependentAnimation="True">
+                    <EasingDoubleKeyFrame Value="200"  KeyTime="0:0:0.5">
+                        <EasingDoubleKeyFrame.EasingFunction>
+                            <PowerEase EasingMode="EaseOut" Power="5" />
+                        </EasingDoubleKeyFrame.EasingFunction>
+                    </EasingDoubleKeyFrame>
+                </DoubleAnimationUsingKeyFrames>
+                <DoubleAnimationUsingKeyFrames Storyboard.TargetName="UpdateLogStackPanel" Storyboard.TargetProperty="Opacity" Duration="0:0:0.0" EnableDependentAnimation="True">
+                    <EasingDoubleKeyFrame Value="0" KeyTime="0:0:0.0">
+                        <EasingDoubleKeyFrame.EasingFunction>
+                            <PowerEase EasingMode="EaseOut" Power="5" />
+                        </EasingDoubleKeyFrame.EasingFunction>
+                    </EasingDoubleKeyFrame>
+                </DoubleAnimationUsingKeyFrames>
+
+                <DoubleAnimationUsingKeyFrames Storyboard.TargetName="GridAppIcon" Storyboard.TargetProperty="Width" Duration="0:0:0.6" EnableDependentAnimation="True">
+                    <EasingDoubleKeyFrame Value="144" KeyTime="0:0:0.6">
+                        <EasingDoubleKeyFrame.EasingFunction>
+                            <PowerEase EasingMode="EaseOut" Power="6" />
+                        </EasingDoubleKeyFrame.EasingFunction>
+                    </EasingDoubleKeyFrame>
+                </DoubleAnimationUsingKeyFrames>
+                <DoubleAnimationUsingKeyFrames Storyboard.TargetName="GridAppIcon" Storyboard.TargetProperty="Height" Duration="0:0:0.6" EnableDependentAnimation="True">
+                    <EasingDoubleKeyFrame Value="144" KeyTime="0:0:0.6">
+                        <EasingDoubleKeyFrame.EasingFunction>
+                            <PowerEase EasingMode="EaseOut" Power="6" />
+                        </EasingDoubleKeyFrame.EasingFunction>
+                    </EasingDoubleKeyFrame>
+                </DoubleAnimationUsingKeyFrames>
+            </Storyboard>
+        </Grid.Resources>
+
+        <ScrollViewer Name="ScrollViewer" IsTabStop="False" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Hidden" VerticalScrollMode="Enabled" VerticalScrollBarVisibility="Hidden" HorizontalAlignment="Stretch" Margin="0,0,0,0" Padding="0,52,0,70" CanContentRenderOutsideBounds="True">
+            <StackPanel Margin="20,12,20,12">
+
+                <Grid  VerticalAlignment="Top" HorizontalAlignment="Center" Margin="0,0,0,0"  >
+                    <Grid Name="GridAppIcon" Width="144" Height="144" VerticalAlignment="Top" HorizontalAlignment="Center" Margin="4,12,4,16">
+                        <Image  Source="/Assets/WindowIcon.png" HorizontalAlignment="Center" VerticalAlignment="Center" Stretch="UniformToFill"/>
+                    </Grid>
+                </Grid>
+                <TextBlock Text="云海" HorizontalAlignment="Center" FontFamily="HarmonyOS Sans SC" FontSize="24" FontWeight="Bold" TextWrapping="WrapWholeWords" Margin="24,0,24,4" Visibility="Visible"/>
+                <TextBlock Name="TextVersion" HorizontalAlignment="Center"  FontFamily="HarmonyOS Sans SC"  FontSize="16" FontWeight="Medium" TextWrapping="WrapWholeWords" Margin="24,0,24,4" Opacity="0.8"/>
+                <TextBlock Name="TextFoundNewVer" Text="发现新版本" Visibility="Visible" HorizontalAlignment="Center"  FontFamily="HarmonyOS Sans SC"  FontSize="16" FontWeight="Medium" TextWrapping="WrapWholeWords" Margin="24,0,24,4" Opacity="0.8"/>
+
+
+                <Grid Height="12"/>
+
+
+                <StackPanel Name="UpdateLogStackPanel" Margin="0,0" Opacity="0">
+                    <StackPanel.RenderTransform>
+                        <TranslateTransform x:Name="UpdateLogStackPanelTranslateTransform" Y="200"/>
+                    </StackPanel.RenderTransform>
+                    <TextBlock FontFamily="HarmonyOS Sans SC" FontSize="20" Text="1.0.13" FontWeight="Bold" Margin="0,0,0,8"/>
+                    <TextBlock FontFamily="HarmonyOS Sans SC" FontSize="16" Text="1. 更新日志更新日志更新更新日志更新日志更新&#x0A;2. UpdateLogs" LineHeight="24" FontWeight="Normal" Margin="0,0,0,16"/>
+
+                    <TextBlock FontFamily="HarmonyOS Sans SC" FontSize="20" Text="1.0.12" FontWeight="Bold" Margin="0,0,0,8"/>
+                    <TextBlock FontFamily="HarmonyOS Sans SC" FontSize="16" Text="1. 更新日志更新日志更新更新日志更新日志更新&#x0A;2. UpdateLogs" LineHeight="24" FontWeight="Normal" Margin="0,0,0,16"/>
+                    <TextBlock FontFamily="HarmonyOS Sans SC" FontSize="20" Text="1.0.11" FontWeight="Bold" Margin="0,0,0,8"/>
+                    <TextBlock FontFamily="HarmonyOS Sans SC" FontSize="16" Text="1. 更新日志更新日志更新更新日志更新日志更新&#x0A;2. UpdateLogs" LineHeight="24" FontWeight="Normal" Margin="0,0,0,16"/>
+                </StackPanel>
+                
+            </StackPanel>
+            
+        </ScrollViewer>
+
+        <Grid VerticalAlignment="Bottom" HorizontalAlignment="Stretch" >
+
+            <Grid.Transitions>
+                <TransitionCollection>
+                    <RepositionThemeTransition/>
+                </TransitionCollection>
+            </Grid.Transitions>
+            <Grid Name="GridBottomBarBackgroundFill" Background="{ThemeResource SystemControlAltHighAcrylicElementBrush}" Opacity="0">
+                <Button Background="Transparent" IsEnabled="False" CornerRadius="0" VerticalAlignment="Top" HorizontalAlignment="Stretch" Height="1" Margin="0,0,0,0"/>
+            </Grid>
+            <StackPanel Margin="16">
+                <Button Visibility="Collapsed" Name="Button_CheckForUpdate" Click="Button_CheckForUpdate_Click" Content="检查更新" FontSize="16"  HorizontalAlignment="Stretch"  VerticalAlignment="Bottom"  Style="{StaticResource AccentButtonStyle}" FontFamily="HarmonyOS Sans SC" Margin="0,0,0,0">
+                    
+                </Button>
+                <Button Visibility="Collapsed" Name="Button_DownloadUpdate" Click="Button_DownloadUpdate_Click" Content="下载" FontSize="16"  HorizontalAlignment="Stretch"  VerticalAlignment="Bottom"  Style="{StaticResource AccentButtonStyle}" FontFamily="HarmonyOS Sans SC" Margin="0,0,0,0">
+                    
+                </Button>
+                <Button Visibility="Collapsed" Name="Button_DownloadingUpdate" Content="下载中 10%" FontSize="16" HorizontalAlignment="Stretch"  VerticalAlignment="Bottom"  FontFamily="HarmonyOS Sans SC" Margin="0,0,0,0">
+                    
+                    <Button.Flyout>
+                        <MenuFlyout Placement="Top">
+                            <MenuFlyoutItem Text="取消" FontFamily="HarmonyOS Sans SC" >
+                                <MenuFlyoutItem.Icon>
+                                    <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE711;"/>
+                                </MenuFlyoutItem.Icon>
+                            </MenuFlyoutItem>
+
+                        </MenuFlyout>
+                    </Button.Flyout>
+                </Button>
+
+                <Button Visibility="Collapsed" Name="Button_InstallUpdate" Content="安装" Click="Button_InstallUpdate_Click" FontSize="16" HorizontalAlignment="Stretch" Style="{StaticResource AccentButtonStyle}" VerticalAlignment="Bottom"  FontFamily="HarmonyOS Sans SC" Margin="0,0,0,0">
+                    
+                </Button>
+                <muxc:ProgressBar Name="DownloadProgressBar" IsIndeterminate="True" ShowPaused="False" ShowError="False" Margin="0,12,0,0" Visibility="Collapsed"/>
+
+            </StackPanel>
+        </Grid> 
+    </Grid>
+</Page>

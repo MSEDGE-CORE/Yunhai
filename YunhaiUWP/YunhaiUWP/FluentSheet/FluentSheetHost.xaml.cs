@@ -158,6 +158,19 @@ namespace YunhaiUWP.FluentSheet
         }
 
         /// <summary>
+        /// 将页面创建的 CommandBar 放到 sheet 右上角自定义工具栏区（与保存按钮相同位置）。
+        /// 不改变关闭确认状态；页面导航离开时由 ClearCustomToolBar 统一清空。
+        /// </summary>
+        internal void SetCustomToolBar(CommandBar toolBar)
+        {
+            ArgumentNullException.ThrowIfNull(toolBar);
+            SheetCommandBarRightToolBarAreaStackPanel.Children.Clear();
+            SheetCommandBarRightToolBarAreaStackPanel.Children.Add(toolBar);
+            UpdateCloseCommandBarVisibility();
+            UpdateGestureBackArea();
+        }
+
+        /// <summary>
         /// 清空 sheet 顶部工具栏区，并取消关闭确认（页面导航离开 / ResetPageHeader 时调用）。
         /// </summary>
         internal void ClearCustomToolBar()

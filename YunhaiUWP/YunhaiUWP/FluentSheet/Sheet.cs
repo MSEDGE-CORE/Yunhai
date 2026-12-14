@@ -52,6 +52,12 @@ namespace YunhaiUWP
         public static AppBarButton SetCustomToolBarSaveButton(string content, RoutedEventHandler clickHandler)
             => GetHost().SetCustomToolBarSaveButton(content, clickHandler);
 
+        /// <summary>
+        /// 将页面创建的 CommandBar 放到 sheet 右上角自定义工具栏区（与保存按钮相同位置）。
+        /// 不改变关闭确认状态。
+        /// </summary>
+        public static void SetCustomToolBar(CommandBar toolBar) => GetHost().SetCustomToolBar(toolBar);
+
         public static SheetAttachment GetAttachment() => GetHost().GetSheetAttachment();
 
         public static bool IsInSheet()
