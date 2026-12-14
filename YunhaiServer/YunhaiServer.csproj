@@ -12,4 +12,16 @@
     <PackageReference Include="Microsoft.Data.Sqlite" Version="8.0.0" />
   </ItemGroup>
 
+  <!-- 更新包部署脚本：每次构建同步一份到输出目录的 Data 下，与源码根目录保持同一份 -->
+  <ItemGroup>
+    <Content Update="deploy_update.bat">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <Link>Data\deploy_update.bat</Link>
+    </Content>
+    <None Update="deploy_update.bat">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <Link>Data\deploy_update.bat</Link>
+    </None>
+  </ItemGroup>
+
 </Project>

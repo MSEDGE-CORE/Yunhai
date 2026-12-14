@@ -472,5 +472,107 @@ app.MapPost("/api/downloadFile", async (HttpContext http) =>
     return Results.File(info.Value.Path, "application/octet-stream", fileDownloadName: null, enableRangeProcessing: false);
 });
 
+// ==================== 软件自更新 ====================
+// 索引 Data/CloudUpdate/{Platform}/Releases.json 本地维护，不下发；
+// 凭据错误一律 401；版本/文件缺失一律 404（不流）。
+
+// 检查更新：服务端比较版本、算约差日志、判断 cer 是否变化、下发目标版本 SHA。
+app.MapPost("/api/checkForUpdate", async (HttpContext http) =>
+{
+    var req = await http.Request.ReadFromJsonAsync<CheckForUpdateRequest>();
+    if (req == null) return Results.BadRequest();
+    if (!CloudUpdateStore.IsValidPlatform(req.Platform)) return Results.BadRequest();
+    if (UserStore.VerifyCredentialsById(req.UserId, req.Password) == null) return Results.Unauthorized();
+
+    var items = CloudUpdateStore.Load(req.Platform);
+    var latest = CloudUpdateStore.Latest(items);
+    // 无可用版本：按"已是最新"返回，四个版本字段为 0（与客户端约定不一致时以服务端为准）
+    if (latest == null)
+    {
+        return Results.Json(new
+        {
+            NewVerAvailable = false,
+            VerMajor = 0, VerMinor = 0, VerBuild = 0, VerRevision = 0,
+            UpdateLogs = string.Empty,
+            IsCertUpdated = false,
+            IsMandatory = false,
+            PackageAppxSHA = string.Empty,
+            PackageCertSHA = string.Empty
+        });
+    }
+
+    var clientItem = CloudUpdateStore.Find(items, req.VerMajor, req.VerMinor, req.VerBuild, req.VerRevision);
+    // 客户端版本 >= 最新版本（以请求里上传的即时版本为准，含客户端版本不在索引中的情况）：无更新
+    if (CloudUpdateStore.Compare(latest, req.VerMajor, req.VerMinor, req.VerBuild, req.VerRevision) <= 0)
+    {
+        return Results.Json(new
+        {
+            NewVerAvailable = false,
+            VerMajor = latest.VerMajor, VerMinor = latest.VerMinor, VerBuild = latest.VerBuild, VerRevision = latest.VerRevision,
+            UpdateLogs = string.Empty,
+            IsCertUpdated = false,
+            IsMandatory = false,
+            PackageAppxSHA = string.Empty,
+            PackageCertSHA = string.Empty
+        });
+    }
+
+    // 有更新：客户端版本可能是历史版本（clientItem 为空也可继续，约差日志退化为全部）
+    var logs = CloudUpdateStore.BuildUpdateLogs(items, clientItem, latest);
+    var logsJson = System.Text.Json.JsonSerializer.Serialize(logs);
+    var certUpdated = CloudUpdateStore.IsCertUpdated(clientItem, latest);
+    return Results.Json(new
+    {
+        NewVerAvailable = true,
+        VerMajor = latest.VerMajor, VerMinor = latest.VerMinor, VerBuild = latest.VerBuild, VerRevision = latest.VerRevision,
+        UpdateLogs = logsJson,
+        IsCertUpdated = certUpdated,
+        IsMandatory = latest.IsMandatory,
+        PackageAppxSHA = latest.PackageAppxSHA ?? string.Empty,
+        // cer 不需要时 SHA 留空
+        PackageCertSHA = certUpdated ? (latest.PackageCertSHA ?? string.Empty) : string.Empty
+    });
+});
+
+// 下载 appx：目标版本定位失败/文件缺失 -> 404 不流。
+app.MapPost("/api/downloadUpdateAppx", async (HttpContext http) =>
+{
+    var req = await http.Request.ReadFromJsonAsync<DownloadUpdateRequest>();
+    if (req == null) return Results.BadRequest();
+    if (!CloudUpdateStore.IsValidPlatform(req.Platform)) return Results.BadRequest();
+    if (UserStore.VerifyCredentialsById(req.UserId, req.Password) == null) return Results.Unauthorized();
+
+    var items = CloudUpdateStore.Load(req.Platform);
+    var target = CloudUpdateStore.Find(items, req.VerMajor, req.VerMinor, req.VerBuild, req.VerRevision);
+    if (target == null) return Results.NotFound();
+    var path = CloudUpdateStore.ResolveFilePath(req.Platform, target.PackageAppxUrl);
+    if (path == null) return Results.NotFound();
+
+    http.Response.Headers["X-Yunhai-FileName"] = Convert.ToBase64String(Encoding.UTF8.GetBytes(Path.GetFileName(path)));
+    http.Response.Headers["X-Yunhai-FileSize"] = new FileInfo(path).Length.ToString();
+    http.Response.Headers["X-Yunhai-FileSHA"] = Convert.ToBase64String(Encoding.UTF8.GetBytes(target.PackageAppxSHA ?? string.Empty));
+    return Results.File(path, "application/octet-stream", fileDownloadName: null, enableRangeProcessing: false);
+});
+
+// 下载 cer：目标版本定位失败/文件缺失 -> 404 不流。
+app.MapPost("/api/downloadUpdateCert", async (HttpContext http) =>
+{
+    var req = await http.Request.ReadFromJsonAsync<DownloadUpdateRequest>();
+    if (req == null) return Results.BadRequest();
+    if (!CloudUpdateStore.IsValidPlatform(req.Platform)) return Results.BadRequest();
+    if (UserStore.VerifyCredentialsById(req.UserId, req.Password) == null) return Results.Unauthorized();
+
+    var items = CloudUpdateStore.Load(req.Platform);
+    var target = CloudUpdateStore.Find(items, req.VerMajor, req.VerMinor, req.VerBuild, req.VerRevision);
+    if (target == null || string.IsNullOrWhiteSpace(target.PackageCertUrl)) return Results.NotFound();
+    var path = CloudUpdateStore.ResolveFilePath(req.Platform, target.PackageCertUrl);
+    if (path == null) return Results.NotFound();
+
+    http.Response.Headers["X-Yunhai-FileName"] = Convert.ToBase64String(Encoding.UTF8.GetBytes(Path.GetFileName(path)));
+    http.Response.Headers["X-Yunhai-FileSize"] = new FileInfo(path).Length.ToString();
+    http.Response.Headers["X-Yunhai-FileSHA"] = Convert.ToBase64String(Encoding.UTF8.GetBytes(target.PackageCertSHA ?? string.Empty));
+    return Results.File(path, "application/octet-stream", fileDownloadName: null, enableRangeProcessing: false);
+});
+
 app.Run();
 

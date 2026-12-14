@@ -1292,6 +1292,10 @@ public record UploadFileRequest(string UserId, string Password, Class_CloudFile 
 public record GetFileInfoRequest(string UserId, string Password, string FileId);
 public record DownloadFileRequest(string UserId, string Password, string FileId);
 
+// 软件自更新：检查更新 / 下载 appx / 下载 cer
+public record CheckForUpdateRequest(string UserId, string Password, string Platform, int VerMajor, int VerMinor, int VerBuild, int VerRevision);
+public record DownloadUpdateRequest(string UserId, string Password, string Platform, int VerMajor, int VerMinor, int VerBuild, int VerRevision);
+
 public class Class_ChatMessageDto
 {
     public string MessageId { get; set; } = string.Empty;

@@ -1398,8 +1398,38 @@ namespace YunhaiUWP.Pages
 
             StartMessageReceiveLoop();
 
+            // 登录完成进入 Nav 后，后台检查更新（自动更新开启时）；有更新则弹 Sheet 进“关于”并直接下载
+            _ = AutoCheckForUpdateAsync();
+
             //
             Window.Current.CoreWindow.Dispatcher.AcceleratorKeyActivated += Dispatcher_AcceleratorKeyActivated;
+        }
+
+        private static bool _autoUpdatePrompted;
+        private async Task AutoCheckForUpdateAsync()
+        {
+            try
+            {
+                if (_autoUpdatePrompted) return;
+                if (!UpdateService.AutoUpdateEnabled) return;
+
+                // 稍等首屏稳定再检查，避免与首屏加载争抢
+                await Task.Delay(1500);
+                if (UpdateService.Status.State != UpdateService.UpdateState.Idle) return;
+
+                var result = await UpdateService.CheckForUpdateAsync();
+                if (result == null || !result.NewVerAvailable) return;
+
+                UpdateService.ApplyCheckResult(result);
+                _autoUpdatePrompted = true;
+
+                // 已有 Sheet 打开（用户正在设置等）则不强行弹出，用户可自行进“关于”查看
+                if (Sheet.IsInSheet()) return;
+
+                // 打开关于页，参数 autostart 让 About 直接开始下载
+                await ShowSheetAsync(typeof(SettingsPages.About), "autostart");
+            }
+            catch { }
         }
 
         public void UpdateCachedMessageStatus(string chatGroupId, string messageId, string newStatus)
