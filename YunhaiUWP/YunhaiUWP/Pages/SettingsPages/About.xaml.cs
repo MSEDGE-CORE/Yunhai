@@ -214,6 +214,10 @@ namespace YunhaiUWP.Pages.SettingsPages
                 Button_CheckForUpdate.Content = "检查更新";
                 Button_CheckForUpdate.Visibility = Visibility.Collapsed;
                 Button_DownloadUpdate.Visibility = Visibility.Visible;
+                var downloadSizeText = status.Result?.DownloadSizeText;
+                Button_DownloadUpdate.Content = string.IsNullOrEmpty(downloadSizeText)
+                    ? "下载"
+                    : "下载 " + downloadSizeText;
                 Button_DownloadingUpdate.Visibility = Visibility.Collapsed;
                 Button_InstallUpdate.Visibility = Visibility.Collapsed;
                 DownloadProgressBar.Visibility = Visibility.Collapsed;

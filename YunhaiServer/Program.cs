@@ -476,7 +476,7 @@ app.MapPost("/api/downloadFile", async (HttpContext http) =>
 // 索引 Data/CloudUpdate/{Platform}/Releases.json 本地维护，不下发；
 // 凭据错误一律 401；版本/文件缺失一律 404（不流）。
 
-// 检查更新：服务端比较版本、算约差日志、判断 cer 是否变化、下发目标版本 SHA。
+// 检查更新：服务端比较版本、算约差日志、判断 cer 是否变化、下发目标版本 SHA 与总下载大小(KB)。
 app.MapPost("/api/checkForUpdate", async (HttpContext http) =>
 {
     var req = await http.Request.ReadFromJsonAsync<CheckForUpdateRequest>();
@@ -497,7 +497,8 @@ app.MapPost("/api/checkForUpdate", async (HttpContext http) =>
             IsCertUpdated = false,
             IsMandatory = false,
             PackageAppxSHA = string.Empty,
-            PackageCertSHA = string.Empty
+            PackageCertSHA = string.Empty,
+            TotalDownloadSize = 0
         });
     }
 
@@ -513,7 +514,8 @@ app.MapPost("/api/checkForUpdate", async (HttpContext http) =>
             IsCertUpdated = false,
             IsMandatory = false,
             PackageAppxSHA = string.Empty,
-            PackageCertSHA = string.Empty
+            PackageCertSHA = string.Empty,
+            TotalDownloadSize = 0
         });
     }
 
@@ -521,6 +523,12 @@ app.MapPost("/api/checkForUpdate", async (HttpContext http) =>
     var logs = CloudUpdateStore.BuildUpdateLogs(items, clientItem, latest);
     var logsJson = System.Text.Json.JsonSerializer.Serialize(logs);
     var certUpdated = CloudUpdateStore.IsCertUpdated(clientItem, latest);
+    var appxPath = CloudUpdateStore.ResolveFilePath(req.Platform, latest.PackageAppxUrl);
+    var certPath = certUpdated ? CloudUpdateStore.ResolveFilePath(req.Platform, latest.PackageCertUrl) : null;
+    var totalDownloadBytes = (appxPath == null ? 0L : new FileInfo(appxPath).Length)
+        + (certPath == null ? 0L : new FileInfo(certPath).Length);
+    // 接口单位为 KB，向上取整，避免不足 1KB 的增量被舍入为 0。
+    var totalDownloadSizeKb = (totalDownloadBytes + 1023L) / 1024L;
     return Results.Json(new
     {
         NewVerAvailable = true,
@@ -530,7 +538,8 @@ app.MapPost("/api/checkForUpdate", async (HttpContext http) =>
         IsMandatory = latest.IsMandatory,
         PackageAppxSHA = latest.PackageAppxSHA ?? string.Empty,
         // cer 不需要时 SHA 留空
-        PackageCertSHA = certUpdated ? (latest.PackageCertSHA ?? string.Empty) : string.Empty
+        PackageCertSHA = certUpdated ? (latest.PackageCertSHA ?? string.Empty) : string.Empty,
+        TotalDownloadSize = totalDownloadSizeKb
     });
 });
 

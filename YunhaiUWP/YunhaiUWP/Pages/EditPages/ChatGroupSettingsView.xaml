@@ -38,7 +38,7 @@
                                 <DataTemplate x:DataType="local:Class_GroupMemberInfo">
                                     <StackPanel CornerRadius="8" Width="52" Margin="4,12,4,12" >
                                         <Grid Width="40" Height="40" CornerRadius="20" HorizontalAlignment="Center" VerticalAlignment="Center" >
-                                            <Image Source="{x:Bind MemberImage}" Width="40" Height="40" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                            <Image Source="{x:Bind MemberImage}" Stretch="UniformToFill" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                         </Grid>
                                         <TextBlock Margin="0,8,0,0" Text="{x:Bind DisplayName}" FontFamily="HarmonyOS Sans SC" FontSize="14" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="52"/>
                                     </StackPanel>

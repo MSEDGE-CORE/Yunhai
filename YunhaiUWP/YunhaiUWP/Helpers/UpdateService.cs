@@ -58,6 +58,13 @@ namespace YunhaiUWP
             public bool IsMandatory { get; set; }
             public string PackageAppxSHA { get; set; } = string.Empty;
             public string PackageCertSHA { get; set; } = string.Empty;
+            /// <summary>安装包与需要更新的证书的总下载大小，单位 KB；旧服务端未返回时为 0。</summary>
+            public long TotalDownloadSize { get; set; }
+
+            /// <summary>按钮展示用总大小：服务端 KB 换算为 MB，保留两位小数；未知大小时为空。</summary>
+            public string DownloadSizeText => TotalDownloadSize > 0
+                ? $"{(TotalDownloadSize / 1024.0).ToString("F2")}MB"
+                : string.Empty;
 
             /// <summary>四段完整版本号，用于下载目录等内部用途。</summary>
             public string VersionText => $"{VerMajor}.{VerMinor}.{VerBuild}.{VerRevision}";

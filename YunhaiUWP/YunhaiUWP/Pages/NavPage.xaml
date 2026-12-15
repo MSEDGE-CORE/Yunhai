@@ -104,7 +104,7 @@
                                             </MenuFlyoutItem.Icon>
                                         </MenuFlyoutItem>
                                         <MenuFlyoutSeparator/>
-                                        <MenuFlyoutItem MaxWidth="200" FontFamily="HarmonyOS Sans SC" Name="Menu_MyAccount" Text="" Click="Menu_MyAccount_Click">
+                                        <MenuFlyoutItem FontFamily="HarmonyOS Sans SC" Name="Menu_MyAccount" Text="" Click="Menu_MyAccount_Click">
 
                                         </MenuFlyoutItem>
                                         <MenuFlyoutItem FontFamily="HarmonyOS Sans SC" Text="设置" Click="Menu_Settings_Click" Name="Menu_Settings">

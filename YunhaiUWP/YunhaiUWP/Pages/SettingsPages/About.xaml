@@ -14,13 +14,6 @@
     <Grid HorizontalAlignment="Stretch" >
         <Grid.Resources>
             <Storyboard x:Name="ShowUpdateLogStory">
-                <DoubleAnimationUsingKeyFrames Storyboard.TargetName="UpdateLogStackPanelTranslateTransform" Storyboard.TargetProperty="Y" Duration="0:0:0.6" EnableDependentAnimation="True">
-                    <EasingDoubleKeyFrame Value="0" KeyTime="0:0:0.6">
-                        <EasingDoubleKeyFrame.EasingFunction>
-                            <PowerEase EasingMode="EaseOut" Power="6" />
-                        </EasingDoubleKeyFrame.EasingFunction>
-                    </EasingDoubleKeyFrame>
-                </DoubleAnimationUsingKeyFrames>
                 <DoubleAnimationUsingKeyFrames Storyboard.TargetName="UpdateLogStackPanel" Storyboard.TargetProperty="Opacity" Duration="0:0:0.6" EnableDependentAnimation="True">
                     <EasingDoubleKeyFrame Value="1" KeyTime="0:0:0.6">
                         <EasingDoubleKeyFrame.EasingFunction>
@@ -32,14 +25,14 @@
                 <DoubleAnimationUsingKeyFrames Storyboard.TargetName="GridAppIcon" Storyboard.TargetProperty="Width" Duration="0:0:0.6" EnableDependentAnimation="True">
                     <EasingDoubleKeyFrame Value="72" KeyTime="0:0:0.6">
                         <EasingDoubleKeyFrame.EasingFunction>
-                            <PowerEase EasingMode="EaseOut" Power="6" />
+                            <PowerEase EasingMode="EaseOut" Power="5" />
                         </EasingDoubleKeyFrame.EasingFunction>
                     </EasingDoubleKeyFrame>
                 </DoubleAnimationUsingKeyFrames>
                 <DoubleAnimationUsingKeyFrames Storyboard.TargetName="GridAppIcon" Storyboard.TargetProperty="Height" Duration="0:0:0.6" EnableDependentAnimation="True">
                     <EasingDoubleKeyFrame Value="72" KeyTime="0:0:0.6">
                         <EasingDoubleKeyFrame.EasingFunction>
-                            <PowerEase EasingMode="EaseOut" Power="6" />
+                            <PowerEase EasingMode="EaseOut" Power="5" />
                         </EasingDoubleKeyFrame.EasingFunction>
                     </EasingDoubleKeyFrame>
                 </DoubleAnimationUsingKeyFrames>
@@ -47,19 +40,12 @@
                 <DoubleAnimationUsingKeyFrames Storyboard.TargetName="GridTopPadding" Storyboard.TargetProperty="Height" Duration="0:0:0.6" EnableDependentAnimation="True">
                     <EasingDoubleKeyFrame Value="0" KeyTime="0:0:0.6">
                         <EasingDoubleKeyFrame.EasingFunction>
-                            <PowerEase EasingMode="EaseOut" Power="6" />
+                            <PowerEase EasingMode="EaseOut" Power="5" />
                         </EasingDoubleKeyFrame.EasingFunction>
                     </EasingDoubleKeyFrame>
                 </DoubleAnimationUsingKeyFrames>
             </Storyboard>
             <Storyboard x:Name="HideUpdateLogStory" Completed="HideUpdateLogStory_Completed">
-                <DoubleAnimationUsingKeyFrames Storyboard.TargetName="UpdateLogStackPanelTranslateTransform" Storyboard.TargetProperty="Y" BeginTime="0:0:0.2" Duration="0:0:0.5" EnableDependentAnimation="True">
-                    <EasingDoubleKeyFrame Value="0"  KeyTime="0:0:0.5">
-                        <EasingDoubleKeyFrame.EasingFunction>
-                            <PowerEase EasingMode="EaseOut" Power="5" />
-                        </EasingDoubleKeyFrame.EasingFunction>
-                    </EasingDoubleKeyFrame>
-                </DoubleAnimationUsingKeyFrames>
                 <DoubleAnimationUsingKeyFrames Storyboard.TargetName="UpdateLogStackPanel" Storyboard.TargetProperty="Opacity" Duration="0:0:0.0" EnableDependentAnimation="True">
                     <EasingDoubleKeyFrame Value="0" KeyTime="0:0:0.0">
                         <EasingDoubleKeyFrame.EasingFunction>
@@ -71,14 +57,14 @@
                 <DoubleAnimationUsingKeyFrames Storyboard.TargetName="GridAppIcon" Storyboard.TargetProperty="Width" Duration="0:0:0.6" EnableDependentAnimation="True">
                     <EasingDoubleKeyFrame Value="144" KeyTime="0:0:0.6">
                         <EasingDoubleKeyFrame.EasingFunction>
-                            <PowerEase EasingMode="EaseOut" Power="6" />
+                            <PowerEase EasingMode="EaseOut" Power="5" />
                         </EasingDoubleKeyFrame.EasingFunction>
                     </EasingDoubleKeyFrame>
                 </DoubleAnimationUsingKeyFrames>
                 <DoubleAnimationUsingKeyFrames Storyboard.TargetName="GridAppIcon" Storyboard.TargetProperty="Height" Duration="0:0:0.6" EnableDependentAnimation="True">
                     <EasingDoubleKeyFrame Value="144" KeyTime="0:0:0.6">
                         <EasingDoubleKeyFrame.EasingFunction>
-                            <PowerEase EasingMode="EaseOut" Power="6" />
+                            <PowerEase EasingMode="EaseOut" Power="5" />
                         </EasingDoubleKeyFrame.EasingFunction>
                     </EasingDoubleKeyFrame>
                 </DoubleAnimationUsingKeyFrames>
@@ -86,7 +72,7 @@
                 <DoubleAnimationUsingKeyFrames Storyboard.TargetName="GridTopPadding" Storyboard.TargetProperty="Height" Duration="0:0:0.6" EnableDependentAnimation="True">
                     <EasingDoubleKeyFrame x:Name="GridTopPaddingHeightKey" Value="0" KeyTime="0:0:0.6">
                         <EasingDoubleKeyFrame.EasingFunction>
-                            <PowerEase EasingMode="EaseOut" Power="6" />
+                            <PowerEase EasingMode="EaseOut" Power="5" />
                         </EasingDoubleKeyFrame.EasingFunction>
                     </EasingDoubleKeyFrame>
                 </DoubleAnimationUsingKeyFrames>
