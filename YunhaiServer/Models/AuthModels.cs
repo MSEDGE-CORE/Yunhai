@@ -1658,10 +1658,22 @@ public static class ChatGroupStore
             var user = UserStore.VerifyCredentialsById(userId, password);
             if (user == null) return new List<Dictionary<string, object>>();
 
+            const long ExpireAfterSeconds = 3 * 24 * 60 * 60;
+            var nowUtc = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
             var results = new List<Dictionary<string, object>>();
             var connString = new SqliteConnectionStringBuilder { DataSource = DbPath }.ToString();
             using var conn = new SqliteConnection(connString);
             conn.Open();
+
+            // 惰性过期：拉取前先把该用户超过 3 天未处理的群邀请批量关闭为已过期（Handled=1, Response=-2）
+            using (var expireCmd = conn.CreateCommand())
+            {
+                expireCmd.CommandText = "UPDATE GroupInvitations SET Handled=1, Response=-2 WHERE ToUserId=@to AND Handled=0 AND InvitationUtc < @expireBefore";
+                expireCmd.Parameters.AddWithValue("@to", user.UserId);
+                expireCmd.Parameters.AddWithValue("@expireBefore", nowUtc - ExpireAfterSeconds);
+                expireCmd.ExecuteNonQuery();
+            }
+
             using var cmd = conn.CreateCommand();
             cmd.CommandText = "SELECT i.InvitationId,i.ChatGroupId,i.FromUserId,i.InvitationUtc,i.Handled,i.Response,g.ChatGroupName,g.ChatGroupDescription,g.GroupImageBase64 FROM GroupInvitations i LEFT JOIN ChatGroups g ON i.ChatGroupId=g.ChatGroupId WHERE i.ToUserId=@to AND i.InvitationUtc>=@last AND i.InvitationUtc<=@now";
             cmd.Parameters.AddWithValue("@to", user.UserId);
@@ -1681,7 +1693,7 @@ public static class ChatGroupStore
                     ["ChatGroupId"] = reader.GetString(1),
                     ["FromUser"] = reader.GetString(2),
                     ["InvitationUtc"] = reader.GetInt64(3),
-                    ["HandledStatus"] = handled == 0 ? 0 : (response == 1 ? 1 : -1),
+                    ["HandledStatus"] = handled == 0 ? 0 : (response == 1 ? 1 : (response == -2 ? -2 : -1)),
                     ["ChatGroupName"] = groupName,
                     ["ChatGroupDescription"] = groupDesc,
                     ["GroupImageBase64"] = groupImage
@@ -1703,41 +1715,81 @@ public static class ChatGroupStore
             using var conn = new SqliteConnection(connString);
             conn.Open();
 
+            const long ExpireAfterSeconds = 3 * 24 * 60 * 60;
+            var nowUtc = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+
             using (var cmd = conn.CreateCommand())
             {
-                cmd.CommandText = "SELECT ChatGroupId,ToUserId,Handled FROM GroupInvitations WHERE InvitationId=@id LIMIT 1";
+                cmd.CommandText = "SELECT ChatGroupId,ToUserId,Handled,InvitationUtc FROM GroupInvitations WHERE InvitationId=@id LIMIT 1";
                 cmd.Parameters.AddWithValue("@id", invitationId);
                 using var reader = cmd.ExecuteReader();
                 if (!reader.Read()) return false;
                 var groupId = reader.GetString(0);
                 var toUser = reader.GetString(1);
                 var handled = reader.GetInt32(2);
+                var invitationUtc = reader.GetInt64(3);
                 if (toUser != user.UserId) return false;
                 if (handled != 0) return false;
                 reader.Close();
 
-                using var upd = conn.CreateCommand();
-                upd.CommandText = "UPDATE GroupInvitations SET Handled=1, Response=@resp WHERE InvitationId=@id";
-                upd.Parameters.AddWithValue("@resp", invitationResponse ? 1 : 0);
-                upd.Parameters.AddWithValue("@id", invitationId);
-                upd.ExecuteNonQuery();
-
-                if (invitationResponse)
+                // 二次校验 3 天过期：即使客户端尚未拉取到过期状态，超时也拒绝处理并写回已过期
+                if (nowUtc - invitationUtc > ExpireAfterSeconds)
                 {
-                    var nowUnix = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-                    // add user as member
-                    using var ins = conn.CreateCommand();
+                    using var expireUpd = conn.CreateCommand();
+                    expireUpd.CommandText = "UPDATE GroupInvitations SET Handled=1, Response=-2 WHERE InvitationId=@id AND Handled=0";
+                    expireUpd.Parameters.AddWithValue("@id", invitationId);
+                    expireUpd.ExecuteNonQuery();
+                    return false;
+                }
+
+                if (!invitationResponse)
+                {
+                    // 拒绝：只关闭当前这一条邀请
+                    using var rejectUpd = conn.CreateCommand();
+                    rejectUpd.CommandText = "UPDATE GroupInvitations SET Handled=1, Response=0 WHERE InvitationId=@id AND Handled=0";
+                    rejectUpd.Parameters.AddWithValue("@id", invitationId);
+                    rejectUpd.ExecuteNonQuery();
+                    return true;
+                }
+
+                // 接受：先检查是否已在群成员表中，避免同群多条邀请导致重复入群系统消息
+                bool alreadyMember;
+                using (var chk = conn.CreateCommand())
+                {
+                    chk.CommandText = "SELECT 1 FROM GroupMembers WHERE ChatGroupId=@gid AND UserId=@uid LIMIT 1";
+                    chk.Parameters.AddWithValue("@gid", groupId);
+                    chk.Parameters.AddWithValue("@uid", user.UserId);
+                    alreadyMember = chk.ExecuteScalar() != null;
+                }
+
+                // 同群对同一被邀请人的其余未处理邀请一并关闭为「已接受」，消掉残留待处理项
+                using (var closeOthers = conn.CreateCommand())
+                {
+                    closeOthers.CommandText = "UPDATE GroupInvitations SET Handled=1, Response=1 WHERE ChatGroupId=@gid AND ToUserId=@to AND Handled=0";
+                    closeOthers.Parameters.AddWithValue("@gid", groupId);
+                    closeOthers.Parameters.AddWithValue("@to", user.UserId);
+                    closeOthers.ExecuteNonQuery();
+                }
+
+                if (alreadyMember)
+                    return true;
+
+                // add user as member
+                using (var ins = conn.CreateCommand())
+                {
                     ins.CommandText = "INSERT OR IGNORE INTO GroupMembers (ChatGroupId,UserId,UserNickName,MemberRole,JoinedUtc,IsMuted) VALUES (@gid,@uid,@nick,@role,@joined,@muted)";
                     ins.Parameters.AddWithValue("@gid", groupId);
                     ins.Parameters.AddWithValue("@uid", user.UserId);
                     ins.Parameters.AddWithValue("@nick", "");
                     ins.Parameters.AddWithValue("@role", "normal");
-                    ins.Parameters.AddWithValue("@joined", nowUnix);
+                    ins.Parameters.AddWithValue("@joined", nowUtc);
                     ins.Parameters.AddWithValue("@muted", 0);
                     ins.ExecuteNonQuery();
+                }
 
-                    // update GroupMembers json in ChatGroups
-                    using var updGroup = conn.CreateCommand();
+                // update GroupMembers json in ChatGroups
+                using (var updGroup = conn.CreateCommand())
+                {
                     updGroup.CommandText = "SELECT GroupMembers FROM ChatGroups WHERE ChatGroupId=@gid";
                     updGroup.Parameters.AddWithValue("@gid", groupId);
                     using var gReader = updGroup.ExecuteReader();
@@ -1748,16 +1800,17 @@ public static class ChatGroupStore
                         List<string>? memberIds;
                         try { memberIds = System.Text.Json.JsonSerializer.Deserialize<List<string>>(decoded) ?? new List<string>(); } catch { memberIds = new List<string>(); }
                         if (!memberIds.Contains(user.UserId)) memberIds.Add(user.UserId);
+                        gReader.Close();
                         using var updMem = conn.CreateCommand();
                         updMem.CommandText = "UPDATE ChatGroups SET GroupMembers=@members WHERE ChatGroupId=@gid";
                         updMem.Parameters.AddWithValue("@members", EncodeDbField(System.Text.Json.JsonSerializer.Serialize(memberIds)));
                         updMem.Parameters.AddWithValue("@gid", groupId);
                         updMem.ExecuteNonQuery();
                     }
-
-                    var joinerName = UserStore.GetUserNameById(user.UserId);
-                    SendSystemMessage(groupId, $"{joinerName ?? user.UserId} 加入群组", nowUnix, conn);
                 }
+
+                var joinerName = UserStore.GetUserNameById(user.UserId);
+                SendSystemMessage(groupId, $"{joinerName ?? user.UserId} 加入群组", nowUtc, conn);
             }
             return true;
         }

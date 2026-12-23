@@ -41,6 +41,7 @@ namespace YunhaiUWP.FluentSheet
 
         private void CoreDispatcher_AcceleratorKeyActivated(Windows.UI.Core.CoreDispatcher sender, Windows.UI.Core.AcceleratorKeyEventArgs args)
         {
+            if (args.Handled) return;
             if (!args.EventType.ToString().Contains("KeyDown")) return;
             if (!IsSheetOpen) return;
 

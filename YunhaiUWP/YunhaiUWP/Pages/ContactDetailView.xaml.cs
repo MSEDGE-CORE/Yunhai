@@ -25,6 +25,8 @@ namespace YunhaiUWP.Pages
     {
         private string UserIdOnDisplay = "";
         private Class_ContactInfo _ToAddContactInfo = null;
+        private AppBarButton _sheetEditButton;
+        private AppBarButton _sheetMoreButton;
 
         private class UserInfoDto
         {
@@ -44,6 +46,9 @@ namespace YunhaiUWP.Pages
         protected override void OnNavigatedTo(NavigationEventArgs e)
         {
             base.OnNavigatedTo(e);
+            bool inSheet = this.IsInSheet();
+            ApplyLayoutForEnvironment(inSheet);
+
             if (e.Parameter is Class_ContactInfo info)
             {
                 _ToAddContactInfo = info;
@@ -53,6 +58,63 @@ namespace YunhaiUWP.Pages
             {
                 LoadContact(userId);
             }
+        }
+
+        private void ApplyLayoutForEnvironment(bool inSheet)
+        {
+            // Sheet 顶部已有 52px 工具栏，页内不再重复绘制 86px 标题栏
+            MainScrollViewer.Padding = inSheet ? new Thickness(0, 52, 0, 4) : new Thickness(0, 86, 0, 4);
+            Grid_PageHeader.Visibility = inSheet ? Visibility.Collapsed : Visibility.Visible;
+
+            if (inSheet)
+            {
+                Sheet.SetTitle(null);
+                SetupSheetToolBar();
+            }
+        }
+
+        private void SetupSheetToolBar()
+        {
+            var toolBar = new CommandBar
+            {
+                Height = 48,
+                Background = new SolidColorBrush(Windows.UI.Colors.Transparent),
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                VerticalAlignment = VerticalAlignment.Top,
+                Margin = new Thickness(0, 2, 0, 0),
+                IsOpen = false,
+                DefaultLabelPosition = CommandBarDefaultLabelPosition.Collapsed
+            };
+
+            AppBarButton MakeToolButton(string label, string glyph, RoutedEventHandler click)
+            {
+                var btn = new AppBarButton
+                {
+                    Label = label,
+                    Width = 44,
+                    CornerRadius = new CornerRadius(8),
+                    Background = new SolidColorBrush(Windows.UI.Colors.Transparent),
+                    BorderBrush = new SolidColorBrush(Windows.UI.Colors.Transparent)
+                };
+                btn.Icon = new FontIcon
+                {
+                    FontFamily = new FontFamily("Segoe Fluent Icons"),
+                    Glyph = glyph
+                };
+                btn.Click += click;
+                return btn;
+            }
+
+            _sheetEditButton = MakeToolButton("编辑", "\uE70F", EditButtonForCurrentUser_Click);
+            _sheetEditButton.Visibility = EditButtonForCurrentUser.Visibility;
+            _sheetMoreButton = MakeToolButton("更多", "\uE712", MoreButtonForAllUsers_Click);
+            _sheetMoreButton.Visibility = MoreButtonForAllUsers.Visibility;
+            var returnToWindowButton = MakeToolButton("在窗口中打开", "\uE944", ReturnToWindowButton_Click);
+
+            toolBar.PrimaryCommands.Add(_sheetEditButton);
+            toolBar.PrimaryCommands.Add(_sheetMoreButton);
+            toolBar.PrimaryCommands.Add(returnToWindowButton);
+            Sheet.SetCustomToolBar(toolBar);
         }
 
         private bool IsSelf()
@@ -177,6 +239,9 @@ namespace YunhaiUWP.Pages
                 UserName.FontWeight = FontWeights.Bold;
             }
 
+            if (_sheetEditButton != null) _sheetEditButton.Visibility = EditButtonForCurrentUser.Visibility;
+            if (_sheetMoreButton != null) _sheetMoreButton.Visibility = MoreButtonForAllUsers.Visibility;
+
             if((IsSelf()) && repetition < 1)
             {
                 var mainPage = (Window.Current.Content as Frame)?.Content as MainPage;
@@ -256,6 +321,13 @@ namespace YunhaiUWP.Pages
             if (UserIdOnDisplay == (Application.Current as App).CurrentUserInfo.UserId)
                 return;
 
+            // 已在 Sheet 内时用页内导航压栈，返回键/ESC 可回到本页；普通页面则新开 Sheet
+            if (this.IsInSheet())
+            {
+                Sheet.Navigate(typeof(ContactSettingsView), UserIdOnDisplay);
+                return;
+            }
+
             var rootFrame = Window.Current.Content as Frame;
             var mainPage = rootFrame?.Content as MainPage;
             var mainFrame = mainPage?.FindName("MainFrame") as Frame;
@@ -269,12 +341,35 @@ namespace YunhaiUWP.Pages
             if (UserIdOnDisplay != (Application.Current as App).CurrentUserInfo.UserId)
                 return;
 
+            if (this.IsInSheet())
+            {
+                Sheet.Navigate(typeof(EditMyDetail));
+                return;
+            }
+
             var rootFrame = Window.Current.Content as Frame;
             var mainPage = rootFrame?.Content as MainPage;
             var mainFrame = mainPage?.FindName("MainFrame") as Frame;
             var navPage = mainFrame?.Content as Pages.NavPage;
             await navPage?.ShowSheetAsync(typeof(EditMyDetail));
             LoadContact((Application.Current as App).CurrentUserInfo.UserId);
+        }
+
+        private async void ReturnToWindowButton_Click(object sender, RoutedEventArgs e)
+        {
+            var userId = UserIdOnDisplay;
+            if (string.IsNullOrEmpty(userId)) return;
+
+            var rootFrame = Window.Current.Content as Frame;
+            var mainPage = rootFrame?.Content as MainPage;
+            var mainFrame = mainPage?.FindName("MainFrame") as Frame;
+            var navPage = mainFrame?.Content as NavPage;
+            if (navPage == null) return;
+
+            bool inSheet = this.IsInSheet();
+            if (inSheet) await Sheet.Close();
+            if (SideView.IsInSideView()) await SideView.Close();
+            navPage.ContentContainerNavigator(typeof(ContactDetailView), userId);
         }
 
         private async void Button_GoToChat_Click(object sender, RoutedEventArgs e)
@@ -289,6 +384,8 @@ namespace YunhaiUWP.Pages
             var groupId = await navPage.FindOrFetchContactChatGroupIdAsync(UserIdOnDisplay);
             if (!string.IsNullOrEmpty(groupId))
             {
+                bool inSheet = this.IsInSheet();
+                if (inSheet) await Sheet.Close();
                 navPage.ContentContainerNavigator(typeof(ChatContentView), groupId);
             }
         }
@@ -305,6 +402,12 @@ namespace YunhaiUWP.Pages
 
         private async void Button_GoToAddContact_Click(object sender, RoutedEventArgs e)
         {
+            if (this.IsInSheet())
+            {
+                Sheet.Navigate(typeof(NewContactPages.FillFormForNewContact), _ToAddContactInfo);
+                return;
+            }
+
             var rootFrame = Window.Current.Content as Frame;
             var mainPage = rootFrame?.Content as MainPage;
             var mainFrame = mainPage?.FindName("MainFrame") as Frame;

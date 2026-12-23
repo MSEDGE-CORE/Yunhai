@@ -11,13 +11,13 @@
     xmlns:ui="using:CommunityToolkit.WinUI">
 
     <Grid>
-        <ScrollViewer CanContentRenderOutsideBounds="True" Padding="0,52,0,0" HorizontalAlignment="Stretch" VerticalScrollBarVisibility="Hidden" HorizontalScrollMode="Disabled" ZoomMode="Disabled">
+        <ScrollViewer CanContentRenderOutsideBounds="True" Padding="0,0,0,0" HorizontalAlignment="Stretch" VerticalScrollBarVisibility="Hidden" HorizontalScrollMode="Disabled" ZoomMode="Disabled">
             <StackPanel Margin="20,12,20,12">
                 <Grid  VerticalAlignment="Top" HorizontalAlignment="Center">
                     <Grid CornerRadius="1000" Width="144" Height="144" VerticalAlignment="Top" HorizontalAlignment="Center" Margin="20,24,24,16">
                         <Image Name="GroupImage" HorizontalAlignment="Center" VerticalAlignment="Center" Stretch="UniformToFill"/>
                         <!--头像按钮-->
-                        <Button x:Name="Button_GoToContactDetail" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Opacity="0.4" Background="Transparent" CornerRadius="200"/>
+                        <Button x:Name="Button_GoToContactDetail" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Opacity="0.4" Background="Transparent" CornerRadius="200" Visibility="Collapsed"/>
                     </Grid>
                 </Grid>
                 <TextBlock Name="GroupName" HorizontalAlignment="Center"  FontFamily="HarmonyOS Sans SC"  FontSize="24" FontWeight="Bold" TextWrapping="WrapWholeWords" Margin="24,0,24,4" />
@@ -25,34 +25,27 @@
                 <TextBlock Name="GroupDescription" HorizontalAlignment="Center"  FontFamily="HarmonyOS Sans SC"  FontSize="16" FontWeight="Medium" TextWrapping="WrapWholeWords" Margin="24,0,24,4" Opacity="0.8" Visibility="Collapsed"/>
                 <Grid Height="16"/>
 
-                <Grid Margin="0,0,0,4" Name="Grid_GroupMembers" Visibility="Visible" >
+                <Grid Margin="0,0,0,4" Name="Grid_GroupMembers" Visibility="Collapsed" >
                     <Button IsTabStop="False" VerticalAlignment="Stretch" VerticalContentAlignment="Stretch" HorizontalAlignment="Stretch" />
-                    <Grid Margin="0" Padding="18,16,18,16" Background="Transparent">
-                        <GridView MaxHeight="200" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Name="GridView_GroupMembers" IsItemClickEnabled="True" ItemClick="GridView_GroupMembers_ItemClick" SelectionMode="Single">
+                    <Grid Margin="0" Padding="18,16,18,0" Background="Transparent">
+                        <GridView MaxHeight="200" HorizontalAlignment="Center" VerticalAlignment="Stretch" Name="GridView_GroupMembers" IsItemClickEnabled="True" ItemClick="GridView_GroupMembers_ItemClick" SelectionMode="Single">
                             <GridView.ItemContainerTransitions>
                                 <TransitionCollection>
-                                    <RepositionThemeTransition/>
+                                    <RepositionThemeTransition IsStaggeringEnabled="False"/>
                                 </TransitionCollection>
                             </GridView.ItemContainerTransitions>
                             <GridView.ItemTemplate>
                                 <DataTemplate x:DataType="local:Class_GroupMemberInfo">
                                     <StackPanel CornerRadius="8" Width="52" Margin="4,12,4,12" >
-                                        <Grid Width="40" Height="40" CornerRadius="20" HorizontalAlignment="Center" VerticalAlignment="Center" >
-                                            <Image Source="{x:Bind MemberImage}" Stretch="UniformToFill" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                        <Grid Width="40" Height="40" CornerRadius="20" HorizontalAlignment="Center" VerticalAlignment="Center" Background="{x:Bind IconCircleBackground}">
+                                            <FontIcon FontFamily="Segoe Fluent Icons" Glyph="{x:Bind ActionGlyph}" FontSize="20" Visibility="{x:Bind ActionIconVisibility}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                            <Image Source="{x:Bind MemberImage}" Visibility="{x:Bind MemberImageVisibility}" Stretch="UniformToFill" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                         </Grid>
                                         <TextBlock Margin="0,8,0,0" Text="{x:Bind DisplayName}" FontFamily="HarmonyOS Sans SC" FontSize="14" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="52"/>
                                     </StackPanel>
                                 </DataTemplate>
                             </GridView.ItemTemplate>
                         </GridView>
-                        <StackPanel HorizontalAlignment="Right" VerticalAlignment="Top" Width="40" Margin="-4">
-                            <Button x:Name="Button_InviteGroupMembers" Width="40" Height="40" BorderBrush="Transparent" Background="Transparent" CornerRadius="4" Click="Button_InviteGroupMembers_Click">
-                                <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE710;" FontSize="18" />
-                            </Button>
-                            <Button Visibility="Collapsed" x:Name="Button_RemoveGroupMembers" Width="40" Height="40" BorderBrush="Transparent" Background="Transparent" CornerRadius="4" Click="Button_RemoveGroupMembers_Click">
-                                <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE738;" />
-                            </Button>
-                        </StackPanel>
                     </Grid>
                 </Grid>
 
@@ -61,19 +54,29 @@
                     <Grid Margin="0,2" Name="Grid_GroupNameSetting">
                         <controls:SettingsCard IsClickEnabled="False" VerticalAlignment="Stretch" VerticalContentAlignment="Stretch" HorizontalAlignment="Stretch" />
                         <Grid Height="64" Margin="18,0,18,0">
-                            <TextBlock Text="群组名称" FontFamily="HarmonyOS Sans SC" HorizontalAlignment="Left" VerticalAlignment="Center"/>
-                            <TextBox Name="TextBox_GroupNameSetting" MinWidth="160" Margin="100,0,0,0" FontFamily="HarmonyOS Sans SC" HorizontalAlignment="Right" VerticalAlignment="Center"/>
-                        </Grid>
+                            <TextBlock Text="编辑群组信息" FontFamily="HarmonyOS Sans SC" HorizontalAlignment="Left" VerticalAlignment="Center"/>
+                            </Grid>
+                        <controls:SettingsCard Background="Transparent" IsClickEnabled="True" VerticalAlignment="Stretch" VerticalContentAlignment="Stretch" HorizontalAlignment="Stretch" Click="Card_EditGroupInfo_Click" />
+
                     </Grid>
-                    <Grid Margin="0,2" Name="Grid_GroupDescriptionSetting">
-                        <controls:SettingsCard IsClickEnabled="False" VerticalAlignment="Stretch" VerticalContentAlignment="Stretch" HorizontalAlignment="Stretch" />
-                        <Grid Height="64" Margin="18,0,18,0">
-                            <TextBlock Text="群组描述" FontFamily="HarmonyOS Sans SC" HorizontalAlignment="Left" VerticalAlignment="Center"/>
-                            <TextBox Name="TextBox_GroupDescriptionSetting" MinWidth="160" Margin="100,0,0,0" FontFamily="HarmonyOS Sans SC" HorizontalAlignment="Right" VerticalAlignment="Center"/>
-                        </Grid>
-                    </Grid>
-                    <Grid Height="8"/>
                 </StackPanel>
+                <Grid Margin="0,2" Name="Grid_GoToContactDetail2" Visibility="Collapsed">
+                    <controls:SettingsCard IsClickEnabled="False" VerticalAlignment="Stretch" VerticalContentAlignment="Stretch" HorizontalAlignment="Stretch" />
+                    <Grid Height="64" Margin="18,0,18,0">
+                        <TextBlock Text="联系人" FontFamily="HarmonyOS Sans SC" HorizontalAlignment="Left" VerticalAlignment="Center"/>
+                    </Grid>
+                    <controls:SettingsCard Background="Transparent" IsClickEnabled="True" VerticalAlignment="Stretch" VerticalContentAlignment="Stretch" HorizontalAlignment="Stretch" Click="Button_GoToContactDetail_Click" />
+
+                </Grid>
+
+                <Grid Margin="0,2" Name="Grid_SearchForContent"  Visibility="Collapsed">
+                    <controls:SettingsCard IsClickEnabled="False" VerticalAlignment="Stretch" VerticalContentAlignment="Stretch" HorizontalAlignment="Stretch" />
+                    <Grid Height="64" Margin="18,0,18,0">
+                        <TextBlock Text="查找聊天内容" FontFamily="HarmonyOS Sans SC" HorizontalAlignment="Left" VerticalAlignment="Center"/>
+                    </Grid>
+                    <controls:SettingsCard Background="Transparent" IsClickEnabled="True" VerticalAlignment="Stretch" VerticalContentAlignment="Stretch" HorizontalAlignment="Stretch" />
+
+                </Grid>
 
                 <Grid Margin="0,2" Name="Grid_DoNotDisturb" Visibility="Collapsed" >
                     <controls:SettingsCard IsClickEnabled="False" VerticalAlignment="Stretch" VerticalContentAlignment="Stretch" HorizontalAlignment="Stretch" />
@@ -87,20 +90,23 @@
                     <controls:SettingsCard IsClickEnabled="False" VerticalAlignment="Stretch" VerticalContentAlignment="Stretch" HorizontalAlignment="Stretch" />
                     <Grid Height="64" Margin="18,0,18,0">
                         <TextBlock Text="备注" FontFamily="HarmonyOS Sans SC" HorizontalAlignment="Left" VerticalAlignment="Center"/>
-                        <TextBox Name="TextBox_RemarkForGroup" MinWidth="160" Margin="100,0,0,0" FontFamily="HarmonyOS Sans SC" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                        <TextBlock Name="TextBlock_RemarkForGroup" MinWidth="0"  TextWrapping="Wrap" MaxHeight="54"  Margin="100,0,20,0" FontFamily="HarmonyOS Sans SC" HorizontalAlignment="Right" VerticalAlignment="Center"/>
                     </Grid>
+                    <controls:SettingsCard Background="Transparent" IsClickEnabled="True" VerticalAlignment="Stretch" VerticalContentAlignment="Stretch" HorizontalAlignment="Stretch" Click="Card_RemarkForGroup_Click" />
+
                 </Grid>
                 <Grid Margin="0,2" Name="Grid_MyNickNameForGroup" Visibility="Collapsed">
                     <controls:SettingsCard IsClickEnabled="False" VerticalAlignment="Stretch" VerticalContentAlignment="Stretch" HorizontalAlignment="Stretch" />
                     <Grid Height="64" Margin="18,0,18,0">
                         <TextBlock Text="在本群的昵称" FontFamily="HarmonyOS Sans SC" HorizontalAlignment="Left" VerticalAlignment="Center"/>
-                        <TextBox Name="TextBox_MyNickNameForGroup" MinWidth="160" Margin="100,0,0,0" FontFamily="HarmonyOS Sans SC" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                        <TextBlock Name="TextBlock_MyNickNameForGroup" MinWidth="0" Margin="100,0,20,0"  TextWrapping="Wrap" MaxHeight="54"  FontFamily="HarmonyOS Sans SC" HorizontalAlignment="Right" VerticalAlignment="Center"/>
                     </Grid>
+                    <controls:SettingsCard Background="Transparent" IsClickEnabled="True" VerticalAlignment="Stretch" VerticalContentAlignment="Stretch" HorizontalAlignment="Stretch" Click="Card_MyNickNameForGroup_Click" />
+
                 </Grid>
-
-                <Button Margin="0,6,0,2" Name="Button_DeleteChatGroup" Content="解散" Visibility="Collapsed" FontSize="16" HorizontalAlignment="Stretch" Click="Button_DeleteChatGroup_Click" FontFamily="HarmonyOS Sans SC" />
+                
                 <Button Margin="0,6,0,2" Name="Button_LeaveChatGroup" Content="退出" Visibility="Collapsed" FontSize="16" HorizontalAlignment="Stretch" Click="Button_LeaveChatGroup_Click" FontFamily="HarmonyOS Sans SC" />
-
+                <Grid Height="8"/>
             </StackPanel>
         </ScrollViewer>
 

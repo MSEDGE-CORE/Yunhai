@@ -48,8 +48,11 @@ namespace YunhaiUWP.FluentSheet
 
         private void CoreDispatcher_AcceleratorKeyActivated(Windows.UI.Core.CoreDispatcher sender, Windows.UI.Core.AcceleratorKeyEventArgs args)
         {
+            if (args.Handled) return;
             if (!args.EventType.ToString().Contains("KeyDown")) return;
             if (!IsSideViewOpen) return;
+            // Sheet 打开时 ESC 优先交给 Sheet（返回/关闭 Sheet），不触发底层 SideView 的关闭
+            if (Sheet.IsSheetOpen) return;
 
             switch (args.VirtualKey)
             {

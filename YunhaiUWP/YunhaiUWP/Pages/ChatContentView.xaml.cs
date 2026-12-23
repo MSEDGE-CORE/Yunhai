@@ -231,6 +231,10 @@ namespace YunhaiUWP.Pages
         public void SetActive(bool active)
         {
             _isActive = active;
+            if (!active)
+            {
+                _ = SideViewHost.CloseSideViewAsync();
+            }
             if (active)
             {
                 SideView.Attach(SideViewHost);
@@ -624,14 +628,23 @@ namespace YunhaiUWP.Pages
             return server;
         }
 
+        private bool _isMarkingRead;
+
+        private static string AddReaderToReadMembers(string readMembers, string userId)
+        {
+            List<string> list;
+            try { list = JsonSerializer.Deserialize<List<string>>(readMembers ?? "[]") ?? new List<string>(); }
+            catch { list = new List<string>(); }
+            if (!list.Contains(userId)) list.Add(userId);
+            return JsonSerializer.Serialize(list);
+        }
+
         private async Task MarkVisibleMessagesAsReadAsync()
         {
+            if (_isMarkingRead) return;
             if (!_isActive || ((FindScrollViewer(ChatContent_ListView) != null && FindScrollViewer(ChatContent_ListView).VerticalOffset <= FindScrollViewer(ChatContent_ListView).ScrollableHeight - 320))) return;
             var unreadMsgs = _messages.Where(m => IsMessageUnreadForMe(m) && !_readMessageIds.Contains(m.MessageId)).ToList();
             if (unreadMsgs.Count == 0) return;
-
-            foreach (var msg in unreadMsgs)
-                _readMessageIds.Add(msg.MessageId);
 
             var app = Application.Current as App;
             if (app?.CurrentUserInfo == null) return;
@@ -640,35 +653,84 @@ namespace YunhaiUWP.Pages
             var server = GetServerUrl();
             if (server == null) return;
 
-            using var http = new HttpClient(_httpHandler, disposeHandler: false);
-            var url = server.TrimEnd('/') + "/api/setMessageRead";
-            var userId = app.CurrentUserInfo.UserId ?? "";
-            var camelCase = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
-
-            int markCount = 0;
-            foreach (var msg in unreadMsgs)
+            _isMarkingRead = true;
+            try
             {
-                try
+                using var http = new HttpClient(_httpHandler, disposeHandler: false);
+                var url = server.TrimEnd('/') + "/api/setMessageRead";
+                var userId = app.CurrentUserInfo.UserId ?? "";
+                var camelCase = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
+
+                var succeededIds = new List<string>();
+                foreach (var msg in unreadMsgs)
                 {
-                    var req = new { UserId = userId, Password = storedPwd, MessageId = msg.MessageId };
-                    var json = JsonSerializer.Serialize(req, camelCase);
-                    using var content = new StringContent(json, System.Text.Encoding.UTF8, "application/json");
-                    var resp = await http.PostAsync(url, content).ConfigureAwait(false);
-                    if (resp.IsSuccessStatusCode) markCount++;
+                    try
+                    {
+                        var req = new { UserId = userId, Password = storedPwd, MessageId = msg.MessageId };
+                        var json = JsonSerializer.Serialize(req, camelCase);
+                        using var content = new StringContent(json, System.Text.Encoding.UTF8, "application/json");
+                        // 不加 ConfigureAwait(false)：保持后续续体在 UI 线程执行（后续要访问 Window.Current / _messages）
+                        var resp = await http.PostAsync(url, content);
+                        if (!resp.IsSuccessStatusCode) continue;
+
+                        // 服务端即使写库失败也返回 HTTP 200，需解析 body 确认 Success == true
+                        var respText = await resp.Content.ReadAsStringAsync();
+                        bool success = false;
+                        try
+                        {
+                            using var doc = JsonDocument.Parse(respText);
+                            if (doc.RootElement.ValueKind == JsonValueKind.Object &&
+                                (doc.RootElement.TryGetProperty("Success", out var succProp) ||
+                                 doc.RootElement.TryGetProperty("success", out succProp)))
+                            {
+                                success = succProp.ValueKind == JsonValueKind.True;
+                            }
+                        }
+                        catch { }
+
+                        if (success && !string.IsNullOrEmpty(msg.MessageId))
+                            succeededIds.Add(msg.MessageId);
+                    }
+                    catch { }
                 }
-                catch { }
-            }
 
-            if (markCount > 0)
-            {
-                var chatItem = app.ChatList.FirstOrDefault(c => c.ChatId == thisChatId);
-                if (chatItem != null && chatItem.UnreadMsgCount > 0)
+                if (succeededIds.Count > 0)
                 {
+                    var idSet = new HashSet<string>(succeededIds, StringComparer.OrdinalIgnoreCase);
                     await Dispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Normal, () =>
                     {
-                        chatItem.UnreadMsgCount = Math.Max(0, chatItem.UnreadMsgCount - markCount);
+                        foreach (var id in succeededIds) _readMessageIds.Add(id);
+
+                        // 同步更新当前列表中消息对象的 ReadMembers（与本地缓存常为同一引用，非同引用也在下面同步缓存）
+                        foreach (var item in _messages)
+                        {
+                            if (item.MessageId != null && idSet.Contains(item.MessageId))
+                                item.ReadMembers = AddReaderToReadMembers(item.ReadMembers, userId);
+                        }
+
+                        var chatItem = app.ChatList.FirstOrDefault(c => c.ChatId == thisChatId);
+                        if (chatItem != null && chatItem.UnreadMsgCount > 0)
+                            chatItem.UnreadMsgCount = Math.Max(0, chatItem.UnreadMsgCount - succeededIds.Count);
                     });
+
+                    try
+                    {
+                        var fallback = _messages.Where(m => !m.IsStaged && !m.IsSpacer).ToList();
+                        var navPage = GetNavPage();
+                        if (navPage != null)
+                            await navPage.MarkMessagesReadLocallyAsync(thisChatId, succeededIds, userId, fallback);
+                        else
+                        {
+                            await App.SaveChatContentLocallyAsync(userId, thisChatId, fallback);
+                            await App.SaveChatListLocallyAsync(userId, app.ChatList, app.ChatGroupInfo);
+                        }
+                    }
+                    catch (Exception ex) { Debug.WriteLine("MarkVisibleMessagesAsRead save error: " + ex); }
                 }
+            }
+            finally
+            {
+                _isMarkingRead = false;
             }
         }
 
@@ -791,7 +853,7 @@ namespace YunhaiUWP.Pages
 
         private NavPage GetNavPage()
         {
-            var rootFrame = Window.Current.Content as Frame;
+            var rootFrame = Window.Current?.Content as Frame;
             var mainPage = rootFrame?.Content as MainPage;
             var mainFrame = mainPage?.FindName("MainFrame") as Frame;
             return mainFrame?.Content as NavPage;
@@ -833,15 +895,12 @@ namespace YunhaiUWP.Pages
             }
         }
 
-        private void Avatar_Click(object sender, RoutedEventArgs e)
+        private async void Avatar_Click(object sender, RoutedEventArgs e)
         {
             var userId = (sender as Button)?.Tag as string;
             if (string.IsNullOrEmpty(userId) || userId == "system") return;
-            var rootFrame = Window.Current.Content as Frame;
-            var mainPage = rootFrame?.Content as MainPage;
-            var mainFrame = mainPage?.FindName("MainFrame") as Frame;
-            var navPage = mainFrame?.Content as NavPage;
-            navPage?.ContentContainerNavigator(typeof(ContactDetailView), userId);
+            // 用 Sheet 打开成员资料，保留当前聊天页与可能打开的 SideView
+            await Sheet.ShowSheetAsync(typeof(ContactDetailView), userId);
         }
 
         private async void MenuFlyout_Copy_Click(object sender, RoutedEventArgs e)

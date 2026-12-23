@@ -66,6 +66,7 @@ namespace YunhaiUWP.Pages.EditPages
 
             if (_isPersonalType)
             {
+                _otherUserId = app.CurrentUserInfo?.UserId ?? "";
                 GroupName.Text = app.CurrentUserInfo?.UserName ?? "";
                 GroupImage.Source = app.CurrentUserInfo?.UserImage;
                 UpdateVisibility();
@@ -146,7 +147,7 @@ namespace YunhaiUWP.Pages.EditPages
                 Grid_GroupOwnerSetting.Visibility = Visibility.Collapsed;
                 Grid_GroupNameSetting.Visibility = Visibility.Collapsed;
                 Grid_GroupDescriptionSetting.Visibility = Visibility.Collapsed;
-                Button_GoToContactDetail.Visibility = Visibility.Collapsed;
+                Button_GoToContactDetail.Visibility = Visibility.Visible;
                 Grid_DoNotDisturb.Visibility = Visibility.Collapsed;
                 Grid_RemarkForGroup.Visibility = Visibility.Collapsed;
                 Grid_MyNickNameForGroup.Visibility = Visibility.Collapsed;
@@ -386,6 +387,7 @@ namespace YunhaiUWP.Pages.EditPages
 
         private void GridView_GroupMembers_ItemClick(object sender, ItemClickEventArgs e)
         {
+            GridView_GroupMembers.SelectedIndex = -1;
             var member = e.ClickedItem as Class_GroupMemberInfo;
             if (member == null || string.IsNullOrEmpty(member.UserId)) return;
             var navPage = GetNavPage();

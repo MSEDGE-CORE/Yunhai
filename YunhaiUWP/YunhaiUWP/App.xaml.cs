@@ -15,6 +15,7 @@ using Windows.Storage;
 using Windows.Storage.Streams;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
+using Windows.UI.Xaml.Media;
 using Windows.UI.Xaml.Media.Imaging;
 using Windows.UI.Xaml.Navigation;
 using YunhaiUWP.Helpers;
@@ -134,6 +135,23 @@ namespace YunhaiUWP
         public String UserId { get; set; }
         public String DisplayName { get; set; }
         public BitmapImage MemberImage { get; set; }
+
+        // 群成员 GridView 内的操作项（邀请/移除入口）；普通成员保持默认 false 即可
+        public bool IsActionItem { get; set; }
+        public string ActionKind { get; set; } = "";
+        public string ActionGlyph { get; set; } = "";
+        public Visibility ActionIconVisibility => IsActionItem ? Visibility.Visible : Visibility.Collapsed;
+        public Visibility MemberImageVisibility => IsActionItem ? Visibility.Collapsed : Visibility.Visible;
+        public Brush IconCircleBackground
+        {
+            get
+            {
+                if (!IsActionItem) return new SolidColorBrush(Windows.UI.Colors.Transparent);
+                if (Application.Current?.Resources.TryGetValue("ControlFillColorDefaultBrush", out var res) == true && res is Brush brush)
+                    return brush;
+                return new SolidColorBrush(Windows.UI.ColorHelper.FromArgb(0x24, 0x80, 0x80, 0x80));
+            }
+        }
     }
 
     public class GroupInfoList : List<Class_ContactInfo>

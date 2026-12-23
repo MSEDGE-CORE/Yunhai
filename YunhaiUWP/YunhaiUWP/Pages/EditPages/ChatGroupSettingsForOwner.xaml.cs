@@ -1,0 +1,216 @@
+﻿using System;
+using System.Diagnostics;
+using System.Linq;
+using System.Threading.Tasks;
+using Windows.Storage.Pickers;
+using Windows.UI.Xaml;
+using Windows.UI.Xaml.Controls;
+using Windows.UI.Xaml.Controls.Primitives;
+using Windows.UI.Xaml.Media.Imaging;
+using Windows.UI.Xaml.Navigation;
+
+namespace YunhaiUWP.Pages.EditPages
+{
+    /// <summary>
+    /// 编辑群组信息（群主/管理员）：群头像预览、群名、群描述，以及群主解散群聊。
+    /// 由 ChatGroupSideDetailView「编辑群组信息」以 Sheet 打开，参数为 chatGroupId。
+    /// </summary>
+    public sealed partial class ChatGroupSettingsForOwner : Page
+    {
+        private AppBarButton Button_SaveChanges;
+        private string _chatGroupId = "";
+        private bool _isGroupType;
+        private bool _isOwner;
+        private bool _isAdmin;
+
+        public ChatGroupSettingsForOwner()
+        {
+            this.InitializeComponent();
+        }
+
+        protected override void OnNavigatedTo(NavigationEventArgs e)
+        {
+            base.OnNavigatedTo(e);
+            Sheet.SetTitle("编辑群组信息");
+            Button_SaveChanges = Sheet.SetCustomToolBarSaveButton("保存", Button_SaveChanges_Click);
+
+            _chatGroupId = e.Parameter as string ?? "";
+            LoadSettings();
+        }
+
+        private async void LoadSettings()
+        {
+            var app = Application.Current as App;
+            if (app == null || string.IsNullOrEmpty(_chatGroupId)) return;
+
+            var groupInfo = app.ChatGroupInfo?.FirstOrDefault(g => g.ChatId == _chatGroupId);
+            _isGroupType = string.Equals(groupInfo?.ChatGroupType, "Group", StringComparison.OrdinalIgnoreCase);
+
+            // 先用本地缓存填充，避免等待服务端期间空白
+            if (groupInfo != null)
+            {
+                Image_GroupImage.Source = groupInfo.ChatImage;
+                TextBox_GroupNameSetting.Text = groupInfo.ChatName ?? "";
+                TextBox_GroupDescriptionSetting.Text = groupInfo.ChatGroupDescription ?? "";
+            }
+
+            var settings = await NavPage.FetchCustomizedChatGroupAsync(_chatGroupId);
+            if (settings != null)
+            {
+                _isOwner = string.Equals(settings.MemberRole, "owner", StringComparison.OrdinalIgnoreCase);
+                _isAdmin = string.Equals(settings.MemberRole, "admin", StringComparison.OrdinalIgnoreCase);
+            }
+
+            var detail = _isGroupType ? await NavPage.FetchChatGroupDetailAsync(_chatGroupId) : null;
+            if (detail != null)
+            {
+                TextBox_GroupNameSetting.Text = detail.ChatGroupName ?? "";
+                TextBox_GroupDescriptionSetting.Text = detail.ChatGroupDescription ?? "";
+                if (!string.IsNullOrEmpty(detail.GroupImageBase64))
+                {
+                    try
+                    {
+                        var bmp = await App.Base64ToBitmapImageAsync(detail.GroupImageBase64);
+                        if (bmp != null)
+                        {
+                            Image_GroupImage.Source = bmp;
+                            if (groupInfo != null) groupInfo.ChatImage = bmp;
+                        }
+                    }
+                    catch { }
+                }
+            }
+
+            bool canEditDetail = _isGroupType && (_isOwner || _isAdmin);
+            
+            if (Button_SaveChanges != null)
+                Button_SaveChanges.Visibility = canEditDetail ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        private async void Button_SaveChanges_Click(object sender, RoutedEventArgs e)
+        {
+            var app = Application.Current as App;
+            if (app == null || string.IsNullOrEmpty(_chatGroupId)) return;
+            if (!(_isGroupType && (_isOwner || _isAdmin))) return;
+
+            string newName = TextBox_GroupNameSetting.Text?.Trim() ?? "";
+            string newDesc = TextBox_GroupDescriptionSetting.Text?.Trim() ?? "";
+
+            if (Button_SaveChanges != null) Button_SaveChanges.IsEnabled = false;
+            var detailSuccess = await NavPage.SetChatGroupDetailAsync(_chatGroupId, newName, newDesc);
+            if (!detailSuccess)
+            {
+                if (Button_SaveChanges != null) Button_SaveChanges.IsEnabled = true;
+                return;
+            }
+
+            var groupInfo = app.ChatGroupInfo?.FirstOrDefault(g => g.ChatId == _chatGroupId);
+            if (groupInfo != null)
+            {
+                groupInfo.ChatName = newName;
+                groupInfo.ChatGroupDescription = newDesc;
+            }
+
+            var chatItem = app.ChatList?.FirstOrDefault(c => c.ChatId == _chatGroupId);
+            if (chatItem != null)
+            {
+                // 有群备注时列表仍显示备注，否则显示新群名
+                var remark = GetNavPage()?.GetCachedRemarkForGroup(_chatGroupId) ?? "";
+                chatItem.ChatName = !string.IsNullOrEmpty(remark) ? remark : newName;
+            }
+
+            try
+            {
+                if (app.CurrentUserInfo != null)
+                    await App.SaveChatListLocallyAsync(app.CurrentUserInfo.UserId, app.ChatList, app.ChatGroupInfo);
+            }
+            catch (Exception ex) { Debug.WriteLine("Save group detail chatlist error: " + ex); }
+
+            GetNavPage()?.CloseSheet();
+        }
+
+        private async void Button_EditGroupImage_Click(object sender, RoutedEventArgs e)
+        {
+            // 服务端 /api/setChatGroupDetail 目前仅支持群名与群描述，暂无群头像上传接口。
+            // 这里先实现本地选图预览，不伪造上传成功。
+            try
+            {
+                var picker = new FileOpenPicker
+                {
+                    ViewMode = PickerViewMode.Thumbnail,
+                    SuggestedStartLocation = PickerLocationId.PicturesLibrary
+                };
+                picker.FileTypeFilter.Add(".png");
+                picker.FileTypeFilter.Add(".jpg");
+                picker.FileTypeFilter.Add(".jpeg");
+                picker.FileTypeFilter.Add(".bmp");
+
+                var file = await picker.PickSingleFileAsync();
+                if (file == null) return;
+
+                using var stream = await file.OpenAsync(Windows.Storage.FileAccessMode.Read);
+                var bmp = new BitmapImage();
+                await bmp.SetSourceAsync(stream);
+                Image_GroupImage.Source = bmp;
+            }
+            catch (Exception ex) { Debug.WriteLine("Pick group image error: " + ex); }
+        }
+
+        private async void Button_DeleteChatGroup_Click(object sender, RoutedEventArgs e)
+        {
+            var dialog = new ContentDialog
+            {
+                Title = "解散群聊",
+                Content = "确定要解散此群聊吗？此操作不可撤销。",
+                PrimaryButtonText = "解散",
+                CloseButtonText = "取消",
+                DefaultButton = ContentDialogButton.Close
+            };
+            dialog.PrimaryButtonStyle = Application.Current.Resources["AccentButtonStyle"] as Style;
+            var result = await dialog.ShowAsync();
+            if (result != ContentDialogResult.Primary) return;
+
+            var success = await NavPage.DismissChatGroupAsync(_chatGroupId);
+            if (success)
+            {
+                RemoveGroupFromAllCollections();
+                GetNavPage()?.CloseSheet();
+                await SideView.Close();
+                GetNavPage()?.ClearContentContainer();
+            }
+        }
+
+        private void RemoveGroupFromAllCollections()
+        {
+            var app = Application.Current as App;
+            if (app == null) return;
+
+            var chatItem = app.ChatList?.FirstOrDefault(c => c.ChatId == _chatGroupId);
+            if (chatItem != null)
+                app.ChatList.Remove(chatItem);
+
+            var groupInfo = app.ChatGroupInfo?.FirstOrDefault(g => g.ChatId == _chatGroupId);
+            if (groupInfo != null)
+                app.ChatGroupInfo.Remove(groupInfo);
+
+            var bkgItem = app.BkgChatList?.FirstOrDefault(b => b.ChatId == _chatGroupId);
+            if (bkgItem != null)
+                app.BkgChatList.Remove(bkgItem);
+
+            try
+            {
+                if (app.CurrentUserInfo != null)
+                    _ = App.SaveChatListLocallyAsync(app.CurrentUserInfo.UserId, app.ChatList, app.ChatGroupInfo);
+            }
+            catch { }
+        }
+
+        private NavPage GetNavPage()
+        {
+            var rootFrame = Window.Current?.Content as Frame;
+            var mainPage = rootFrame?.Content as MainPage;
+            var mainFrame = mainPage?.FindName("MainFrame") as Frame;
+            return mainFrame?.Content as NavPage;
+        }
+    }
+}

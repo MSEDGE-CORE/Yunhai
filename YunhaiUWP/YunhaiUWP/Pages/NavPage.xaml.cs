@@ -439,6 +439,29 @@ namespace YunhaiUWP.Pages
         internal record ChatGroupDetailDto { public string ChatGroupId { get; set; } public string ChatGroupName { get; set; } public string ChatGroupType { get; set; } public string ChatGroupKeyName { get; set; } public string ChatGroupDescription { get; set; } public string GroupImageBase64 { get; set; } public List<string> GroupMembers { get; set; } }
 
         private Dictionary<string, int> _cachedDoNotDisturb = new Dictionary<string, int>();
+
+        internal void SetCachedDoNotDisturb(string groupId, int value)
+        {
+            if (!string.IsNullOrEmpty(groupId)) _cachedDoNotDisturb[groupId] = value;
+        }
+
+        internal void SetCachedRemarkForGroup(string groupId, string value)
+        {
+            if (!string.IsNullOrEmpty(groupId)) _cachedRemarkForGroup[groupId] = value ?? "";
+        }
+
+        internal string GetCachedRemarkForGroup(string groupId)
+        {
+            return (!string.IsNullOrEmpty(groupId) && _cachedRemarkForGroup.TryGetValue(groupId, out var val)) ? (val ?? "") : "";
+        }
+
+        internal void SetCachedMyNickName(string groupId, string value)
+        {
+            if (string.IsNullOrEmpty(groupId)) return;
+            // 清空昵称时移除缓存键，避免轮询「非空才写回」导致旧昵称残留
+            if (string.IsNullOrEmpty(value)) _cachedMyNickName.Remove(groupId);
+            else _cachedMyNickName[groupId] = value;
+        }
         private Dictionary<string, string> _cachedMyNickName = new Dictionary<string, string>();
         private Dictionary<string, string> _cachedRemarkForGroup = new Dictionary<string, string>();
         private Dictionary<string, List<Class_ChatMessage>> _cachedMessagesPerGroup = new Dictionary<string, List<Class_ChatMessage>>();
@@ -1616,6 +1639,40 @@ namespace YunhaiUWP.Pages
         }
 
         /// <summary>
+        /// 服务端确认已读后，把 userId 写入 _cachedMessagesPerGroup 对应消息的 ReadMembers，
+        /// 并立即把消息内容与未读角标落盘，避免重启后从本地 .dpapi 恢复出旧未读状态。
+        /// </summary>
+        public async Task MarkMessagesReadLocallyAsync(string chatGroupId, List<string> messageIds, string userId, List<Class_ChatMessage> fallbackMessages = null)
+        {
+            if (string.IsNullOrEmpty(chatGroupId) || string.IsNullOrEmpty(userId) || messageIds == null || messageIds.Count == 0) return;
+            _cachedMessagesPerGroup.TryGetValue(chatGroupId, out var cache);
+
+            var idSet = new HashSet<string>(messageIds, StringComparer.OrdinalIgnoreCase);
+            foreach (var item in cache ?? fallbackMessages ?? new List<Class_ChatMessage>())
+            {
+                if (item.MessageId == null || !idSet.Contains(item.MessageId)) continue;
+                List<string> readers;
+                try { readers = System.Text.Json.JsonSerializer.Deserialize<List<string>>(item.ReadMembers ?? "[]") ?? new List<string>(); }
+                catch { readers = new List<string>(); }
+                if (!readers.Contains(userId)) readers.Add(userId);
+                item.ReadMembers = System.Text.Json.JsonSerializer.Serialize(readers);
+            }
+
+            try
+            {
+                var app = Application.Current as App;
+                if (app?.CurrentUserInfo != null)
+                {
+                    var msgsToSave = cache ?? fallbackMessages;
+                    if (msgsToSave != null)
+                        await App.SaveChatContentLocallyAsync(userId, chatGroupId, msgsToSave);
+                    await App.SaveChatListLocallyAsync(userId, app.ChatList, app.ChatGroupInfo);
+                }
+            }
+            catch (Exception ex) { Debug.WriteLine("MarkMessagesReadLocallyAsync save error: " + ex); }
+        }
+
+        /// <summary>
         /// 本机删除消息（不通知服务端）：把内存缓存中的消息标记为 deleted 并立即写回本地 .dpapi，
         /// 避免重启后从本地缓存重新出现；同时维护会话列表预览。
         /// 若缓存中尚无该消息（如刚发送的乐观消息），写入一条 deleted 占位，防止服务端推送把它复活。
@@ -1770,6 +1827,7 @@ namespace YunhaiUWP.Pages
 
         private void Dispatcher_AcceleratorKeyActivated(Windows.UI.Core.CoreDispatcher sender, Windows.UI.Core.AcceleratorKeyEventArgs args)
         {
+            if (args.Handled) return;
             if (args.EventType.ToString().Contains("KeyDown"))
             {
                 var ctrlState = Window.Current.CoreWindow.GetKeyState(VirtualKey.Control);
@@ -2079,6 +2137,7 @@ namespace YunhaiUWP.Pages
                                 var newInvIds = new HashSet<string>(allInvitations.Select(inv => inv.InvitationId));
 
                                 var newInvEntries = new List<Class_NewGroupInvitationInfo>();
+                                var invRebuildEntries = new List<Class_NewGroupInvitationInfo>();
                                 var invImageBase64Map = new Dictionary<string, string>();
                                 var invContactImageBase64Map = new Dictionary<string, string>();
 
@@ -2089,13 +2148,36 @@ namespace YunhaiUWP.Pages
                                         var existing = app2.NewGroupInvitationInfoList.FirstOrDefault(x => x.InvitationId == inv.InvitationId);
                                         if (existing != null)
                                         {
-                                            existing.HandledStatus = inv.HandledStatus;
-                                            if (!string.IsNullOrEmpty(inv.ChatGroupName) && (existing.GroupName == existing.ChatGroupId || string.IsNullOrEmpty(existing.GroupName)))
-                                                existing.GroupName = inv.ChatGroupName;
-                                            if (!string.IsNullOrEmpty(inv.ChatGroupDescription) && string.IsNullOrEmpty(existing.GroupDescription))
-                                                existing.GroupDescription = inv.ChatGroupDescription;
-                                            if (!string.IsNullOrEmpty(inv.GroupImageBase64) && existing.GroupImage == null)
-                                                invImageBase64Map[inv.InvitationId] = inv.GroupImageBase64;
+                                            if (existing.HandledStatus != inv.HandledStatus)
+                                            {
+                                                // 状态变化（如已过期 -2、别处已接受/拒绝）：收集重建对象，在 Dispatcher 中移除旧对象并原位插入
+                                                invRebuildEntries.Add(new Class_NewGroupInvitationInfo
+                                                {
+                                                    InvitationId = existing.InvitationId,
+                                                    ChatGroupId = existing.ChatGroupId,
+                                                    FromUser = existing.FromUser,
+                                                    InvitationUtc = inv.InvitationUtc,
+                                                    HandledStatus = inv.HandledStatus,
+                                                    Direction = existing.Direction ?? "received",
+                                                    InvitationTime = FormatRequestTime(inv.InvitationUtc, inv.HandledStatus, existing.Direction ?? "received"),
+                                                    GroupName = !string.IsNullOrEmpty(inv.ChatGroupName) ? inv.ChatGroupName : existing.GroupName,
+                                                    GroupDescription = !string.IsNullOrEmpty(inv.ChatGroupDescription) ? inv.ChatGroupDescription : existing.GroupDescription,
+                                                    GroupImage = existing.GroupImage,
+                                                    ContactId = existing.ContactId,
+                                                    ContactName = existing.ContactName,
+                                                    ContactImage = existing.ContactImage,
+                                                    ContactDisplayName = existing.ContactDisplayName
+                                                });
+                                            }
+                                            else
+                                            {
+                                                if (!string.IsNullOrEmpty(inv.ChatGroupName) && (existing.GroupName == existing.ChatGroupId || string.IsNullOrEmpty(existing.GroupName)))
+                                                    existing.GroupName = inv.ChatGroupName;
+                                                if (!string.IsNullOrEmpty(inv.ChatGroupDescription) && string.IsNullOrEmpty(existing.GroupDescription))
+                                                    existing.GroupDescription = inv.ChatGroupDescription;
+                                                if (!string.IsNullOrEmpty(inv.GroupImageBase64) && existing.GroupImage == null)
+                                                    invImageBase64Map[inv.InvitationId] = inv.GroupImageBase64;
+                                            }
                                         }
                                         continue;
                                     }
@@ -2164,6 +2246,18 @@ namespace YunhaiUWP.Pages
                                     {
                                         if (!newInvIds.Contains(app2.NewGroupInvitationInfoList[i].InvitationId))
                                             app2.NewGroupInvitationInfoList.RemoveAt(i);
+                                    }
+
+                                    // 状态变化的已缓存群邀请：移除旧对象并按新状态重建插入原位置，触发列表刷新（显示"已过期"等）
+                                    foreach (var rebuilt in invRebuildEntries)
+                                    {
+                                        for (int i = app2.NewGroupInvitationInfoList.Count - 1; i >= 0; i--)
+                                        {
+                                            if (app2.NewGroupInvitationInfoList[i].InvitationId != rebuilt.InvitationId) continue;
+                                            app2.NewGroupInvitationInfoList.RemoveAt(i);
+                                            app2.NewGroupInvitationInfoList.Insert(i, rebuilt);
+                                            break;
+                                        }
                                     }
 
                                     foreach (var entry in newInvEntries)
@@ -2727,6 +2821,15 @@ namespace YunhaiUWP.Pages
         {
             //此处实现后台管理。
             if (PageType == null || ((PageType == typeof(ChatContentView) || PageType == typeof(ContactDetailView)) && (str == "" || str == null)))
+            {
+                return;
+            }
+
+            // 当前显示的已是目标会话时直接返回，避免重复 Clear 重建消息列表和连续滚动导致闪烁
+            if (PageType == typeof(ChatContentView) &&
+                ContentContainer.Children.Count > 0 &&
+                (ContentContainer.Children[0] as Frame)?.Content is ChatContentView currentChatView &&
+                currentChatView.thisChatId == str)
             {
                 return;
             }

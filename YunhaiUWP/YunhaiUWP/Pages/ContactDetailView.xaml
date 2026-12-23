@@ -9,7 +9,7 @@
     xmlns:muxc="using:Microsoft.UI.Xaml.Controls">
 
     <Grid>
-        <ScrollViewer CanContentRenderOutsideBounds="True" Padding="0,86,0,4" HorizontalAlignment="Stretch" VerticalScrollBarVisibility="Hidden" HorizontalScrollMode="Disabled" ZoomMode="Disabled">
+        <ScrollViewer Name="MainScrollViewer" CanContentRenderOutsideBounds="True" Padding="0,86,0,4" HorizontalAlignment="Stretch" VerticalScrollBarVisibility="Hidden" HorizontalScrollMode="Disabled" ZoomMode="Disabled">
 
             <StackPanel HorizontalAlignment="Stretch">
                 <Grid  VerticalAlignment="Top" HorizontalAlignment="Center">
@@ -51,7 +51,7 @@
         </ScrollViewer>
         
         
-        <Grid Margin="0" Height="86" Background="{ThemeResource SystemControlAltHighAcrylicElementBrush}" HorizontalAlignment="Stretch" VerticalAlignment="Top">
+        <Grid Name="Grid_PageHeader" Margin="0" Height="86" Background="{ThemeResource SystemControlAltHighAcrylicElementBrush}" HorizontalAlignment="Stretch" VerticalAlignment="Top">
 
             <Grid HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="4,0,4,6" >
 

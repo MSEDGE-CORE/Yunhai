@@ -46,6 +46,14 @@ namespace YunhaiUWP.Pages.NewContactPages
             RefreshTimes();
         }
 
+        protected override void OnNavigatedFrom(NavigationEventArgs e)
+        {
+            var app = Application.Current as App;
+            if (app != null)
+                app.NewGroupInvitationInfoList.CollectionChanged -= OnInvitationListChanged;
+            base.OnNavigatedFrom(e);
+        }
+
         private void OnInvitationListChanged(object sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
         {
             SyncSortedFromSource();
@@ -58,17 +66,21 @@ namespace YunhaiUWP.Pages.NewContactPages
 
             var desired = app.NewGroupInvitationInfoList.OrderByDescending(x => x.InvitationUtc).ToList();
 
+            // 按引用对齐（不只比 InvitationId）：源列表状态刷新用 RemoveAt+Insert 同位置替换新对象时，
+            // 旧引用必须被移除，否则模型无 INPC 时界面文字不会更新。
             for (int i = _sortedList.Count - 1; i >= 0; i--)
             {
-                if (!desired.Any(d => d.InvitationId == _sortedList[i].InvitationId))
+                if (!desired.Any(d => ReferenceEquals(d, _sortedList[i])))
                     _sortedList.RemoveAt(i);
             }
 
             for (int i = 0; i < desired.Count; i++)
             {
-                if (i < _sortedList.Count && _sortedList[i].InvitationId == desired[i].InvitationId)
+                if (i < _sortedList.Count && ReferenceEquals(_sortedList[i], desired[i]))
                     continue;
-                _sortedList.Insert(i, desired[i]);
+                var existIdx = _sortedList.IndexOf(desired[i]);
+                if (existIdx >= 0) _sortedList.RemoveAt(existIdx);
+                _sortedList.Insert(Math.Min(i, _sortedList.Count), desired[i]);
             }
 
             while (_sortedList.Count > desired.Count)

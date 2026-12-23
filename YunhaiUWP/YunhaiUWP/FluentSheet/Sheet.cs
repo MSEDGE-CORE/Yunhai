@@ -66,6 +66,8 @@ namespace YunhaiUWP
             return host?.IsSheetOpen == true && host.HasCurrentSheetPage;
         }
 
+        internal static bool IsSheetOpen => TryGetHost()?.IsSheetOpen == true;
+
         public static bool IsInSheet(this Page page)
         {
             ArgumentNullException.ThrowIfNull(page);

@@ -30,15 +30,42 @@ namespace YunhaiUWP.Pages.EditPages
         private bool _isAdmin;
         private string _otherUserId;
         private ObservableCollection<Class_GroupMemberInfo> _memberList = new ObservableCollection<Class_GroupMemberInfo>();
+        private bool _suppressDndUpload;
 
-        private void ToggleSwitch_DoNotDisturb_Toggled(object sender, RoutedEventArgs e)
+        private void SetDndIsOn(bool isOn)
         {
+            // 仅同步屏蔽 IsOn 赋值触发的 Toggled，避免加载状态时误触发上传
+            _suppressDndUpload = true;
+            ToggleSwitch_DoNotDisturb.IsOn = isOn;
+            _suppressDndUpload = false;
+        }
+
+        private async void ToggleSwitch_DoNotDisturb_Toggled(object sender, RoutedEventArgs e)
+        {
+            if (_suppressDndUpload || string.IsNullOrEmpty(_chatGroupId)) return;
+
+            var value = ToggleSwitch_DoNotDisturb.IsOn ? 1 : 0;
+            var app = Application.Current as App;
+            var chatItem = app?.ChatList?.FirstOrDefault(c => c.ChatId == _chatGroupId);
+            var previous = chatItem?.DoNotDisturb ?? 0;
+
+            // 本地先即时生效，消息轮询缓存同步更新，避免被旧缓存覆盖
+            if (chatItem != null) chatItem.DoNotDisturb = value;
+            GetNavPage()?.SetCachedDoNotDisturb(_chatGroupId, value);
+
+            var success = await NavPage.CustomizeChatGroupForUserAsync(_chatGroupId, doNotDisturb: value);
+            if (!success)
+            {
+                SetDndIsOn(previous >= 1);
+                if (chatItem != null) chatItem.DoNotDisturb = previous;
+                GetNavPage()?.SetCachedDoNotDisturb(_chatGroupId, previous);
+            }
         }
 
         protected override void OnNavigatedTo(NavigationEventArgs e)
         {
             base.OnNavigatedTo(e);
-            SideView.SetTitle("编辑聊天");
+            //SideView.SetTitle("编辑聊天");
 
             _chatGroupId = e.Parameter as string ?? "";
             _isPersonalType = false;
@@ -56,6 +83,7 @@ namespace YunhaiUWP.Pages.EditPages
 
             if (_isPersonalType)
             {
+                _otherUserId = app.CurrentUserInfo?.UserId ?? "";
                 GroupName.Text = app.CurrentUserInfo?.UserName ?? "";
                 GroupImage.Source = app.CurrentUserInfo?.UserImage;
                 UpdateVisibility();
@@ -81,7 +109,7 @@ namespace YunhaiUWP.Pages.EditPages
             var chatItem = app.ChatList?.FirstOrDefault(c => c.ChatId == _chatGroupId);
             if (chatItem != null)
             {
-                ToggleSwitch_DoNotDisturb.IsOn = chatItem.DoNotDisturb >= 1;
+                SetDndIsOn(chatItem.DoNotDisturb >= 1);
             }
 
             var settings = await NavPage.FetchCustomizedChatGroupAsync(_chatGroupId);
@@ -90,9 +118,9 @@ namespace YunhaiUWP.Pages.EditPages
                 _isOwner = string.Equals(settings.MemberRole, "owner", StringComparison.OrdinalIgnoreCase);
                 _isAdmin = string.Equals(settings.MemberRole, "admin", StringComparison.OrdinalIgnoreCase);
 
-                ToggleSwitch_DoNotDisturb.IsOn = settings.DoNotDisturb >= 1;
-                TextBox_RemarkForGroup.Text = settings.RemarkForGroup ?? "";
-                TextBox_MyNickNameForGroup.Text = settings.MyNickName ?? "";
+                SetDndIsOn(settings.DoNotDisturb >= 1);
+                TextBlock_RemarkForGroup.Text = settings.RemarkForGroup ?? "";
+                TextBlock_MyNickNameForGroup.Text = settings.MyNickName ?? "";
                 GroupKeyName.Text = "标识名：" + (settings.ChatGroupKeyName ?? "");
                 GroupKeyName.Visibility = _isGroupType && !string.IsNullOrEmpty(settings.ChatGroupKeyName) ? Visibility.Visible : Visibility.Collapsed;
                 GroupDescription.Text = "描述：" + (settings.ChatGroupDescription ?? "");
@@ -102,15 +130,13 @@ namespace YunhaiUWP.Pages.EditPages
             NavPage.ChatGroupDetailDto detail = null;
             if (_isGroupType)
             {
+                Grid_GroupMembers.Visibility = Visibility.Visible;
                 detail = await NavPage.FetchChatGroupDetailAsync(_chatGroupId);
-                if (detail != null && (_isOwner || _isAdmin))
+                if (detail != null)
                 {
-                    TextBox_GroupNameSetting.Text = detail.ChatGroupName ?? "";
-                    TextBox_GroupDescriptionSetting.Text = detail.ChatGroupDescription ?? "";
-                }
-                if (detail != null && detail.GroupMembers != null)
-                {
-                    await LoadMemberListAsync(detail.GroupMembers);
+                    if (!string.IsNullOrEmpty(detail.ChatGroupName)) GroupName.Text = detail.ChatGroupName;
+                    if (detail.GroupMembers != null)
+                        await LoadMemberListAsync(detail.GroupMembers);
                 }
             }
             else
@@ -123,6 +149,7 @@ namespace YunhaiUWP.Pages.EditPages
 
         private void UpdateVisibility()
         {
+            Grid_SearchForContent.Visibility = Visibility.Visible;
             if (_isPersonalType)
             {
                 GroupKeyName.Visibility = Visibility.Collapsed;
@@ -131,15 +158,13 @@ namespace YunhaiUWP.Pages.EditPages
                 // Personal 只展示头像与名称，不提供任何编辑项
                 Grid_GroupOwnerSetting.Visibility = Visibility.Collapsed;
                 Grid_GroupNameSetting.Visibility = Visibility.Collapsed;
-                Grid_GroupDescriptionSetting.Visibility = Visibility.Collapsed;
-                Button_GoToContactDetail.Visibility = Visibility.Collapsed;
+                Button_GoToContactDetail.Visibility = Visibility.Visible;
+                Grid_GoToContactDetail2.Visibility = Visibility.Collapsed;
                 Grid_DoNotDisturb.Visibility = Visibility.Collapsed;
                 Grid_RemarkForGroup.Visibility = Visibility.Collapsed;
                 Grid_MyNickNameForGroup.Visibility = Visibility.Collapsed;
-                Button_DeleteChatGroup.Visibility = Visibility.Collapsed;
                 Button_LeaveChatGroup.Visibility = Visibility.Collapsed;
-                Button_InviteGroupMembers.Visibility = Visibility.Collapsed;
-                Button_RemoveGroupMembers.Visibility = Visibility.Collapsed;
+                SyncMemberActionItems();
                 return;
             }
 
@@ -150,36 +175,43 @@ namespace YunhaiUWP.Pages.EditPages
             }
             Grid_GroupOwnerSetting.Visibility = _isGroupType && (_isOwner || _isAdmin) ? Visibility.Visible : Visibility.Collapsed;
             Button_GoToContactDetail.Visibility = !_isGroupType ? Visibility.Visible : Visibility.Collapsed;
+            Grid_GoToContactDetail2.Visibility = !_isGroupType ? Visibility.Visible : Visibility.Collapsed;
             Grid_DoNotDisturb.Visibility = Visibility.Visible;
             Grid_RemarkForGroup.Visibility = _isGroupType ? Visibility.Visible : Visibility.Collapsed;
             Grid_MyNickNameForGroup.Visibility = _isGroupType ? Visibility.Visible : Visibility.Collapsed;
 
-            Button_DeleteChatGroup.Visibility = (_isGroupType && _isOwner) ? Visibility.Visible : Visibility.Collapsed;
             Button_LeaveChatGroup.Visibility = (_isGroupType && !_isOwner) ? Visibility.Visible : Visibility.Collapsed;
-            Button_InviteGroupMembers.Visibility = _isGroupType ? Visibility.Visible : Visibility.Collapsed;
-            Button_RemoveGroupMembers.Visibility = (_isGroupType && (_isOwner || _isAdmin)) ? Visibility.Visible : Visibility.Collapsed;
+            SyncMemberActionItems();
         }
 
-        private async void Button_DeleteChatGroup_Click(object sender, RoutedEventArgs e)
+        // 把「邀请 / 移除」作为操作项追加在成员列表末尾，跟随 GridView 排布；权限沿用原加减号按钮规则
+        private void SyncMemberActionItems()
         {
-            var dialog = new ContentDialog
+            for (int i = _memberList.Count - 1; i >= 0; i--)
             {
-                Title = "解散群聊",
-                Content = "确定要解散此群聊吗？此操作不可撤销。",
-                PrimaryButtonText = "解散",
-                CloseButtonText = "取消",
-                DefaultButton = ContentDialogButton.Close
-            };
-            dialog.PrimaryButtonStyle = Application.Current.Resources["AccentButtonStyle"] as Style;
-            var result = await dialog.ShowAsync();
-            if (result != ContentDialogResult.Primary) return;
+                if (_memberList[i].IsActionItem) _memberList.RemoveAt(i);
+            }
+            if (!_isGroupType) return;
 
-            var success = await NavPage.DismissChatGroupAsync(_chatGroupId);
-            if (success)
+            _memberList.Add(new Class_GroupMemberInfo
             {
-                RemoveGroupFromAllCollections();
-                await SideView.Close();
-                GetNavPage()?.ClearContentContainer();
+                UserId = "",
+                IsActionItem = true,
+                ActionKind = "Invite",
+                ActionGlyph = "\uE710",
+                DisplayName = ""
+            });
+
+            if (_isOwner || _isAdmin)
+            {
+                _memberList.Add(new Class_GroupMemberInfo
+                {
+                    UserId = "",
+                    IsActionItem = true,
+                    ActionKind = "Remove",
+                    ActionGlyph = "\uE738",
+                    DisplayName = ""
+                });
             }
         }
 
@@ -239,16 +271,95 @@ namespace YunhaiUWP.Pages.EditPages
             GetNavPage()?.ContentContainerNavigator(typeof(ContactDetailView), _otherUserId);
         }
 
-        private async void Button_InviteGroupMembers_Click(object sender, RoutedEventArgs e)
+        // 编辑群组信息 / 备注 / 在本群昵称：分别 Sheet 到各自独立编辑页，
+        // 侧边栏保持打开；Sheet 关闭后只刷新各自对应的部分，不整页重载。
+        private async void Card_EditGroupInfo_Click(object sender, RoutedEventArgs e)
         {
-            if (!_isGroupType) return;
-            Frame.Navigate(typeof(InviteGroupMembersSelector), _chatGroupId, new SlideNavigationTransitionInfo() { Effect = SlideNavigationTransitionEffect.FromRight });
+            if (_isPersonalType || string.IsNullOrEmpty(_chatGroupId)) return;
+            await Sheet.ShowSheetAsync(typeof(ChatGroupSettingsForOwner), _chatGroupId);
+            await ReloadGroupInfoAsync();
         }
 
-        private async void Button_RemoveGroupMembers_Click(object sender, RoutedEventArgs e)
+        private async void Card_RemarkForGroup_Click(object sender, RoutedEventArgs e)
         {
-            if (!_isGroupType || !(_isOwner || _isAdmin)) return;
-            Frame.Navigate(typeof(RemoveGroupMembersSelector), _chatGroupId, new SlideNavigationTransitionInfo() { Effect = SlideNavigationTransitionEffect.FromRight });
+            if (_isPersonalType || string.IsNullOrEmpty(_chatGroupId)) return;
+            await Sheet.ShowSheetAsync(typeof(ChatGroupEditRemark), _chatGroupId);
+            await ReloadRemarkAsync();
+        }
+
+        private async void Card_MyNickNameForGroup_Click(object sender, RoutedEventArgs e)
+        {
+            if (_isPersonalType || string.IsNullOrEmpty(_chatGroupId)) return;
+            await Sheet.ShowSheetAsync(typeof(ChatGroupEditNickName), _chatGroupId);
+            await ReloadMyNickNameAsync();
+        }
+
+        private async Task OpenInviteMembersSheetAsync()
+        {
+            if (!_isGroupType || string.IsNullOrEmpty(_chatGroupId)) return;
+            await Sheet.ShowSheetAsync(typeof(InviteGroupMembersSelector), _chatGroupId);
+            await ReloadMembersAsync();
+        }
+
+        private async Task OpenRemoveMembersSheetAsync()
+        {
+            if (!_isGroupType || !(_isOwner || _isAdmin) || string.IsNullOrEmpty(_chatGroupId)) return;
+            await Sheet.ShowSheetAsync(typeof(RemoveGroupMembersSelector), _chatGroupId);
+            await ReloadMembersAsync();
+        }
+
+        // 只刷新群资料区（群名 / 群描述 / 群头像），不动成员列表、免打扰、备注、本群昵称
+        private async Task ReloadGroupInfoAsync()
+        {
+            var app = Application.Current as App;
+            if (app == null || string.IsNullOrEmpty(_chatGroupId) || !_isGroupType) return;
+
+            // 若群里已在编辑页解散（集合中已移除），无需再刷 UI
+            var groupInfo = app.ChatGroupInfo?.FirstOrDefault(g => g.ChatId == _chatGroupId);
+            if (groupInfo == null) return;
+
+            GroupImage.Source = groupInfo.ChatImage;
+            GroupName.Text = groupInfo.ChatName ?? "";
+            GroupDescription.Text = "描述：" + (groupInfo.ChatGroupDescription ?? "");
+            GroupDescription.Visibility = !string.IsNullOrEmpty(groupInfo.ChatGroupDescription) ? Visibility.Visible : Visibility.Collapsed;
+
+            var detail = await NavPage.FetchChatGroupDetailAsync(_chatGroupId);
+            if (detail != null)
+            {
+                if (!string.IsNullOrEmpty(detail.ChatGroupName)) GroupName.Text = detail.ChatGroupName;
+                GroupDescription.Text = "描述：" + (detail.ChatGroupDescription ?? "");
+                GroupDescription.Visibility = !string.IsNullOrEmpty(detail.ChatGroupDescription) ? Visibility.Visible : Visibility.Collapsed;
+            }
+        }
+
+        // 只刷新备注显示
+        private async Task ReloadRemarkAsync()
+        {
+            if (string.IsNullOrEmpty(_chatGroupId)) return;
+            var settings = await NavPage.FetchCustomizedChatGroupAsync(_chatGroupId);
+            if (settings != null)
+                TextBlock_RemarkForGroup.Text = settings.RemarkForGroup ?? "";
+        }
+
+        // 只刷新在本群昵称显示
+        private async Task ReloadMyNickNameAsync()
+        {
+            if (string.IsNullOrEmpty(_chatGroupId)) return;
+            var settings = await NavPage.FetchCustomizedChatGroupAsync(_chatGroupId);
+            if (settings != null)
+                TextBlock_MyNickNameForGroup.Text = settings.MyNickName ?? "";
+        }
+
+        // 只刷新成员 GridView（含末尾加减号项）
+        private async Task ReloadMembersAsync()
+        {
+            if (!_isGroupType || string.IsNullOrEmpty(_chatGroupId)) return;
+            var detail = await NavPage.FetchChatGroupDetailAsync(_chatGroupId);
+            if (detail?.GroupMembers != null)
+            {
+                await LoadMemberListAsync(detail.GroupMembers);
+                SyncMemberActionItems();
+            }
         }
 
         private async Task LoadMemberListAsync(List<string> memberIds)
@@ -316,10 +427,23 @@ namespace YunhaiUWP.Pages.EditPages
 
         private async void GridView_GroupMembers_ItemClick(object sender, ItemClickEventArgs e)
         {
+            //GridView_GroupMembers.SelectedIndex = -1;
+
             var member = e.ClickedItem as Class_GroupMemberInfo;
-            if (member == null || string.IsNullOrEmpty(member.UserId)) return;
-            await SideView.Close();
-            GetNavPage()?.ContentContainerNavigator(typeof(ContactDetailView), member.UserId);
+            if (member == null) return;
+
+            if (member.IsActionItem)
+            {
+                if (member.ActionKind == "Invite") await OpenInviteMembersSheetAsync();
+                else if (member.ActionKind == "Remove") await OpenRemoveMembersSheetAsync();
+                GridView_GroupMembers.SelectedIndex = -1;
+                return;
+            }
+
+            if (string.IsNullOrEmpty(member.UserId)) return;
+            // 成员资料用 Sheet 打开，侧边详情 SideView 保持打开
+            await Sheet.ShowSheetAsync(typeof(ContactDetailView), member.UserId);
+            GridView_GroupMembers.SelectedIndex = -1;
         }
     }
 }
