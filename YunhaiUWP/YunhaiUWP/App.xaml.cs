@@ -308,6 +308,31 @@ namespace YunhaiUWP
         public bool IsSpacer { get; set; }
         public bool IsFailedHint { get; set; }
 
+        private bool _isStaged;
+        public bool IsStaged
+        {
+            get => _isStaged;
+            set { if (_isStaged != value) { _isStaged = value; OnPropertyChanged(nameof(IsStaged)); OnPropertyChanged(nameof(FileDownloadItemVis)); OnPropertyChanged(nameof(FileActionItemsVis)); } }
+        }
+
+        private bool _showTime = true;
+        public bool ShowTime
+        {
+            get => _showTime;
+            set { if (_showTime != value) { _showTime = value; OnPropertyChanged(nameof(ShowTime)); } }
+        }
+
+        private bool _showAvatar = true;
+        public bool ShowAvatar
+        {
+            get => _showAvatar;
+            set { if (_showAvatar != value) { _showAvatar = value; OnPropertyChanged(nameof(ShowAvatar)); OnPropertyChanged(nameof(AvatarOpacity)); } }
+        }
+        public double AvatarOpacity => _showAvatar ? 1.0 : 0.0;
+
+        /// <summary>暂存区本地文件（非空表示尚未上传，点发送时才上传；不入盘）。</summary>
+        public StorageFile StagedLocalFile { get; set; }
+
         public bool IsRecalled => MessageStatus == "recalled";
         public bool IsDeleted => MessageStatus == "deleted";
         public bool IsFailed => MessageStatus == "failed";
@@ -341,8 +366,8 @@ namespace YunhaiUWP
 
         // 文件气泡菜单项可见性（传输中只显示「取消」）：
         // 「下载」仅未下载且空闲时可见；「打开文件夹」「重新下载」已下载且空闲时可见；「取消」仅传输中可见
-        public Visibility FileDownloadItemVis => (!_isFileDownloaded && !IsBusy) ? Visibility.Visible : Visibility.Collapsed;
-        public Visibility FileActionItemsVis => (_isFileDownloaded && !IsBusy) ? Visibility.Visible : Visibility.Collapsed;
+        public Visibility FileDownloadItemVis => (!_isFileDownloaded && !IsBusy && !_isStaged) ? Visibility.Visible : Visibility.Collapsed;
+        public Visibility FileActionItemsVis => (_isFileDownloaded && !IsBusy && !_isStaged) ? Visibility.Visible : Visibility.Collapsed;
         public Visibility FileCancelItemVis => IsBusy ? Visibility.Visible : Visibility.Collapsed;
 
         private string _fileTypeText;
@@ -385,6 +410,8 @@ namespace YunhaiUWP
         public ObservableCollection<Class_ChatGroupInfo> ChatGroupInfo { get; set; } = null;// = new ObservableCollection<Class_ChatGroupInfo>(); //聊天组列表
         public ObservableCollection<Class_NewContactRequestInfo> NewContactRequestInfoList { get; set; } = new ObservableCollection<Class_NewContactRequestInfo>();
         public ObservableCollection<Class_NewGroupInvitationInfo> NewGroupInvitationInfoList { get; set; } = new ObservableCollection<Class_NewGroupInvitationInfo>();
+        /// <summary>聊天页暂存区（仅内存，按 userId|chatId 隔离；切换会话不丢，重启清空）。</summary>
+        public Dictionary<string, List<Class_ChatMessage>> StagedMessagesByChat { get; } = new Dictionary<string, List<Class_ChatMessage>>(StringComparer.OrdinalIgnoreCase);
 
         /// <summary>
         /// Initializes the singleton application object. This is the first line of authored code
@@ -683,7 +710,7 @@ namespace YunhaiUWP
             if (string.IsNullOrEmpty(userId) || string.IsNullOrEmpty(groupId) || messages == null) return;
             try
             {
-                var dtoList = messages.Where(m => !m.IsSpacer).Select(m => new Class_ChatMessageDto
+                var dtoList = messages.Where(m => !m.IsSpacer && !m.IsStaged).Select(m => new Class_ChatMessageDto
                 {
                     MessageId = m.MessageId ?? string.Empty,
                     MessageSentUtc = m.MessageSentUtc,

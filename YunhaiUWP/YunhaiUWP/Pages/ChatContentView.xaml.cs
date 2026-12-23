@@ -34,6 +34,8 @@ namespace YunhaiUWP.Pages
         private bool _isActive;
         private Class_ChatMessage _spacerItem;
         private bool _isNearBottom = true;
+        private List<Class_ChatMessage> _stagedItems = new List<Class_ChatMessage>();
+        private bool _isSendingBatch;
         private static readonly HttpClientHandler _httpHandler = new HttpClientHandler { ServerCertificateCustomValidationCallback = HttpClientHandler.DangerousAcceptAnyServerCertificateValidator };
 
         // 「图片」选择框与「拖入文件」判定共用同一份扩展名，避免两处类型漂移。
@@ -58,6 +60,7 @@ namespace YunhaiUWP.Pages
             _spacerItem = new Class_ChatMessage { MessageId = "__spacer__", IsSpacer = true };
             _messages.Add(_spacerItem);
             ChatContent_ListView.ItemsSource = _messages;
+            SideView.Attach(SideViewHost);
         }
 
         public void LoadChatContent(string id)
@@ -72,10 +75,49 @@ namespace YunhaiUWP.Pages
             else
                 TitleText.Text = id;
 
+            _stagedItems = GetStagedStore(thisChatId);
+            foreach (var s in _stagedItems)
+            {
+                s.IsStaged = true;
+                if (!_messages.Contains(s))
+                    _messages.Insert(GetSpacerInsertIndex(), s);
+            }
+
             BuildUserNameCache();
             BuildUserImageCache();
+            RefreshMessageTimesAndAvatars();
             // 预热本地文件索引（LocalFileIndex.json），加载列表时即可判断「已下载」状态
             _ = CloudFileService.EnsureIndexLoadedAsync();
+        }
+
+        private List<Class_ChatMessage> GetStagedStore(string chatId)
+        {
+            var app = Application.Current as App;
+            if (app == null) return _stagedItems ?? new List<Class_ChatMessage>();
+            var key = (_currentUserId ?? "") + "|" + (chatId ?? "");
+            if (!app.StagedMessagesByChat.TryGetValue(key, out var list) || list == null)
+            {
+                list = new List<Class_ChatMessage>();
+                app.StagedMessagesByChat[key] = list;
+            }
+            return list;
+        }
+
+        /// <summary>正式消息的插入位置：始终位于所有暂存项与 spacer 之前。</summary>
+        private int GetNormalInsertIndex()
+        {
+            for (int i = 0; i < _messages.Count; i++)
+            {
+                if (_messages[i].IsStaged || ReferenceEquals(_messages[i], _spacerItem))
+                    return i;
+            }
+            return _messages.Count;
+        }
+
+        private int GetSpacerInsertIndex()
+        {
+            int idx = _messages.IndexOf(_spacerItem);
+            return idx >= 0 ? idx : _messages.Count;
         }
 
         public void RefreshChatContent()
@@ -87,6 +129,7 @@ namespace YunhaiUWP.Pages
                 if (!msg.IsSpacer)
                     UpdateMessageDisplay(msg);
             }
+            RefreshMessageTimesAndAvatars();
         }
 
         /// <summary>
@@ -110,7 +153,7 @@ namespace YunhaiUWP.Pages
             {
                 if (msg.MessageStatus == "deleted") continue;
                 if (_locallyDeletedIds.Contains(msg.MessageId ?? "")) continue;
-                var existing = _messages.FirstOrDefault(m => string.Equals(m.MessageId, msg.MessageId, StringComparison.OrdinalIgnoreCase));
+                var existing = _messages.FirstOrDefault(m => !m.IsStaged && string.Equals(m.MessageId, msg.MessageId, StringComparison.OrdinalIgnoreCase));
                 if (existing != null && existing.MessageStatus == "deleted") continue;
                 if (existing != null)
                 {
@@ -123,30 +166,30 @@ namespace YunhaiUWP.Pages
                 else
                 {
                     UpdateMessageDisplay(msg);
-                    int spacerIdx = _messages.IndexOf(_spacerItem);
-                    if (spacerIdx >= 0)
-                        _messages.Insert(spacerIdx, msg);
-                    else
-                        _messages.Add(msg);
+                    _messages.Insert(GetNormalInsertIndex(), msg);
                 }
             }
 
+            RefreshMessageTimesAndAvatars();
             ScrollToSpacer();
+            _ = ScrollToBottomAfterLayoutAsync();
 
             _ = MarkVisibleMessagesAsReadAsync();
         }
 
         public void LoadInitialMessages(List<Class_ChatMessage> msgs)
         {
-            if (msgs == null || msgs.Count == 0) return;
+            msgs = msgs ?? new List<Class_ChatMessage>();
+            _stagedItems = GetStagedStore(thisChatId);
             // 防御性排序：缓存顺序取决于历次拉取，新成员一次拿到大量历史消息时可能乱序，
             // 这里统一按时间戳升序，保证气泡从旧到新排列。
-            msgs = msgs.OrderBy(m => m.MessageSentUtc).ToList();
+            var ordered = msgs.OrderBy(m => m.MessageSentUtc).ToList();
             _isNearBottom = true;
             _messages.Clear();
-            ApplyNickNamesFromMessages(msgs);
-            foreach (var msg in msgs)
+            ApplyNickNamesFromMessages(ordered);
+            foreach (var msg in ordered)
             {
+                if (msg.IsStaged) continue; // 正式消息缓存不混放暂存项
                 if (msg.MessageStatus == "deleted")
                 {
                     // 本机删除过的消息：记入本实例过滤集合，防止接收循环把它重新推回来
@@ -158,19 +201,42 @@ namespace YunhaiUWP.Pages
                 UpdateMessageDisplay(msg);
                 _messages.Add(msg);
             }
+            // 暂存区始终处于列表最新位置（正式消息之后、spacer 之前）
+            foreach (var s in _stagedItems)
+            {
+                s.IsStaged = true;
+                _messages.Add(s);
+            }
             _messages.Add(_spacerItem);
+            RefreshMessageTimesAndAvatars();
             ScrollToSpacer();
+            _ = ScrollToBottomAfterLayoutAsync();
 
             _ = MarkVisibleMessagesAsReadAsync();
         }
 
-        public int TryGoBack() => 1;
+        public int TryGoBack()
+        {
+            // SideView 打开时先收起 SideView 并拦截本次返回，不关闭聊天页
+            if (SideViewHost.IsSideViewOpen)
+            {
+                _ = SideViewHost.CloseSideViewAsync();
+                return 0;
+            }
+            return 1;
+        }
+
+        
 
         public void SetActive(bool active)
         {
             _isActive = active;
             if (active)
+            {
+                SideView.Attach(SideViewHost);
+                RefreshMessageTimesAndAvatars();
                 _ = MarkVisibleMessagesAsReadAsync();
+            }
 
             if (thisChatInfo != null)
                 TitleText.Text = thisChatInfo.ChatName ?? thisChatId;
@@ -251,7 +317,7 @@ namespace YunhaiUWP.Pages
             if (msg.IsSpacer) return;
             msg.SenderName = GetSenderName(msg.FromUserId);
             msg.IsFromSelf = string.Equals(msg.FromUserId, _currentUserId, StringComparison.OrdinalIgnoreCase);
-            msg.ShowSenderName = !_isContactType;
+            msg.ShowSenderName = !_isContactType && !msg.IsFromSelf && msg.ShowAvatar;
             _userImageCache.TryGetValue(msg.FromUserId ?? "", out var img);
             msg.SenderImage = img;
 
@@ -279,7 +345,8 @@ namespace YunhaiUWP.Pages
                         break;
                     case "Photo":
                         msg.DisplayContent = "[图片]";
-                        _ = LoadPhotoImageAsync(msg);
+                        if (!(msg.IsStaged && msg.StagedLocalFile != null))
+                            _ = LoadPhotoImageAsync(msg);
                         break;
                     case "File":
                     case "Voice":
@@ -328,7 +395,91 @@ namespace YunhaiUWP.Pages
                 }
             }
 
-            msg.DisplayTime = FormatMessageTime(msg.MessageSentUtc);
+            if (!msg.IsStaged)
+                msg.DisplayTime = FormatMessageTime(msg.MessageSentUtc);
+        }
+
+        private static bool IsNormalBubbleForTimeGrouping(Class_ChatMessage m)
+        {
+            return m != null && !m.IsStaged && !m.IsSpacer && !m.IsFailedHint
+                   && !m.IsRecalled && !m.IsDeleted && !m.IsTickle;
+        }
+
+        private static bool IsTimeGroupingBoundary(Class_ChatMessage m)
+        {
+            // spacer / 暂存项 / 撤回提示 / 拍一拍 中断连续段；失败提示条不中断（遍历时跳过）
+            return m == null || m.IsStaged || m.IsSpacer || m.IsRecalled || m.IsDeleted || m.IsTickle;
+        }
+
+        private static bool SameLocalMinute(long utcA, long utcB)
+        {
+            try
+            {
+                var a = DateTimeOffset.FromUnixTimeSeconds(utcA).ToLocalTime();
+                var b = DateTimeOffset.FromUnixTimeSeconds(utcB).ToLocalTime();
+                return a.Year == b.Year && a.Month == b.Month && a.Day == b.Day
+                       && a.Hour == b.Hour && a.Minute == b.Minute;
+            }
+            catch { return false; }
+        }
+
+        /// <summary>
+        /// 统一刷新时间栏与头像：
+        /// 1) 暂存区只显示第一个头像；仅最后一条显示「暂存」，其余不显示时间；
+        /// 2) 正式消息中，同一人同一分钟的连续消息段，头像只显示在第一条，时间只显示在最后一条。
+        /// </summary>
+        private void RefreshMessageTimesAndAvatars()
+        {
+            Class_ChatMessage firstStaged = null;
+            Class_ChatMessage lastStaged = null;
+            foreach (var m in _messages)
+            {
+                if (m == null || !m.IsStaged) continue;
+                if (firstStaged == null) firstStaged = m;
+                lastStaged = m;
+            }
+            foreach (var m in _messages)
+            {
+                if (m == null || !m.IsStaged) continue;
+                m.ShowAvatar = ReferenceEquals(m, firstStaged);
+                m.ShowSenderName = false;
+                m.DisplayTime = ReferenceEquals(m, lastStaged) ? "暂存" : string.Empty;
+                m.ShowTime = ReferenceEquals(m, lastStaged);
+            }
+
+            // 正序遍历：与前一条正常气泡同一人同一分钟（且中间无撤回/拍一拍/暂存等边界）则隐藏头像 -> 头像留在段首
+            Class_ChatMessage prevNormal = null;
+            foreach (var cur in _messages)
+            {
+                if (cur == null) continue;
+                if (IsTimeGroupingBoundary(cur)) { prevNormal = null; continue; }
+                if (cur.IsFailedHint || !IsNormalBubbleForTimeGrouping(cur)) continue;
+
+                bool sameAsPrev = prevNormal != null
+                                  && string.Equals(cur.FromUserId ?? "", prevNormal.FromUserId ?? "", StringComparison.OrdinalIgnoreCase)
+                                  && SameLocalMinute(cur.MessageSentUtc, prevNormal.MessageSentUtc);
+                cur.ShowAvatar = !sameAsPrev;
+                // 对方昵称与头像同规则：只在连续段第一条显示（Contact 会话、自己气泡仍不显示）
+                cur.ShowSenderName = !_isContactType && !cur.IsFromSelf && cur.ShowAvatar;
+                prevNormal = cur;
+            }
+
+            // 倒序遍历：与后一条正常气泡同一人同一分钟（且中间无边界）则隐藏时间 -> 时间留在段尾
+            Class_ChatMessage nextNormal = null;
+            for (int i = _messages.Count - 1; i >= 0; i--)
+            {
+                var cur = _messages[i];
+                if (cur == null) continue;
+                if (IsTimeGroupingBoundary(cur)) { nextNormal = null; continue; }
+                if (cur.IsFailedHint || !IsNormalBubbleForTimeGrouping(cur)) continue;
+
+                bool sameAsNext = nextNormal != null
+                                  && string.Equals(cur.FromUserId ?? "", nextNormal.FromUserId ?? "", StringComparison.OrdinalIgnoreCase)
+                                  && SameLocalMinute(cur.MessageSentUtc, nextNormal.MessageSentUtc);
+                cur.ShowTime = !sameAsNext;
+                cur.DisplayTime = FormatMessageTime(cur.MessageSentUtc);
+                nextNormal = cur;
+            }
         }
 
         // 文件类消息：解析 JsonList、填展示属性，必要时补拉元数据
@@ -454,7 +605,7 @@ namespace YunhaiUWP.Pages
 
         private bool IsMessageUnreadForMe(Class_ChatMessage msg)
         {
-            if (msg.IsSpacer || msg.IsFailedHint || msg.MessageStatus == "recalled" || msg.MessageStatus == "deleted") return false;
+            if (msg.IsStaged || msg.IsSpacer || msg.IsFailedHint || msg.MessageStatus == "recalled" || msg.MessageStatus == "deleted") return false;
             if (string.Equals(msg.FromUserId, _currentUserId, StringComparison.OrdinalIgnoreCase)) return false;
             try
             {
@@ -475,7 +626,7 @@ namespace YunhaiUWP.Pages
 
         private async Task MarkVisibleMessagesAsReadAsync()
         {
-            if (!_isActive || ((FindScrollViewer(ChatContent_ListView) != null && FindScrollViewer(ChatContent_ListView).VerticalOffset <= FindScrollViewer(ChatContent_ListView).ScrollableHeight - 160))) return;
+            if (!_isActive || ((FindScrollViewer(ChatContent_ListView) != null && FindScrollViewer(ChatContent_ListView).VerticalOffset <= FindScrollViewer(ChatContent_ListView).ScrollableHeight - 320))) return;
             var unreadMsgs = _messages.Where(m => IsMessageUnreadForMe(m) && !_readMessageIds.Contains(m.MessageId)).ToList();
             if (unreadMsgs.Count == 0) return;
 
@@ -617,6 +768,21 @@ namespace YunhaiUWP.Pages
                 ChatContent_ListView.ScrollIntoView(_spacerItem);
         }
 
+        // 等列表完成一轮布局后再对齐底部（仍遵循当前是否接近底部 _isNearBottom，不强制拽回底部）
+        private async Task ScrollToBottomAfterLayoutAsync()
+        {
+            if (!_isNearBottom) return;
+            try
+            {
+                await Dispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Low, () =>
+                {
+                    if (_isNearBottom && _messages.Contains(_spacerItem))
+                        ChatContent_ListView.ScrollIntoView(_spacerItem, ScrollIntoViewAlignment.Leading);
+                });
+            }
+            catch { }
+        }
+
         private Class_ChatMessage FindMessageById(string messageId)
         {
             if (string.IsNullOrEmpty(messageId)) return null;
@@ -641,6 +807,11 @@ namespace YunhaiUWP.Pages
             var msgId = (sender as MenuFlyoutItem)?.Tag as string;
             var msg = FindMessageById(msgId);
             if (msg == null || msg.IsSpacer) return;
+            if (msg.IsStaged)
+            {
+                RemoveStagedItem(msg);
+                return;
+            }
             var success = await RecallMessageAsync(msg.MessageId);
             if (success)
             {
@@ -648,6 +819,7 @@ namespace YunhaiUWP.Pages
                 msg.DisplayContent = "";
                 msg.PhotoImage = null;
                 UpdateCachedMessageStatus(msg.MessageId, "recalled");
+                RefreshMessageTimesAndAvatars();
             }
             else
             {
@@ -677,6 +849,19 @@ namespace YunhaiUWP.Pages
             var msgId = (sender as MenuFlyoutItem)?.Tag as string;
             var msg = FindMessageById(msgId);
             if (msg == null || msg.IsSpacer) return;
+
+            if (msg.StagedLocalFile != null)
+            {
+                var stagedFile = msg.StagedLocalFile;
+                var stagedDp = new DataPackage();
+                stagedDp.SetStorageItems(new IStorageItem[] { stagedFile });
+                if (IsPhotoFile(stagedFile))
+                {
+                    try { stagedDp.SetBitmap(RandomAccessStreamReference.CreateFromFile(stagedFile)); } catch { }
+                }
+                Clipboard.SetContent(stagedDp);
+                return;
+            }
 
             // 图片/文件消息：把原始文件放进剪贴板（图片再额外提供位图），
             // 而不是复制 "[图片]" / "[文件]" 这类占位文本。
@@ -729,11 +914,7 @@ namespace YunhaiUWP.Pages
                 MessageStatus = success ? "sent" : "failed"
             };
             UpdateMessageDisplay(msg);
-            var spacerIdx = _messages.IndexOf(_spacerItem);
-            if (spacerIdx >= 0)
-                _messages.Insert(spacerIdx, msg);
-            else
-                _messages.Add(msg);
+            _messages.Insert(GetNormalInsertIndex(), msg);
             if (!success)
             {
                 var hint = new Class_ChatMessage
@@ -749,9 +930,11 @@ namespace YunhaiUWP.Pages
                 };
                 var hintIdx = _messages.IndexOf(msg);
                 if (hintIdx >= 0) _messages.Insert(hintIdx + 1, hint);
-                else { var si = _messages.IndexOf(_spacerItem); if (si >= 0) _messages.Insert(si, hint); else _messages.Add(hint); }
+                else _messages.Insert(GetNormalInsertIndex(), hint);
             }
+            RefreshMessageTimesAndAvatars();
             ScrollToSpacer();
+            _ = ScrollToBottomAfterLayoutAsync();
         }
 
         private async void MenuFlyout_RecallOther_Click(object sender, RoutedEventArgs e)
@@ -759,6 +942,11 @@ namespace YunhaiUWP.Pages
             var msgId = (sender as MenuFlyoutItem)?.Tag as string;
             var msg = FindMessageById(msgId);
             if (msg == null || msg.IsSpacer) return;
+            if (msg.IsStaged)
+            {
+                RemoveStagedItem(msg);
+                return;
+            }
             var success = await RecallMessageAsync(msg.MessageId);
             if (success)
             {
@@ -766,6 +954,7 @@ namespace YunhaiUWP.Pages
                 msg.DisplayContent = "";
                 msg.PhotoImage = null;
                 UpdateCachedMessageStatus(msg.MessageId, "recalled");
+                RefreshMessageTimesAndAvatars();
             }
         }
 
@@ -774,6 +963,12 @@ namespace YunhaiUWP.Pages
             var msgId = (sender as MenuFlyoutItem)?.Tag as string;
             var msg = FindMessageById(msgId);
             if (msg == null || msg.IsSpacer) return;
+            if (msg.IsStaged)
+            {
+                // 暂存项的撤回与删除同语义：仅本地移除，不弹框、不通知服务端、不写墓碑
+                RemoveStagedItem(msg);
+                return;
+            }
 
             var dlg = new ContentDialog
             {
@@ -787,6 +982,7 @@ namespace YunhaiUWP.Pages
 
             _locallyDeletedIds.Add(msg.MessageId ?? "");
             _messages.Remove(msg);
+            RefreshMessageTimesAndAvatars();
 
             // 纯客户端删除：把内存缓存中的该消息标记为 deleted 并写回本地 .dpapi，
             // 否则重启后（或页面重建、服务端推送时）消息会重新出现。不通知服务端。
@@ -799,69 +995,221 @@ namespace YunhaiUWP.Pages
             catch (Exception exDel) { Debug.WriteLine("Delete message persist error: " + exDel); }
         }
 
-        private async void Button_SendMessage_Click(Microsoft.UI.Xaml.Controls.SplitButton sender, Microsoft.UI.Xaml.Controls.SplitButtonClickEventArgs args)
+        // ===== 暂存区 =====
+        private void AddToStagedArea(Class_ChatMessage msg)
         {
-            await DoSendTextAsync();
-        }
-
-        private async Task DoSendTextAsync()
-        {
-            var text = TextBox_InputMessage.Text?.Trim();
-            if (string.IsNullOrEmpty(text)) return;
-            TextBox_InputMessage.Text = "";
-
-            var readMembers = JsonSerializer.Serialize(new List<string> { _currentUserId });
-            var optimisticMsg = new Class_ChatMessage
-            {
-                MessageId = Guid.NewGuid().ToString("D"),
-                MessageSentUtc = DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
-                FromUserId = _currentUserId,
-                ToChatGroupId = thisChatId,
-                MessageType = "Text",
-                MessageContentJson = text,
-                MessageStatus = "sent",
-                ReadMembers = readMembers
-            };
-            UpdateMessageDisplay(optimisticMsg);
-            int spacerIdx = _messages.IndexOf(_spacerItem);
-            if (spacerIdx >= 0)
-                _messages.Insert(spacerIdx, optimisticMsg);
-            else
-                _messages.Add(optimisticMsg);
+            if (msg == null) return;
+            msg.IsStaged = true;
+            if (!_stagedItems.Contains(msg)) _stagedItems.Add(msg);
+            if (!_messages.Contains(msg))
+                _messages.Insert(GetSpacerInsertIndex(), msg);
+            RefreshMessageTimesAndAvatars();
             _isNearBottom = true;
             ScrollToSpacer();
+        }
 
-            var (success, serverMsgId) = await SendMessageAsync("Text", text, optimisticMsg.MessageId, optimisticMsg.MessageSentUtc);
-            if (success && !string.IsNullOrEmpty(serverMsgId))
+        /// <summary>暂存项的撤回/删除共用：仅本地删除，不弹框、不发服务端请求、不改状态。</summary>
+        private void RemoveStagedItem(Class_ChatMessage msg)
+        {
+            if (msg == null) return;
+            _stagedItems.Remove(msg);
+            _messages.Remove(msg);
+            RefreshMessageTimesAndAvatars();
+        }
+
+        private async Task<Class_ChatMessage> BuildStagedFileItemAsync(StorageFile file, string messageType)
+        {
+            if (file == null) return null;
+            var props = await file.GetBasicPropertiesAsync();
+            var entry = new Class_FileInMessage
             {
-                optimisticMsg.MessageId = serverMsgId;
+                FileName = file.Name,
+                FileType = CloudFileService.GetExtension(file.Name, file.FileType),
+                FileSize = (long)props.Size,
+                FileId = string.Empty
+            };
+            var contentJson = CloudFileService.SerializeEntries(new List<Class_FileInMessage> { entry });
+            var msg = new Class_ChatMessage
+            {
+                MessageId = "__staged__" + Guid.NewGuid().ToString("N"),
+                FromUserId = _currentUserId,
+                ToChatGroupId = thisChatId,
+                MessageType = messageType,
+                MessageContentJson = contentJson,
+                MessageStatus = "sent",
+                ReadMembers = JsonSerializer.Serialize(new List<string> { _currentUserId }),
+                IsStaged = true,
+                StagedLocalFile = file,
+                FileEntries = new List<Class_FileInMessage> { entry }
+            };
+            UpdateMessageDisplay(msg);
+            if (string.Equals(messageType, "Photo", StringComparison.OrdinalIgnoreCase))
+            {
+                try { await SetPhotoFromFileAsync(msg, file); } catch { }
             }
-            else if (!success)
+            return msg;
+        }
+
+        private async void Button_SendMessage_Click(Microsoft.UI.Xaml.Controls.SplitButton sender, Microsoft.UI.Xaml.Controls.SplitButtonClickEventArgs args)
+        {
+            await FlushAndSendAsync();
+        }
+
+        /// <summary>点「发送」/ Enter：先按顺序发送暂存区（时间取发送时），最后发送输入框内的文字。</summary>
+        private async Task FlushAndSendAsync()
+        {
+            if (_isSendingBatch) return;
+            _isSendingBatch = true;
+            try
             {
-                optimisticMsg.MessageStatus = "failed";
-                var hint = new Class_ChatMessage
+                // 点击瞬间捕获并清空输入框，避免暂存文件上传期间新输入的文字被误发
+                var pendingText = TextBox_InputMessage.Text?.Trim();
+                if (!string.IsNullOrEmpty(pendingText))
+                    TextBox_InputMessage.Text = "";
+
+                // 1. 先发送暂存区内容
+                var snapshot = _stagedItems.ToList();
+                foreach (var staged in snapshot)
                 {
-                    MessageId = "__failed__" + optimisticMsg.MessageId,
-                    MessageSentUtc = optimisticMsg.MessageSentUtc,
-                    FromUserId = _currentUserId,
-                    ToChatGroupId = thisChatId,
-                    MessageType = "Text",
-                    MessageContentJson = "",
-                    MessageStatus = "failed",
-                    IsFailedHint = true
-                };
-                var hintIdx = _messages.IndexOf(optimisticMsg);
-                if (hintIdx >= 0)
-                {
-                    _messages.Insert(hintIdx + 1, hint);
+                    _stagedItems.Remove(staged);
+                    try { await SendStagedItemNowAsync(staged); }
+                    catch (Exception exItem)
+                    {
+                        Debug.WriteLine("Flush staged item error: " + exItem);
+                        AddFailedHint(staged);
+                    }
+                    ScrollToSpacer();
+                    await ScrollToBottomAfterLayoutAsync();
                 }
+                RefreshMessageTimesAndAvatars();
+
+                // 2. 最后发送文本框内的文字
+                if (!string.IsNullOrEmpty(pendingText))
+                {
+                    var textItem = new Class_ChatMessage
+                    {
+                        MessageType = "Text",
+                        MessageContentJson = pendingText
+                    };
+                    try { await SendStagedItemNowAsync(textItem); }
+                    catch (Exception exText)
+                    {
+                        Debug.WriteLine("Flush input text error: " + exText);
+                        AddFailedHint(textItem);
+                    }
+                    ScrollToSpacer();
+                    await ScrollToBottomAfterLayoutAsync();
+                }
+            }
+            finally
+            {
+                _isSendingBatch = false;
+                RefreshMessageTimesAndAvatars();
+                ScrollToSpacer();
+                await ScrollToBottomAfterLayoutAsync();
+            }
+        }
+
+        /// <summary>把一条待发送项转成正式乐观消息发出；本地文件先上传再 send，时间戳取发送时刻。</summary>
+        private async Task SendStagedItemNowAsync(Class_ChatMessage item)
+        {
+            if (item == null) return;
+            item.MessageId = Guid.NewGuid().ToString("D");
+            item.MessageSentUtc = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            item.FromUserId = _currentUserId;
+            item.ToChatGroupId = thisChatId;
+            item.MessageStatus = "sent";
+            item.ReadMembers = JsonSerializer.Serialize(new List<string> { _currentUserId });
+            item.IsStaged = false;
+            var localFile = item.StagedLocalFile;
+            item.StagedLocalFile = null;
+
+            // 若该项原本作为暂存项在列表中，先从原位置移除再插入正式区，避免同一引用重复出现在列表里
+            _messages.Remove(item);
+            UpdateMessageDisplay(item);
+            _messages.Insert(GetNormalInsertIndex(), item);
+            RefreshMessageTimesAndAvatars();
+            ScrollToSpacer();
+            _ = ScrollToBottomAfterLayoutAsync();
+
+            // 文本等非文件类消息直接发送
+            if (localFile == null)
+            {
+                var type = string.IsNullOrEmpty(item.MessageType) ? "Text" : item.MessageType;
+                var (okText, serverTextId) = await SendMessageAsync(type, item.MessageContentJson ?? "", item.MessageId, item.MessageSentUtc);
+                if (okText && !string.IsNullOrEmpty(serverTextId))
+                    item.MessageId = serverTextId;
                 else
-                {
-                    var si = _messages.IndexOf(_spacerItem);
-                    if (si >= 0) _messages.Insert(si, hint);
-                    else _messages.Add(hint);
-                }
+                    AddFailedHint(item);
+                RefreshMessageTimesAndAvatars();
+                return;
             }
+
+            try
+            {
+                var props = await localFile.GetBasicPropertiesAsync();
+                var entry = new Class_FileInMessage
+                {
+                    FileName = localFile.Name,
+                    FileType = CloudFileService.GetExtension(localFile.Name, localFile.FileType),
+                    FileSize = (long)props.Size,
+                    FileId = string.Empty
+                };
+
+                var (prepOk, fileId) = await CloudFileService.PrepareUploadAsync(entry.FileName, entry.FileType, entry.FileSize);
+                if (!prepOk || string.IsNullOrEmpty(fileId))
+                {
+                    AddFailedHint(item);
+                    RefreshMessageTimesAndAvatars();
+                    return;
+                }
+
+                entry.FileId = fileId;
+                item.FileEntries = new List<Class_FileInMessage> { entry };
+                item.FileId = fileId;
+                CloudFileService.RegisterLocalFile(fileId, localFile);
+                var contentJson = CloudFileService.SerializeEntries(new List<Class_FileInMessage> { entry });
+                item.MessageContentJson = contentJson;
+
+                // 文件类气泡有进度条，上传期间展示进度；图片气泡无进度条，仅后台上报
+                if (item.IsFileType)
+                {
+                    item.IsUploading = true;
+                    item.UploadProgress = 0;
+                }
+
+                var progress = new Progress<double>(p => item.UploadProgress = p);
+                var (uploadOk, _) = await CloudFileService.UploadAsync(localFile, fileId, progress);
+                item.IsUploading = false;
+                if (!uploadOk)
+                {
+                    AddFailedHint(item);
+                    RefreshMessageTimesAndAvatars();
+                    return;
+                }
+
+                await CloudFileService.SetDownloadRecordAsync(fileId, localFile, entry.FileSize);
+                if (item.IsFileType) item.IsFileDownloaded = true;
+
+                var (success, serverMsgId) = await SendMessageAsync(item.MessageType, contentJson, item.MessageId, item.MessageSentUtc);
+                if (success && !string.IsNullOrEmpty(serverMsgId))
+                    item.MessageId = serverMsgId;
+                else
+                    AddFailedHint(item);
+            }
+            catch (OperationCanceledException)
+            {
+                // 用户取消上传：移除乐观消息，不标记失败
+                item.IsUploading = false;
+                _messages.Remove(item);
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("SendStagedItemNowAsync file error: " + ex);
+                item.IsUploading = false;
+                AddFailedHint(item);
+            }
+            RefreshMessageTimesAndAvatars();
         }
 
         private async void Button_SendPhoto_Click(object sender, RoutedEventArgs e)
@@ -871,10 +1219,20 @@ namespace YunhaiUWP.Pages
             picker.ViewMode = PickerViewMode.Thumbnail;
             foreach (var ext in PhotoExtensions) picker.FileTypeFilter.Add(ext);
 
-            StorageFile file = null;
-            try { file = await picker.PickSingleFileAsync(); } catch { return; }
-            if (file == null) return;
-            await SendFileMessageAsync(file, "Photo");
+            IReadOnlyList<StorageFile> files = null;
+            try { files = await picker.PickMultipleFilesAsync(); } catch { return; }
+            if (files == null || files.Count == 0) return;
+
+            foreach (var file in files)
+            {
+                if (file == null) continue;
+                try
+                {
+                    var item = await BuildStagedFileItemAsync(file, "Photo");
+                    if (item != null) AddToStagedArea(item);
+                }
+                catch (Exception ex) { Debug.WriteLine("Stage photo error: " + ex); }
+            }
         }
 
         private async void Button_SendFile_Click(object sender, RoutedEventArgs e)
@@ -884,118 +1242,47 @@ namespace YunhaiUWP.Pages
             picker.ViewMode = PickerViewMode.List;
             picker.FileTypeFilter.Add("*");
 
-            StorageFile file = null;
-            try { file = await picker.PickSingleFileAsync(); } catch { return; }
-            if (file == null) return;
-            await SendFileMessageAsync(file, "File");
-        }
+            IReadOnlyList<StorageFile> files = null;
+            try { files = await picker.PickMultipleFilesAsync(); } catch { return; }
+            if (files == null || files.Count == 0) return;
 
-        // 统一流程：prepareUploadFile -> 流式 uploadFile -> 发送 JsonList 格式消息
-        private async Task SendFileMessageAsync(StorageFile file, string messageType)
-        {
-            Class_ChatMessage optimisticMsg = null;
-            try
+            foreach (var file in files)
             {
-                var props = await file.GetBasicPropertiesAsync();
-                var entry = new Class_FileInMessage
+                if (file == null) continue;
+                try
                 {
-                    FileName = file.Name,
-                    FileType = CloudFileService.GetExtension(file.Name, file.FileType),
-                    FileSize = (long)props.Size,
-                    FileId = string.Empty
-                };
-
-                var (prepOk, fileId) = await CloudFileService.PrepareUploadAsync(entry.FileName, entry.FileType, entry.FileSize);
-                if (!prepOk || string.IsNullOrEmpty(fileId)) return;
-
-                entry.FileId = fileId;
-                // 只缓存 StorageFile 引用（不读整文件、不生成 Base64），乐观图片可直接从本地流预览
-                CloudFileService.RegisterLocalFile(fileId, file);
-                var contentJson = CloudFileService.SerializeEntries(new List<Class_FileInMessage> { entry });
-
-                optimisticMsg = new Class_ChatMessage
-                {
-                    MessageId = Guid.NewGuid().ToString("D"),
-                    MessageSentUtc = DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
-                    FromUserId = _currentUserId,
-                    ToChatGroupId = thisChatId,
-                    MessageType = messageType,
-                    MessageContentJson = contentJson,
-                    MessageStatus = "sent",
-                    ReadMembers = JsonSerializer.Serialize(new List<string> { _currentUserId })
-                };
-                UpdateMessageDisplay(optimisticMsg);
-                // 文件类气泡有进度条，上传期间展示进度；图片气泡无进度条，仅后台上报
-                if (optimisticMsg.IsFileType)
-                {
-                    optimisticMsg.IsUploading = true;
-                    optimisticMsg.UploadProgress = 0;
+                    var item = await BuildStagedFileItemAsync(file, "File");
+                    if (item != null) AddToStagedArea(item);
                 }
-                int spacerIdx = _messages.IndexOf(_spacerItem);
-                if (spacerIdx >= 0) _messages.Insert(spacerIdx, optimisticMsg);
-                else _messages.Add(optimisticMsg);
-                _isNearBottom = true;
-                ScrollToSpacer();
-
-                var progress = new Progress<double>(p => optimisticMsg.UploadProgress = p);
-                var (uploadOk, _) = await CloudFileService.UploadAsync(file, fileId, progress);
-                optimisticMsg.IsUploading = false;
-                if (!uploadOk) { AddFailedHint(optimisticMsg); return; }
-
-                // 发送者本人已持有原始文件：写入本地索引（Source=upload，指向原位置），
-                // 其气泡可直接「打开所在文件夹」；原文件被删时自动回退为「未下载」，
-                // 点「重新下载」从服务端重新下载，并把索引更新到 DownloadedFiles 新位置
-                await CloudFileService.SetDownloadRecordAsync(fileId, file, entry.FileSize);
-                if (optimisticMsg.IsFileType) optimisticMsg.IsFileDownloaded = true;
-
-                var (success, serverMsgId) = await SendMessageAsync(messageType, contentJson, optimisticMsg.MessageId, optimisticMsg.MessageSentUtc);
-                if (success && !string.IsNullOrEmpty(serverMsgId))
-                    optimisticMsg.MessageId = serverMsgId;
-                else
-                    AddFailedHint(optimisticMsg);
-            }
-            catch (OperationCanceledException)
-            {
-                // 用户取消上传：移除乐观消息，不标记失败
-                if (optimisticMsg != null)
-                {
-                    optimisticMsg.IsUploading = false;
-                    _messages.Remove(optimisticMsg);
-                }
-            }
-            catch (Exception ex)
-            {
-                Debug.WriteLine("SendFileMessageAsync error: " + ex);
-                if (optimisticMsg != null)
-                {
-                    optimisticMsg.IsUploading = false;
-                    AddFailedHint(optimisticMsg);
-                }
+                catch (Exception ex) { Debug.WriteLine("Stage file error: " + ex); }
             }
         }
 
         private void AddFailedHint(Class_ChatMessage optimisticMsg)
         {
+            if (optimisticMsg == null) return;
             optimisticMsg.MessageStatus = "failed";
-            var hint = new Class_ChatMessage
+            string hintId = "__failed__" + optimisticMsg.MessageId;
+            if (!_messages.Any(m => m.IsFailedHint && string.Equals(m.MessageId, hintId, StringComparison.OrdinalIgnoreCase)))
             {
-                MessageId = "__failed__" + optimisticMsg.MessageId,
-                MessageSentUtc = optimisticMsg.MessageSentUtc,
-                FromUserId = _currentUserId,
-                ToChatGroupId = thisChatId,
-                MessageType = optimisticMsg.MessageType,
-                MessageContentJson = "",
-                MessageStatus = "failed",
-                IsFailedHint = true
-            };
-            var hintIdx = _messages.IndexOf(optimisticMsg);
-            if (hintIdx >= 0) _messages.Insert(hintIdx + 1, hint);
-            else
-            {
-                var si = _messages.IndexOf(_spacerItem);
-                if (si >= 0) _messages.Insert(si, hint);
-                else _messages.Add(hint);
+                var hint = new Class_ChatMessage
+                {
+                    MessageId = hintId,
+                    MessageSentUtc = optimisticMsg.MessageSentUtc,
+                    FromUserId = _currentUserId,
+                    ToChatGroupId = thisChatId,
+                    MessageType = optimisticMsg.MessageType,
+                    MessageContentJson = "",
+                    MessageStatus = "failed",
+                    IsFailedHint = true
+                };
+                var hintIdx = _messages.IndexOf(optimisticMsg);
+                if (hintIdx >= 0) _messages.Insert(hintIdx + 1, hint);
+                else _messages.Insert(GetNormalInsertIndex(), hint);
             }
+            RefreshMessageTimesAndAvatars();
+            ScrollToSpacer();
+            _ = ScrollToBottomAfterLayoutAsync();
         }
 
         // 文件气泡菜单（Button.Flyout 左键弹出）：下载 / 打开文件夹 / 重新下载。
@@ -1059,8 +1346,8 @@ namespace YunhaiUWP.Pages
         }
 
         // ===== 拖拽 =====
-        // 外部文件拖入消息列表 / 输入框 / 加号按钮：仅取第一个文件；
-        // 扩展名命中「图片」选择框的类型就按图片消息发送，其余按文件消息发送
+        // 外部文件拖入消息列表 / 输入框 / 加号按钮：多文件按顺序全部放入暂存区；
+        // 扩展名命中「图片」选择框的类型暂存为图片，其余暂存为文件
         private void ChatFile_DragOver(object sender, DragEventArgs e)
         {
             e.AcceptedOperation = DataPackageOperation.Copy;
@@ -1070,18 +1357,30 @@ namespace YunhaiUWP.Pages
         private async void ChatFile_Drop(object sender, DragEventArgs e)
         {
             e.Handled = true;
+            var deferral = e.GetDeferral();
             try
             {
                 if (!e.DataView.Contains(StandardDataFormats.StorageItems)) return;
                 var items = await e.DataView.GetStorageItemsAsync();
-                var file = items?.OfType<StorageFile>().FirstOrDefault();
-                if (file == null) return;
-                await SendFileMessageAsync(file, IsPhotoFile(file) ? "Photo" : "File");
+                var files = items?.OfType<StorageFile>().ToList();
+                if (files == null || files.Count == 0) return;
+
+                foreach (var file in files)
+                {
+                    if (file == null) continue;
+                    try
+                    {
+                        var item = await BuildStagedFileItemAsync(file, IsPhotoFile(file) ? "Photo" : "File");
+                        if (item != null) AddToStagedArea(item);
+                    }
+                    catch (Exception exFile) { Debug.WriteLine("Stage dropped file error: " + exFile); }
+                }
             }
             catch (Exception ex) { Debug.WriteLine("ChatFile_Drop error: " + ex); }
+            finally { deferral.Complete(); }
         }
 
-        // 文件/图片气泡按钮拖出：提供源文件（内存缓存 -> 索引/FAL -> 失败则不提供）
+        // 文件/图片气泡按钮拖出：提供源文件（暂存本地文件 -> 内存缓存 -> 索引/FAL -> 失败则不提供）
         private async void Bubble_DragStarting(UIElement sender, DragStartingEventArgs args)
         {
             var deferral = args.GetDeferral();
@@ -1089,9 +1388,14 @@ namespace YunhaiUWP.Pages
             {
                 var msgId = (sender as FrameworkElement)?.Tag as string;
                 var msg = _messages.FirstOrDefault(m => string.Equals(m.MessageId, msgId, StringComparison.OrdinalIgnoreCase));
-                var fileId = msg?.FileEntries?.FirstOrDefault()?.FileId;
-                if (string.IsNullOrEmpty(fileId)) return;
-                var file = CloudFileService.GetLocalFile(fileId) ?? await CloudFileService.GetDownloadedFileAsync(fileId);
+                if (msg == null) return;
+                var file = msg.StagedLocalFile;
+                if (file == null)
+                {
+                    var fileId = msg.FileEntries?.FirstOrDefault()?.FileId;
+                    if (string.IsNullOrEmpty(fileId)) return;
+                    file = CloudFileService.GetLocalFile(fileId) ?? await CloudFileService.GetDownloadedFileAsync(fileId);
+                }
                 if (file == null) return;
                 args.Data.SetStorageItems(new IStorageItem[] { file });
                 args.AllowedOperations = DataPackageOperation.Copy;
@@ -1109,7 +1413,9 @@ namespace YunhaiUWP.Pages
                 var ShiftDown = Window.Current.CoreWindow.GetKeyState(Windows.System.VirtualKey.Shift).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
                 if (ControlDown)
                 {
-                    //暂存发送
+                    // Ctrl+Enter：暂存发送（把当前输入框内容放入暂存区）
+                    e.Handled = true;
+                    StageInputText();
                 }
                 else if(ShiftDown)
                 {
@@ -1120,7 +1426,7 @@ namespace YunhaiUWP.Pages
                 else
                 {
                     e.Handled = true;
-                    _ = DoSendTextAsync();
+                    _ = FlushAndSendAsync();
                 }
             }
         }
@@ -1139,7 +1445,6 @@ namespace YunhaiUWP.Pages
         {
             var sv = sender as ScrollViewer;
             if (sv == null) return;
-            //Trace.WriteLine(sv.VerticalOffset);
             _isNearBottom = sv.VerticalOffset >= sv.ScrollableHeight - 160;
         }
 
@@ -1159,13 +1464,40 @@ namespace YunhaiUWP.Pages
         private void ChatContent_ListView_ItemClick(object sender, ItemClickEventArgs e) { }
         private async void MoreButton_Click(object sender, RoutedEventArgs e)
         {
-            var rootFrame = Window.Current.Content as Frame;
-            var mainPage = rootFrame?.Content as MainPage;
-            var mainFrame = mainPage?.FindName("MainFrame") as Frame;
-            var navPage = mainFrame?.Content as Pages.NavPage;
-            await navPage?.ShowSheetAsync(typeof(EditPages.ChatGroupSettingsView), thisChatId);
+            SideView.Attach(SideViewHost);
+            if (SideViewHost.IsSideViewOpen)
+            {
+                await SideViewHost.CloseSideViewAsync();
+                return;
+            }
+            await SideView.ShowSideViewAsync(typeof(EditPages.ChatGroupSideDetailView), thisChatId, topMargin: 85, showCloseButton: false, goBackAfterClose: false);
         }
-        private void Button_DelaySend_Click(object sender, RoutedEventArgs e) { }
+        private void Button_DelaySend_Click(object sender, RoutedEventArgs e)
+        {
+            // 「暂存发送」：把当前输入框里的消息放入暂存区，不立即发送
+            StageInputText();
+        }
+
+        private void StageInputText()
+        {
+            var text = TextBox_InputMessage.Text?.Trim();
+            if (string.IsNullOrEmpty(text)) return;
+            TextBox_InputMessage.Text = "";
+
+            var msg = new Class_ChatMessage
+            {
+                MessageId = "__staged__" + Guid.NewGuid().ToString("N"),
+                FromUserId = _currentUserId,
+                ToChatGroupId = thisChatId,
+                MessageType = "Text",
+                MessageContentJson = text,
+                MessageStatus = "sent",
+                ReadMembers = JsonSerializer.Serialize(new List<string> { _currentUserId }),
+                IsStaged = true
+            };
+            UpdateMessageDisplay(msg);
+            AddToStagedArea(msg);
+        }
         private void Button_DynamicFontSize_Click(object sender, RoutedEventArgs e) { }
 
         private void ChatContent_ListView_SizeChanged(object sender, SizeChangedEventArgs e)

@@ -8,6 +8,7 @@
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     mc:Ignorable="d"
     xmlns:muxc="using:Microsoft.UI.Xaml.Controls"
+    xmlns:fs="using:YunhaiUWP.FluentSheet"
     SizeChanged="Page_SizeChanged">
 
     <Page.Resources>
@@ -58,7 +59,7 @@
             </ListView.ItemContainerTransitions>
             <ListView.ItemTemplate>
                 <DataTemplate x:DataType="local:Class_ChatMessage">
-                    <Grid Padding="20,4,20,4" MaxHeight="600">
+                    <Grid Padding="20,0,20,0" MaxHeight="600">
 
                         <!-- Spacer: 底部常驻项，用于抬高底部内容 -->
                         <Grid Height="60" Visibility="{x:Bind IsSpacer, Converter={StaticResource BoolToVis}, Mode=OneWay}" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" />
@@ -126,9 +127,9 @@
 
                                         <!--单图片之容器-->
                                         <Grid VerticalAlignment="Stretch"  HorizontalAlignment="Stretch" Visibility="{x:Bind IsPhotoType, Converter={StaticResource BoolToVis}, Mode=OneWay}" Background="Transparent" Tag="{x:Bind MessageId}" CanDrag="True" DragStarting="Bubble_DragStarting">
-                                            <StackPanel Orientation="Horizontal" Margin="12,8,12,10">
+                                            <StackPanel Orientation="Horizontal" Margin="0">
 
-                                                <Grid BorderThickness="0" MinWidth="60" MaxWidth="240"  MaxHeight="320" MinHeight="60" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,8,0">
+                                                <Grid BorderThickness="0" MinWidth="60" CornerRadius="8" MaxWidth="240"  MaxHeight="320" MinHeight="60" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,0,0">
                                                     <Image Source="{x:Bind PhotoImage, Mode=OneWay}" Stretch="Uniform" />
                                                 </Grid>
 
@@ -278,7 +279,9 @@
                                           CornerRadius="20"
                                           HorizontalAlignment="Left"
                                           VerticalAlignment="Top"
-                                          Margin="0,2,0,2">
+                                          Margin="0,2,0,2"
+                                          Opacity="{x:Bind AvatarOpacity, Mode=OneWay}"
+                                          IsHitTestVisible="{x:Bind ShowAvatar, Mode=OneWay}">
                                         <Image Source="{x:Bind SenderImage, Mode=OneWay}"
                                                Stretch="UniformToFill"
                                                HorizontalAlignment="Center"
@@ -300,8 +303,9 @@
                                         FontSize="12"
                                         Opacity="0.5"
                                         HorizontalAlignment="Right"
-                                        Margin="0,0,52,0"
-                                        FontFamily="HarmonyOS Sans SC" />
+                                        Margin="0,0,52,8"
+                                        FontFamily="HarmonyOS Sans SC"
+                                        Visibility="{x:Bind ShowTime, Converter={StaticResource BoolToVis}, Mode=OneWay}" />
                          </StackPanel>
 
                          <!-- 左侧 对方 /-->
@@ -315,7 +319,9 @@
                                            CornerRadius="20"
                                            HorizontalAlignment="Left"
                                            VerticalAlignment="Top"
-                                           Margin="0,2,0,2">
+                                           Margin="0,2,0,2"
+                                           Opacity="{x:Bind AvatarOpacity, Mode=OneWay}"
+                                           IsHitTestVisible="{x:Bind ShowAvatar, Mode=OneWay}">
                                          <Image Source="{x:Bind SenderImage, Mode=OneWay}"
                                                 Stretch="UniformToFill"
                                                 HorizontalAlignment="Center"
@@ -332,6 +338,7 @@
                                     </Grid>
                                 </StackPanel>
                                 <StackPanel VerticalAlignment="Center">
+
 
                                     <TextBlock Text="{x:Bind SenderName, Mode=OneWay}"
                                                FontSize="12"
@@ -392,9 +399,9 @@
 
                                         <!--单图片之容器-->
                                         <Grid VerticalAlignment="Stretch"  HorizontalAlignment="Stretch" Visibility="{x:Bind IsPhotoType, Converter={StaticResource BoolToVis}, Mode=OneWay}" Background="Transparent" Tag="{x:Bind MessageId}" CanDrag="True" DragStarting="Bubble_DragStarting">
-                                            <StackPanel Orientation="Horizontal" Margin="12,8,12,10">
+                                            <StackPanel Orientation="Horizontal" Margin="0">
 
-                                                <Grid BorderThickness="0" MinWidth="60" MaxWidth="240"  MaxHeight="320" MinHeight="60" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,8,0">
+                                                <Grid BorderThickness="0" CornerRadius="8" MinWidth="60" MaxWidth="240"  MaxHeight="320" MinHeight="60" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,0,0">
                                                     <Image Source="{x:Bind PhotoImage, Mode=OneWay}" Stretch="Uniform" />
                                                 </Grid>
 
@@ -537,13 +544,15 @@
                                        FontSize="12"
                                        Opacity="0.5"
                                        HorizontalAlignment="Left"
-                                       Margin="52,0,0,0"
-                                       FontFamily="HarmonyOS Sans SC"/>
+                                       Margin="52,0,0,8"
+                                       FontFamily="HarmonyOS Sans SC"
+                                       Visibility="{x:Bind ShowTime, Converter={StaticResource BoolToVis}, Mode=OneWay}"/>
                         </StackPanel>
 
                          <TextBlock Text="{x:Bind RecalledText, Mode=OneWay}"
                                     FontSize="14"
                                     Opacity="0.5"
+                                    Margin="0,0,0,8"
                                     HorizontalAlignment="Center"
                                     FontFamily="HarmonyOS Sans SC"
                                     Visibility="{x:Bind IsRecalled, Converter={StaticResource BoolToVis}, Mode=OneWay}"/>
@@ -551,6 +560,7 @@
                          <TextBlock Text="{x:Bind TickleText, Mode=OneWay}"
                                     FontSize="14"
                                     Opacity="0.5"
+                                    Margin="0,0,0,8"
                                     HorizontalAlignment="Center"
                                     FontFamily="HarmonyOS Sans SC"
                                     Visibility="{x:Bind IsTickle, Converter={StaticResource BoolToVis}, Mode=OneWay}"/>
@@ -656,6 +666,9 @@
                     Height="1"
                     Margin="0,0,0,0"/>
         </Grid>
+        <fs:SideViewHost x:Name="SideViewHost"
+                         HorizontalAlignment="Stretch"
+                         VerticalAlignment="Stretch"/>
 
         <Grid Margin="0,-1,0,0"
               Height="86"
@@ -695,11 +708,5 @@
                     Margin="0,0,0,0"/>
         </Grid>
 
-        <ProgressRing Name="LoadingRing"
-                      IsActive="False"
-                      HorizontalAlignment="Center"
-                      VerticalAlignment="Center"
-                      Width="40"
-                      Height="40"/>
     </Grid>
 </Page>

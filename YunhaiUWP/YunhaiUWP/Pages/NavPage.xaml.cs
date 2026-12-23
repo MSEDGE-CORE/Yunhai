@@ -2876,20 +2876,20 @@ namespace YunhaiUWP.Pages
                 {
                     currentContent.GoBack();
                 }
-                else if (currentContent.Content.GetType() == typeof(ChatContentView) && (currentContent.Content as ChatContentView).TryGoBack() == 1)
+                else if (currentContent.Content is ChatContentView chatView)
                 {
-                    (currentContent.Content as ChatContentView)?.SetActive(false);
-                    ContentContainer.Children.RemoveAt(0);
+                    // 返回 1 才关闭聊天页；返回 0 表示已由内部（如 SideView）消费本次返回
+                    if (chatView.TryGoBack() == 1)
+                    {
+                        chatView.SetActive(false);
+                        ContentContainer.Children.RemoveAt(0);
+                    }
                 }
                 else
                 {
-
-                    if (currentContent.GetType() != typeof(ChatContentView))
-                    {
-                        (currentContent.Content as ChatContentView)?.SetActive(false);
-                        ContentContainer.Children.RemoveAt(0);
-                        currentContent = null;
-                    }
+                    (currentContent.Content as ChatContentView)?.SetActive(false);
+                    ContentContainer.Children.RemoveAt(0);
+                    currentContent = null;
                 }
                 RefreshNavMainListGridVisibility();
             }
