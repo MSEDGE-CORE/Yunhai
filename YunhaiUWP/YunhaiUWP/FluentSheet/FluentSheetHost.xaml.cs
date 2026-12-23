@@ -341,15 +341,23 @@ namespace YunhaiUWP.FluentSheet
         {
             _sheetInitialMouseY = e.Position.Y;
             _sheetInitialOffsetY = GridForSheetTranslate.Y;
+            if (HideSheetStory.GetCurrentState() == ClockState.Active)
+            {
+                return;
+            }
             ShowSheetStory.Begin();
-            HideSheetStory.Begin();
+            //HideSheetStory.Begin();
         }
 
         private void SheetCommandBar_ManipulationDelta(object sender, ManipulationDeltaRoutedEventArgs e)
         {
+            if (HideSheetStory.GetCurrentState() == ClockState.Active)
+            {
+                return;
+            }
             ShowSheetStory.Begin();
             ShowSheetStory.Stop();
-            HideSheetStory.Stop();
+            //HideSheetStory.Stop();
             GridForSheetBlackBoard.Opacity = 0.4;
             var deltaY = e.Position.Y - _sheetInitialMouseY;
 
@@ -371,6 +379,11 @@ namespace YunhaiUWP.FluentSheet
 
         private async void SheetCommandBar_ManipulationCompleted(object sender, ManipulationCompletedRoutedEventArgs e)
         {
+            if (HideSheetStory.GetCurrentState() == ClockState.Active)
+            {
+                return;
+            }
+
             // 需要确认的 sheet 不允许手势下滑关闭，直接回弹
             if (Sheet.ConfirmBeforeClose)
             {

@@ -627,20 +627,20 @@
                                   Margin="4,6,0,6"/>
                         <muxc:SplitButton.Flyout>
                             <MenuFlyout>
+                                <MenuFlyoutItem Text="换行"
+                                                Name="Button_Return"
+                                                Click="Button_Return_Click">
+                                    <MenuFlyoutItem.Icon>
+                                        <FontIcon FontFamily="Segoe Fluent Icons"
+                                                  Glyph="&#xE751;"/>
+                                    </MenuFlyoutItem.Icon>
+                                </MenuFlyoutItem>
                                 <MenuFlyoutItem Text="暂存发送"
                                                 Name="Button_DelaySend"
                                                 Click="Button_DelaySend_Click">
                                     <MenuFlyoutItem.Icon>
                                         <FontIcon FontFamily="Segoe Fluent Icons"
                                                   Glyph="&#xE74A;"/>
-                                    </MenuFlyoutItem.Icon>
-                                </MenuFlyoutItem>
-                                <MenuFlyoutItem Text="动态字号"
-                                                Name="Button_DynamicFontSize"
-                                                Click="Button_DynamicFontSize_Click">
-                                    <MenuFlyoutItem.Icon>
-                                        <FontIcon FontFamily="Segoe Fluent Icons"
-                                                  Glyph="&#xE1C8;"/>
                                     </MenuFlyoutItem.Icon>
                                 </MenuFlyoutItem>
                             </MenuFlyout>

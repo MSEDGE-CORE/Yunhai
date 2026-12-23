@@ -1106,15 +1106,21 @@ namespace YunhaiUWP.Pages
             if (e.Key == Windows.System.VirtualKey.Enter)
             {
                 var ControlDown = Window.Current.CoreWindow.GetKeyState(Windows.System.VirtualKey.Control).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
-                if (!ControlDown)
+                var ShiftDown = Window.Current.CoreWindow.GetKeyState(Windows.System.VirtualKey.Shift).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
+                if (ControlDown)
+                {
+                    //暂存发送
+                }
+                else if(ShiftDown)
                 {
                     e.Handled = true;
-                    _ = DoSendTextAsync();
+                    TextBox_InputMessage.Text += "\n";
+                    TextBox_InputMessage.Select(TextBox_InputMessage.Text.Length, 0);
                 }
                 else
                 {
-                    TextBox_InputMessage.Text += "\n";
-                    TextBox_InputMessage.Select(TextBox_InputMessage.Text.Length,0);
+                    e.Handled = true;
+                    _ = DoSendTextAsync();
                 }
             }
         }
@@ -1175,6 +1181,12 @@ namespace YunhaiUWP.Pages
         private void Page_SizeChanged(object sender, SizeChangedEventArgs e)
         {
             double WindowWidth = Window.Current.Bounds.Width;
+        }
+
+        private void Button_Return_Click(object sender, RoutedEventArgs e)
+        {
+            TextBox_InputMessage.Text += "\n";
+            TextBox_InputMessage.Select(TextBox_InputMessage.Text.Length, 0);
         }
     }
 

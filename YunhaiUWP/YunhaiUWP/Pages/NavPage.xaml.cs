@@ -816,12 +816,13 @@ namespace YunhaiUWP.Pages
             }
         }
 
+        // 返回 null 表示本次请求失败（网络/HTTP/解析等），不能据此推进同步游标。
         private async Task<List<ChatMessageDto>> FetchNewChatMessagesAsync(long lastUtc, long currentUtc)
         {
             try
             {
                 var app = Application.Current as App;
-                if (app?.CurrentUserInfo == null) return new List<ChatMessageDto>();
+                if (app?.CurrentUserInfo == null) return null;
                 string storedPwd = string.Empty;
                 try { if (!string.IsNullOrEmpty(app.CurrentUserInfo.UserEmail)) { var vault = new Windows.Security.Credentials.PasswordVault(); try { var cred = vault.Retrieve("YunhaiUWP", app.CurrentUserInfo.UserEmail); cred?.RetrievePassword(); storedPwd = cred?.Password ?? string.Empty; } catch { } } }
                 catch { }
@@ -830,7 +831,7 @@ namespace YunhaiUWP.Pages
                 var local = Windows.Storage.ApplicationData.Current.LocalSettings;
                 var server = local.Values.ContainsKey("serverAddress") ? local.Values["serverAddress"] as string : "https://127.0.0.1:6101";
                 if (string.IsNullOrWhiteSpace(server)) server = "https://127.0.0.1:6101";
-                if (!server.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) return new List<ChatMessageDto>();
+                if (!server.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) return null;
 
                 var handler = new System.Net.Http.HttpClientHandler();
                 handler.ServerCertificateCustomValidationCallback = System.Net.Http.HttpClientHandler.DangerousAcceptAnyServerCertificateValidator;
@@ -840,15 +841,15 @@ namespace YunhaiUWP.Pages
                 var json = System.Text.Json.JsonSerializer.Serialize(req, new System.Text.Json.JsonSerializerOptions { PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase });
                 using var content = new System.Net.Http.StringContent(json, System.Text.Encoding.UTF8, "application/json");
                 var resp = await http.PostAsync(url, content).ConfigureAwait(false);
-                if (!resp.IsSuccessStatusCode) return new List<ChatMessageDto>();
+                if (!resp.IsSuccessStatusCode) return null;
                 var respText = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
                 try { return System.Text.Json.JsonSerializer.Deserialize<List<ChatMessageDto>>(respText) ?? new List<ChatMessageDto>(); }
-                catch (Exception ex) { Debug.WriteLine("FetchNewChatMessagesAsync parse error: " + ex); return new List<ChatMessageDto>(); }
+                catch (Exception ex) { Debug.WriteLine("FetchNewChatMessagesAsync parse error: " + ex); return null; }
             }
             catch (Exception ex)
             {
                 Debug.WriteLine("FetchNewChatMessagesAsync error: " + ex);
-                return new List<ChatMessageDto>();
+                return null;
             }
         }
 
@@ -1879,10 +1880,17 @@ namespace YunhaiUWP.Pages
                 _messageLoopCts?.Cancel();
                 _messageLoopCts = new CancellationTokenSource();
                 var token = _messageLoopCts.Token;
+                var syncUserId = (Application.Current as App)?.CurrentUserInfo?.UserId ?? string.Empty;
 
                 // Fire-and-forget loop on thread-pool; loop waits 1s after handler completes
                 _ = Task.Run(async () =>
                 {
+                    // 按账号恢复同步游标；无记录保持 0，首次会拉取全部历史消息。
+                    if (_lastMessageUtc <= 0 && !string.IsNullOrEmpty(syncUserId))
+                    {
+                        try { _lastMessageUtc = await App.LoadMessageSyncStateAsync(syncUserId).ConfigureAwait(false); }
+                        catch (Exception exSyncLoad) { Debug.WriteLine("LoadMessageSyncState error: " + exSyncLoad); }
+                    }
                     while (!token.IsCancellationRequested)
                     {
                         try
@@ -2204,18 +2212,26 @@ namespace YunhaiUWP.Pages
                             {
                                 var currentUtc = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
                                 var isFirstFetch = _lastMessageUtc == 0;
-                                var fetchFrom = isFirstFetch ? currentUtc - 86400 : _lastMessageUtc;
+                                // 首次（及旧版本升级后无记录）为 0，服务端返回全部历史消息。
+                                var fetchFrom = _lastMessageUtc;
                                 var messages = await FetchNewChatMessagesAsync(fetchFrom, currentUtc).ConfigureAwait(false);
                                 // 服务端返回顺序不保证按时间：新成员首次拉取会一次拿到大量历史消息，
                                 // 统一按时间戳升序，保证会话列表预览、消息气泡、缓存写入三处顺序一致。
                                 if (messages != null && messages.Count > 1)
                                     messages = messages.OrderBy(m => m.MessageSentUtc).ToList();
 
-                                // 3️⃣ 无消息时跳过整个 UI 回调，直接赋值并进入延时
-                                if (messages == null || messages.Count == 0)
+                                // 请求失败（null）时保持原游标，下一轮重试。
+                                if (messages == null)
                                 {
-                                    if (isFirstFetch)
-                                        _lastMessageUtc = currentUtc;
+                                    // 不推进、不保存同步游标
+                                }
+                                // 成功但无消息：推进到本次请求时间并持久化，避免下一轮重复扫描同一区间。
+                                else if (messages.Count == 0)
+                                {
+                                    var nextLastMessageUtc = Math.Max(_lastMessageUtc, currentUtc);
+                                    _lastMessageUtc = nextLastMessageUtc;
+                                    if (!string.IsNullOrEmpty(syncUserId))
+                                        await App.SaveMessageSyncStateAsync(syncUserId, nextLastMessageUtc).ConfigureAwait(false);
                                     // 直接跳过后面的 Dispatcher 操作
                                 }
                                 else
@@ -2500,8 +2516,11 @@ namespace YunhaiUWP.Pages
                                         catch (Exception) { }
                                     }
 
-                                    // 更新已处理的最大消息时间戳
-                                    _lastMessageUtc = messages.Max(m => m.MessageSentUtc);
+                                    // UI、ChatList、聊天内容缓存均处理完后，再推进到本次请求上界并持久化。
+                                    var nextLastMessageUtc = Math.Max(_lastMessageUtc, currentUtc);
+                                    _lastMessageUtc = nextLastMessageUtc;
+                                    if (!string.IsNullOrEmpty(syncUserId))
+                                        await App.SaveMessageSyncStateAsync(syncUserId, nextLastMessageUtc).ConfigureAwait(false);
                                 }
                             }
                             catch (Exception exMsg)

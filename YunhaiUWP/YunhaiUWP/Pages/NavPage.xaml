@@ -362,9 +362,12 @@
                 <Grid Name="ContentBkg" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Visibility="Collapsed" Background="{ThemeResource TextOnAccentFillColorPrimaryBrush}">
                     <Grid HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="{ThemeResource TextFillColorPrimaryBrush}" Opacity="0.1"/>
                 </Grid>
-                <Grid Name="ContentContainer" HorizontalAlignment="Stretch" VerticalAlignment="Stretch">
-                </Grid>
-                <Grid HorizontalAlignment="Left" VerticalAlignment="Top" Margin="8,30,0,0" >
+            <Grid Name="ContentContainer" HorizontalAlignment="Stretch" VerticalAlignment="Stretch">
+            </Grid>
+            <Button IsEnabled="False" Background="Transparent" Width="1" Margin="-1,0,0,0" HorizontalAlignment="Left" VerticalAlignment="Stretch"/>
+
+
+            <Grid HorizontalAlignment="Left" VerticalAlignment="Top" Margin="8,30,0,0" >
                     <CommandBar DefaultLabelPosition="Collapsed" IsOpen="False">
                         <AppBarButton Name="Content_Back" Click="Content_Back_Click" Width="44" LabelPosition="Collapsed" Background="Transparent" BorderBrush="Transparent" HorizontalAlignment="Left" >
                             <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE72B;" FontSize="20" Margin="0,0,0,0" HorizontalAlignment="Center" VerticalAlignment="Center"/>

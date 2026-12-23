@@ -564,6 +564,54 @@ namespace YunhaiUWP
             }
         }
 
+        private sealed class MessageSyncState
+        {
+            public long LastMessageUtc { get; set; }
+            public long UpdatedUtc { get; set; }
+        }
+
+        public static async Task<long> LoadMessageSyncStateAsync(string userId)
+        {
+            if (string.IsNullOrEmpty(userId)) return 0;
+            try
+            {
+                var folder = await ApplicationData.Current.LocalFolder.GetFolderAsync(userId);
+                var json = await DpapiStorage.TryReadTextAsync(folder, "MessageSync.dpapi");
+                if (string.IsNullOrEmpty(json)) return 0;
+                var state = System.Text.Json.JsonSerializer.Deserialize<MessageSyncState>(json, _pascalCaseOptions);
+                return state != null && state.LastMessageUtc > 0 ? state.LastMessageUtc : 0;
+            }
+            catch (FileNotFoundException) { return 0; }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"LoadMessageSyncStateAsync error: {ex}");
+                return 0;
+            }
+        }
+
+        public static async Task<bool> SaveMessageSyncStateAsync(string userId, long lastMessageUtc)
+        {
+            if (string.IsNullOrEmpty(userId) || lastMessageUtc <= 0) return false;
+            try
+            {
+                var state = new MessageSyncState
+                {
+                    LastMessageUtc = lastMessageUtc,
+                    UpdatedUtc = DateTimeOffset.UtcNow.ToUnixTimeSeconds()
+                };
+                var json = System.Text.Json.JsonSerializer.Serialize(state, _pascalCaseOptions);
+                var folder = await ApplicationData.Current.LocalFolder.CreateFolderAsync(userId, CreationCollisionOption.OpenIfExists);
+                var file = await folder.CreateFileAsync("MessageSync.dpapi", CreationCollisionOption.ReplaceExisting);
+                await DpapiStorage.WriteTextAsync(file, json);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"SaveMessageSyncStateAsync error: {ex}");
+                return false;
+            }
+        }
+
         public static async Task<(List<Class_ChatList> chatList, List<Class_ChatGroupInfo> chatGroupInfo)> LoadChatListLocallyAsync(string userId)
         {
             if (string.IsNullOrEmpty(userId)) return default;
