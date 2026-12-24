@@ -35,6 +35,7 @@ namespace YunhaiUWP.Pages
         private Class_ChatMessage _spacerItem;
         private bool _isNearBottom = true;
         private List<Class_ChatMessage> _stagedItems = new List<Class_ChatMessage>();
+        private string _quoteTargetMessageId;
         private bool _isSendingBatch;
         private static readonly HttpClientHandler _httpHandler = new HttpClientHandler { ServerCertificateCustomValidationCallback = HttpClientHandler.DangerousAcceptAnyServerCertificateValidator };
 
@@ -85,7 +86,9 @@ namespace YunhaiUWP.Pages
 
             BuildUserNameCache();
             BuildUserImageCache();
+            RefreshQuoteDisplays();
             RefreshMessageTimesAndAvatars();
+            UpdateBottomSpacer();
             // 预热本地文件索引（LocalFileIndex.json），加载列表时即可判断「已下载」状态
             _ = CloudFileService.EnsureIndexLoadedAsync();
         }
@@ -129,6 +132,7 @@ namespace YunhaiUWP.Pages
                 if (!msg.IsSpacer)
                     UpdateMessageDisplay(msg);
             }
+            RefreshQuoteDisplays();
             RefreshMessageTimesAndAvatars();
         }
 
@@ -161,6 +165,7 @@ namespace YunhaiUWP.Pages
                     existing.ReadMembers = msg.ReadMembers;
                     existing.MessageContentJson = msg.MessageContentJson;
                     existing.MessageType = msg.MessageType;
+                    existing.MessageQuoteMessageId = msg.MessageQuoteMessageId ?? existing.MessageQuoteMessageId;
                     UpdateMessageDisplay(existing);
                 }
                 else
@@ -170,9 +175,9 @@ namespace YunhaiUWP.Pages
                 }
             }
 
+            RefreshQuoteDisplays();
             RefreshMessageTimesAndAvatars();
-            ScrollToSpacer();
-            _ = ScrollToBottomAfterLayoutAsync();
+            RequestScrollToBottom(smooth: true);
 
             _ = MarkVisibleMessagesAsReadAsync();
         }
@@ -208,9 +213,9 @@ namespace YunhaiUWP.Pages
                 _messages.Add(s);
             }
             _messages.Add(_spacerItem);
+            RefreshQuoteDisplays();
             RefreshMessageTimesAndAvatars();
-            ScrollToSpacer();
-            _ = ScrollToBottomAfterLayoutAsync();
+            RequestScrollToBottom(smooth: false, force: true);
 
             _ = MarkVisibleMessagesAsReadAsync();
         }
@@ -401,6 +406,8 @@ namespace YunhaiUWP.Pages
 
             if (!msg.IsStaged)
                 msg.DisplayTime = FormatMessageTime(msg.MessageSentUtc);
+
+            UpdateQuoteDisplay(msg);
         }
 
         private static bool IsNormalBubbleForTimeGrouping(Class_ChatMessage m)
@@ -728,7 +735,7 @@ namespace YunhaiUWP.Pages
             }
         }
 
-        private async Task<(bool success, string messageId)> SendMessageAsync(string messageType, string messageContent, string optimisticId, long optimisticUtc)
+        private async Task<(bool success, string messageId)> SendMessageAsync(string messageType, string messageContent, string optimisticId, long optimisticUtc, string messageQuoteMessageId = null)
         {
             try
             {
@@ -753,6 +760,7 @@ namespace YunhaiUWP.Pages
                         ToChatGroupId = thisChatId,
                         MessageType = messageType,
                         MessageContent = messageContent,
+                        MessageQuoteMessageId = messageQuoteMessageId ?? "",
                         MessageStatus = "sent",
                         ReadMembers = readMembers
                     }
@@ -818,22 +826,41 @@ namespace YunhaiUWP.Pages
             return storedPwd;
         }
 
-        private void ScrollToSpacer()
+        private int _bottomScrollRequestSeq;
+
+        /// <summary>
+        /// 统一的滚到底部（底部 spacer 末端）入口：同帧/连续请求通过序号合并，只有最后一次在布局完成后执行一次。
+        /// smooth=true 走单次平滑 ChangeView；smooth=false 瞬时定位（初次加载、主动定位底部）。
+        /// force=false 时遵循 _isNearBottom（往上翻看历史时不强拽回底部）；force=true 强制滚到底并恢复贴底状态。
+        /// </summary>
+        private void RequestScrollToBottom(bool smooth, bool force = false)
         {
-            if (_isNearBottom)
-                ChatContent_ListView.ScrollIntoView(_spacerItem);
+            if (force) _isNearBottom = true;
+            if (!force && !_isNearBottom) return;
+            var seq = ++_bottomScrollRequestSeq;
+            _ = ScrollToBottomAfterLayoutAsync(smooth, seq, force);
         }
 
-        // 等列表完成一轮布局后再对齐底部（仍遵循当前是否接近底部 _isNearBottom，不强制拽回底部）
-        private async Task ScrollToBottomAfterLayoutAsync()
+        /// <summary>平滑动画滚到底部 spacer（供 NavPage 重复点击当前会话时回底）。</summary>
+        public void ScrollToBottomSmooth()
         {
-            if (!_isNearBottom) return;
+            RequestScrollToBottom(smooth: true, force: true);
+        }
+
+        private async Task ScrollToBottomAfterLayoutAsync(bool smooth, int seq, bool force)
+        {
             try
             {
+                // Low 优先级确保在布局计算完成后读取 ScrollableHeight（此时 SpacerHeight 已同步底栏新高度）
                 await Dispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Low, () =>
                 {
-                    if (_isNearBottom && _messages.Contains(_spacerItem))
-                        ChatContent_ListView.ScrollIntoView(_spacerItem, ScrollIntoViewAlignment.Leading);
+                    if (seq != _bottomScrollRequestSeq) return;
+                    if (!force && !_isNearBottom) return;
+                    var sv = FindScrollViewer(ChatContent_ListView);
+                    if (sv == null) return;
+                    double target = sv.ScrollableHeight;
+                    if (Math.Abs(sv.VerticalOffset - target) < 1) return;
+                    sv.ChangeView(null, target, null, !smooth);
                 });
             }
             catch { }
@@ -843,6 +870,182 @@ namespace YunhaiUWP.Pages
         {
             if (string.IsNullOrEmpty(messageId)) return null;
             return _messages.FirstOrDefault(m => string.Equals(m.MessageId, messageId, StringComparison.OrdinalIgnoreCase));
+        }
+
+        // ===== 引用（MessageQuoteMessageId 仅当前内存选择，发送结果持久化在消息上） =====
+        private void MenuFlyout_Quote_Click(object sender, RoutedEventArgs e)
+        {
+            var msgId = (sender as FrameworkElement)?.Tag as string;
+            var msg = FindMessageById(msgId);
+            // 暂存消息尚未生成服务端 MessageId，不可作为被引用目标
+            if (msg == null || msg.IsSpacer || msg.IsFailedHint || msg.IsStaged || string.IsNullOrEmpty(msg.MessageId)) return;
+
+            _quoteTargetMessageId = msg.MessageId;
+            UpdateInputQuoteBar();
+            TextBox_InputMessage.Focus(FocusState.Programmatic);
+        }
+
+        private void Button_CancelInputQuoting_Click(object sender, RoutedEventArgs e)
+        {
+            _quoteTargetMessageId = null;
+            UpdateInputQuoteBar();
+            TextBox_InputMessage.Focus(FocusState.Programmatic);
+        }
+
+        private void UpdateInputQuoteBar()
+        {
+            if (Grid_InputQuoting == null || TextBlock_InputQuoting == null) return;
+            var hasQuote = !string.IsNullOrEmpty(_quoteTargetMessageId);
+            Grid_InputQuoting.Visibility = hasQuote ? Visibility.Visible : Visibility.Collapsed;
+            TextBlock_InputQuoting.Text = hasQuote ? BuildQuoteDisplayText(FindQuoteTarget(_quoteTargetMessageId)) : string.Empty;
+            // 显隐后底栏 SizeChanged 会再同步一次精确高度
+            UpdateBottomSpacer();
+        }
+
+        private void Grid_BottomSendMessageBar_SizeChanged(object sender, SizeChangedEventArgs e)
+        {
+            UpdateBottomSpacer();
+        }
+
+        private void UpdateBottomSpacer()
+        {
+            if (_spacerItem == null || Grid_BottomSendMessageBar == null) return;
+            if (Grid_BottomSendMessageBar.ActualHeight > 0)
+                _spacerItem.SpacerHeight = Grid_BottomSendMessageBar.ActualHeight;
+            // 与消息插入等请求在同一轮布局后合并成一次平滑滚动，避免 SizeChanged 期间立即 ScrollIntoView
+            RequestScrollToBottom(smooth: true);
+        }
+
+        private void UpdateQuoteDisplay(Class_ChatMessage msg)
+        {
+            if (msg == null || msg.IsSpacer || msg.IsFailedHint) return;
+            msg.ShowQuote = !string.IsNullOrEmpty(msg.MessageQuoteMessageId);
+            msg.QuoteDisplayText = msg.ShowQuote ? BuildQuoteDisplayText(FindQuoteTarget(msg.MessageQuoteMessageId)) : string.Empty;
+        }
+
+        private void RefreshQuoteDisplays()
+        {
+            foreach (var msg in _messages)
+            {
+                if (msg != null && !msg.IsSpacer && !msg.IsFailedHint)
+                    UpdateQuoteDisplay(msg);
+            }
+            if (!string.IsNullOrEmpty(_quoteTargetMessageId))
+            {
+                if (TextBlock_InputQuoting != null)
+                    TextBlock_InputQuoting.Text = BuildQuoteDisplayText(FindQuoteTarget(_quoteTargetMessageId));
+            }
+        }
+
+        private Class_ChatMessage FindQuoteTarget(string quoteMessageId)
+        {
+            if (string.IsNullOrEmpty(quoteMessageId)) return null;
+            var local = _messages.FirstOrDefault(m => m != null && !m.IsSpacer && !m.IsFailedHint
+                && string.Equals(m.MessageId, quoteMessageId, StringComparison.OrdinalIgnoreCase));
+            if (local != null) return local;
+            return GetNavPage()?.FindCachedMessage(thisChatId, quoteMessageId);
+        }
+
+        private string GetQuoteSenderName(Class_ChatMessage target)
+        {
+            if (target == null) return string.Empty;
+            var name = GetSenderName(target.FromUserId);
+            if ((string.IsNullOrEmpty(name) || string.Equals(name, target.FromUserId, StringComparison.OrdinalIgnoreCase))
+                && !string.IsNullOrEmpty(target.FromUserNickName))
+            {
+                name = target.FromUserNickName;
+            }
+            return name ?? string.Empty;
+        }
+
+        private static string NormalizeQuotePreview(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return string.Empty;
+            var parts = text.Split(new[] { '\r', '\n', '\t' }, StringSplitOptions.RemoveEmptyEntries);
+            return string.Join(" ", parts).Trim();
+        }
+
+        private string BuildQuoteDisplayText(Class_ChatMessage target)
+        {
+            if (target == null) return "原消息不可用";
+            var senderName = GetQuoteSenderName(target);
+            if (target.MessageStatus == "recalled" || target.MessageStatus == "deleted")
+                return $"{senderName}: [消息已撤回]";
+
+            string preview;
+            switch (target.MessageType)
+            {
+                case "Photo":
+                case "MultiPhotos":
+                    preview = "[图片]";
+                    break;
+                case "File":
+                case "MultiFiles":
+                case "Voice":
+                    preview = "[文件]";
+                    break;
+                case "ChatHistory":
+                    preview = "[消息记录]";
+                    break;
+                case "DynamicFontSizeText":
+                    try
+                    {
+                        var parts = JsonSerializer.Deserialize<List<Class_DynamicFontSizeText>>(target.MessageContentJson ?? "[]");
+                        preview = parts != null ? string.Join(" ", parts.Select(p => p.Text)) : target.MessageContentJson ?? "";
+                    }
+                    catch { preview = target.MessageContentJson ?? ""; }
+                    break;
+                case "Text":
+                    preview = target.MessageContentJson ?? "";
+                    break;
+                default:
+                    preview = !string.IsNullOrEmpty(target.DisplayContent) ? target.DisplayContent : (target.MessageContentJson ?? "");
+                    break;
+            }
+            return $"{senderName}: {NormalizeQuotePreview(preview)}";
+        }
+
+        private async void MenuFlyout_LocateQuote_Click(object sender, RoutedEventArgs e)
+        {
+            var quoteId = (sender as FrameworkElement)?.Tag as string;
+            if (string.IsNullOrEmpty(quoteId) && (sender as FrameworkElement)?.DataContext is Class_ChatMessage owner)
+                quoteId = owner.MessageQuoteMessageId;
+            await ScrollToQuotedMessageAsync(quoteId);
+        }
+
+        private async Task ScrollToQuotedMessageAsync(string messageId)
+        {
+            if (string.IsNullOrEmpty(messageId)) return;
+            var target = _messages.FirstOrDefault(m => m != null && !m.IsSpacer
+                && string.Equals(m.MessageId, messageId, StringComparison.OrdinalIgnoreCase));
+            if (target == null) return;
+
+            var sv = FindScrollViewer(ChatContent_ListView);
+            if (sv == null) return;
+
+            // 先让列表滚动到目标并触发虚拟化容器实例化
+            ChatContent_ListView.ScrollIntoView(target, ScrollIntoViewAlignment.Leading);
+
+            // 等容器真正实例化并完成测量（跨屏跳转时仅等 Dispatcher 队列不够稳定）
+            ListViewItem container = null;
+            for (int i = 0; i < 12; i++)
+            {
+                await Task.Delay(32);
+                container = ChatContent_ListView.ContainerFromItem(target) as ListViewItem;
+                if (container != null && container.ActualHeight > 0) break;
+            }
+            if (container == null) return;
+
+            // 定位到元素上方 90px：两次延迟校正，避免 ScrollIntoView 内部后续滚动或虚拟化高度重算把 ChangeView 覆盖
+            for (int pass = 0; pass < 2; pass++)
+            {
+                var pos = container.TransformToVisual(sv).TransformPoint(new Windows.Foundation.Point(0, 0));
+                var offset = Math.Max(0, Math.Min(sv.ScrollableHeight, sv.VerticalOffset + pos.Y - 90));
+                sv.ChangeView(null, offset, null, true);
+                await Task.Delay(60);
+                if (ChatContent_ListView.ContainerFromItem(target) is ListViewItem refreshed)
+                    container = refreshed;
+            }
         }
 
         private NavPage GetNavPage()
@@ -875,6 +1078,7 @@ namespace YunhaiUWP.Pages
                 msg.DisplayContent = "";
                 msg.PhotoImage = null;
                 UpdateCachedMessageStatus(msg.MessageId, "recalled");
+                RefreshQuoteDisplays();
                 RefreshMessageTimesAndAvatars();
             }
             else
@@ -986,8 +1190,7 @@ namespace YunhaiUWP.Pages
                 else _messages.Insert(GetNormalInsertIndex(), hint);
             }
             RefreshMessageTimesAndAvatars();
-            ScrollToSpacer();
-            _ = ScrollToBottomAfterLayoutAsync();
+            RequestScrollToBottom(smooth: true);
         }
 
         private async void MenuFlyout_RecallOther_Click(object sender, RoutedEventArgs e)
@@ -1007,6 +1210,7 @@ namespace YunhaiUWP.Pages
                 msg.DisplayContent = "";
                 msg.PhotoImage = null;
                 UpdateCachedMessageStatus(msg.MessageId, "recalled");
+                RefreshQuoteDisplays();
                 RefreshMessageTimesAndAvatars();
             }
         }
@@ -1035,6 +1239,7 @@ namespace YunhaiUWP.Pages
 
             _locallyDeletedIds.Add(msg.MessageId ?? "");
             _messages.Remove(msg);
+            RefreshQuoteDisplays();
             RefreshMessageTimesAndAvatars();
 
             // 纯客户端删除：把内存缓存中的该消息标记为 deleted 并写回本地 .dpapi，
@@ -1057,8 +1262,7 @@ namespace YunhaiUWP.Pages
             if (!_messages.Contains(msg))
                 _messages.Insert(GetSpacerInsertIndex(), msg);
             RefreshMessageTimesAndAvatars();
-            ScrollToSpacer();
-            _ = ScrollToBottomAfterLayoutAsync();
+            RequestScrollToBottom(smooth: true);
         }
 
         /// <summary>暂存项的撤回/删除共用：仅本地删除，不弹框、不发服务端请求、不改状态。</summary>
@@ -1117,8 +1321,14 @@ namespace YunhaiUWP.Pages
             {
                 // 点击瞬间捕获并清空输入框，避免暂存文件上传期间新输入的文字被误发
                 var pendingText = TextBox_InputMessage.Text?.Trim();
+                var pendingQuoteId = string.IsNullOrEmpty(pendingText) ? null : _quoteTargetMessageId;
                 if (!string.IsNullOrEmpty(pendingText))
+                {
                     TextBox_InputMessage.Text = "";
+                    // 引用随本次输入框文本消费；暂存文件/图片不携带引用
+                    _quoteTargetMessageId = null;
+                    UpdateInputQuoteBar();
+                }
 
                 // 1. 先发送暂存区内容
                 var snapshot = _stagedItems.ToList();
@@ -1131,8 +1341,6 @@ namespace YunhaiUWP.Pages
                         Debug.WriteLine("Flush staged item error: " + exItem);
                         AddFailedHint(staged);
                     }
-                    ScrollToSpacer();
-                    await ScrollToBottomAfterLayoutAsync();
                 }
                 RefreshMessageTimesAndAvatars();
 
@@ -1142,7 +1350,8 @@ namespace YunhaiUWP.Pages
                     var textItem = new Class_ChatMessage
                     {
                         MessageType = "Text",
-                        MessageContentJson = pendingText
+                        MessageContentJson = pendingText,
+                        MessageQuoteMessageId = pendingQuoteId ?? ""
                     };
                     try { await SendStagedItemNowAsync(textItem); }
                     catch (Exception exText)
@@ -1150,16 +1359,14 @@ namespace YunhaiUWP.Pages
                         Debug.WriteLine("Flush input text error: " + exText);
                         AddFailedHint(textItem);
                     }
-                    ScrollToSpacer();
-                    await ScrollToBottomAfterLayoutAsync();
                 }
             }
             finally
             {
                 _isSendingBatch = false;
                 RefreshMessageTimesAndAvatars();
-                ScrollToSpacer();
-                await ScrollToBottomAfterLayoutAsync();
+                // 批发送结束后只兜底一次平滑到底（同帧合并，不重复打断动画）；仅在贴底附近时回底
+                RequestScrollToBottom(smooth: true);
             }
         }
 
@@ -1182,14 +1389,14 @@ namespace YunhaiUWP.Pages
             UpdateMessageDisplay(item);
             _messages.Insert(GetNormalInsertIndex(), item);
             RefreshMessageTimesAndAvatars();
-            ScrollToSpacer();
-            _ = ScrollToBottomAfterLayoutAsync();
+            // 乐观消息插入后只发一次平滑到底请求（与底栏高度变化的请求同帧合并），遵循 _isNearBottom 且不做 Leading 强拉
+            RequestScrollToBottom(smooth: true);
 
             // 文本等非文件类消息直接发送
             if (localFile == null)
             {
                 var type = string.IsNullOrEmpty(item.MessageType) ? "Text" : item.MessageType;
-                var (okText, serverTextId) = await SendMessageAsync(type, item.MessageContentJson ?? "", item.MessageId, item.MessageSentUtc);
+                var (okText, serverTextId) = await SendMessageAsync(type, item.MessageContentJson ?? "", item.MessageId, item.MessageSentUtc, item.MessageQuoteMessageId);
                 if (okText && !string.IsNullOrEmpty(serverTextId))
                     item.MessageId = serverTextId;
                 else
@@ -1286,6 +1493,7 @@ namespace YunhaiUWP.Pages
                 }
                 catch (Exception ex) { Debug.WriteLine("Stage photo error: " + ex); }
             }
+            TextBox_InputMessage.Focus(FocusState.Programmatic);
         }
 
         private async void Button_SendFile_Click(object sender, RoutedEventArgs e)
@@ -1309,6 +1517,7 @@ namespace YunhaiUWP.Pages
                 }
                 catch (Exception ex) { Debug.WriteLine("Stage file error: " + ex); }
             }
+            TextBox_InputMessage.Focus(FocusState.Programmatic);
         }
 
         private void AddFailedHint(Class_ChatMessage optimisticMsg)
@@ -1334,8 +1543,7 @@ namespace YunhaiUWP.Pages
                 else _messages.Insert(GetNormalInsertIndex(), hint);
             }
             RefreshMessageTimesAndAvatars();
-            ScrollToSpacer();
-            _ = ScrollToBottomAfterLayoutAsync();
+            RequestScrollToBottom(smooth: true);
         }
 
         // 文件气泡菜单（Button.Flyout 左键弹出）：下载 / 打开文件夹 / 重新下载。
@@ -1428,6 +1636,7 @@ namespace YunhaiUWP.Pages
                     }
                     catch (Exception exFile) { Debug.WriteLine("Stage dropped file error: " + exFile); }
                 }
+                TextBox_InputMessage.Focus(FocusState.Programmatic);
             }
             catch (Exception ex) { Debug.WriteLine("ChatFile_Drop error: " + ex); }
             finally { deferral.Complete(); }
@@ -1544,10 +1753,14 @@ namespace YunhaiUWP.Pages
                 ToChatGroupId = thisChatId,
                 MessageType = "Text",
                 MessageContentJson = text,
+                MessageQuoteMessageId = _quoteTargetMessageId ?? "",
                 MessageStatus = "sent",
                 ReadMembers = JsonSerializer.Serialize(new List<string> { _currentUserId }),
                 IsStaged = true
             };
+            // 暂存文本消费当前引用：之后发送该暂存文本时带上它自己的引用
+            _quoteTargetMessageId = null;
+            UpdateInputQuoteBar();
             UpdateMessageDisplay(msg);
             AddToStagedArea(msg);
         }
@@ -1582,6 +1795,7 @@ namespace YunhaiUWP.Pages
         public string ToChatGroupId { get; set; }
         public string MessageType { get; set; }
         public string MessageContent { get; set; }
+        public string MessageQuoteMessageId { get; set; }
         public string MessageStatus { get; set; }
         public string ReadMembers { get; set; }
     }

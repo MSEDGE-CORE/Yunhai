@@ -24,7 +24,7 @@ namespace YunhaiUWP.FluentSheet
         public SideViewHost()
         {
             InitializeComponent();
-            SideContentFrame.Navigate(typeof(Pages.BlankPage), null, new SuppressNavigationTransitionInfo());
+            SideContentFrame.Navigate(typeof(BlankPage), null, new SuppressNavigationTransitionInfo());
             SideContentFrame.Navigating += SideViewFrame_Navigating;
             SideContentFrame.Navigated += OnPageNavigated;
 
@@ -69,7 +69,7 @@ namespace YunhaiUWP.FluentSheet
         /// </summary>
         internal async Task ShowSideViewAsync(Type? pageType = null, object? target = null, double topMargin = 0, bool showCloseButton = true, bool goBackAfterClose = true)
         {
-            var targetPageType = pageType ?? typeof(Pages.BlankPage);
+            var targetPageType = pageType ?? typeof(BlankPage);
             if (!typeof(Page).IsAssignableFrom(targetPageType))
             {
                 throw new ArgumentException("SideView pages must derive from Page.", nameof(pageType));
@@ -100,7 +100,7 @@ namespace YunhaiUWP.FluentSheet
             var currentPageType = (SideContentFrame.Content as Page)?.GetType();
             if (currentPageType != targetPageType)
             {
-                SideContentFrame.Navigate(typeof(Pages.BlankPage), null, new SuppressNavigationTransitionInfo());
+                SideContentFrame.Navigate(typeof(BlankPage), null, new SuppressNavigationTransitionInfo());
                 SideContentFrame.BackStack.Clear();
                 if (!SideContentFrame.Navigate(targetPageType, target, new SuppressNavigationTransitionInfo()))
                 {
@@ -173,7 +173,7 @@ namespace YunhaiUWP.FluentSheet
         internal void SetSideViewTitle(string? title)
         {
             SheetTitle.Text = title ?? string.Empty;
-            SheetTitle.Visibility = string.IsNullOrWhiteSpace(title) ? Visibility.Collapsed : Visibility.Visible;
+            SheetTitle.Visibility = string.IsNullOrWhiteSpace(title) ? Visibility.Visible : Visibility.Visible;
         }
 
         internal bool ContainsSideViewPage(Page page) => ReferenceEquals(page.Frame, SideContentFrame);
@@ -186,7 +186,7 @@ namespace YunhaiUWP.FluentSheet
             }
 
             var lastEntry = SideContentFrame.BackStack.Count > 0 ? SideContentFrame.BackStack[SideContentFrame.BackStack.Count - 1] : null;
-            return lastEntry?.SourcePageType != typeof(Pages.BlankPage);
+            return lastEntry?.SourcePageType != typeof(BlankPage);
         }
 
         private async Task GoBackOrCloseAsync()
@@ -259,7 +259,7 @@ namespace YunhaiUWP.FluentSheet
             {
                 // 清栈回 BlankPage，避免循环 GoBack 重新触发各历史页面的 OnNavigatedTo
                 SideContentFrame.BackStack.Clear();
-                SideContentFrame.Navigate(typeof(Pages.BlankPage), null, new SuppressNavigationTransitionInfo());
+                SideContentFrame.Navigate(typeof(BlankPage), null, new SuppressNavigationTransitionInfo());
                 ResetPageHeader();
             }
             // goBackAfterClose=false：保留当前页、BackStack 与标题，下次同 Type 打开时直接复用
@@ -277,7 +277,7 @@ namespace YunhaiUWP.FluentSheet
         private void OnPageNavigated(object sender, NavigationEventArgs e)
         {
             var lastEntry = SideContentFrame.BackStack.Count > 0 ? SideContentFrame.BackStack[SideContentFrame.BackStack.Count - 1] : null;
-            var showBack = SideContentFrame.CanGoBack && lastEntry?.SourcePageType != typeof(Pages.BlankPage);
+            var showBack = SideContentFrame.CanGoBack && lastEntry?.SourcePageType != typeof(BlankPage);
             SheetBackButton.Visibility = showBack ? Visibility.Visible : Visibility.Collapsed;
             UpdateCloseButtonVisibility();
         }

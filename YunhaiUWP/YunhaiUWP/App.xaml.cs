@@ -296,6 +296,12 @@ namespace YunhaiUWP
         private string _messageContentJson;
         public string MessageContentJson { get => _messageContentJson; set { if (_messageContentJson != value) { _messageContentJson = value; OnPropertyChanged(nameof(MessageContentJson)); } } }
         public string MessageQuoteMessageId { get; set; }
+        private string _quoteDisplayText = string.Empty;
+        public string QuoteDisplayText { get => _quoteDisplayText; set { if (_quoteDisplayText != value) { _quoteDisplayText = value; OnPropertyChanged(nameof(QuoteDisplayText)); } } }
+        private bool _showQuote;
+        public bool ShowQuote { get => _showQuote; set { if (_showQuote != value) { _showQuote = value; OnPropertyChanged(nameof(ShowQuote)); } } }
+        private double _spacerHeight = 60;
+        public double SpacerHeight { get => _spacerHeight; set { if (_spacerHeight != value) { _spacerHeight = value; OnPropertyChanged(nameof(SpacerHeight)); } } }
         private string _messageStatus;
         public string MessageStatus { get => _messageStatus; set { if (_messageStatus != value) { _messageStatus = value; OnPropertyChanged(nameof(MessageStatus)); OnPropertyChanged(nameof(IsRecalled)); OnPropertyChanged(nameof(IsDeleted)); OnPropertyChanged(nameof(IsFailed)); OnPropertyChanged(nameof(RecalledText)); OnPropertyChanged(nameof(IsFromOther)); OnPropertyChanged(nameof(IsPhotoType)); OnPropertyChanged(nameof(IsFileType)); OnPropertyChanged(nameof(IsTextType)); OnPropertyChanged(nameof(ShowSelfBubble)); } } }
         public String ReadMembers { get; set; }

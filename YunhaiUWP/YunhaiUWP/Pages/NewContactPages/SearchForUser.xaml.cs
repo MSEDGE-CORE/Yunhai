@@ -87,7 +87,7 @@ namespace YunhaiUWP.Pages.NewContactPages
 
             _sheetSearchBox = new TextBox
             {
-                PlaceholderText = "搜索邮箱和标识名",
+                PlaceholderText = "搜索邮箱或标识名",
                 FontFamily = new FontFamily("HarmonyOS Sans SC"),
                 FontSize = 16,
                 Height = 36,

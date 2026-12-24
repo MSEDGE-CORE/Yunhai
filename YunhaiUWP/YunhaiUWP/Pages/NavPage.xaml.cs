@@ -430,7 +430,7 @@ namespace YunhaiUWP.Pages
 
         private record GroupInvitationDto { public string InvitationId { get; set; } public string ChatGroupId { get; set; } public string FromUser { get; set; } public long InvitationUtc { get; set; } public int HandledStatus { get; set; } public string ChatGroupName { get; set; } public string ChatGroupDescription { get; set; } public string GroupImageBase64 { get; set; } }
 
-        private record ChatMessageDto { public string MessageId { get; set; } public long MessageSentUtc { get; set; } public string FromUserId { get; set; } public string ToChatGroupId { get; set; } public string MessageType { get; set; } public string MessageContent { get; set; } public string MessageStatus { get; set; } public string ReadMembers { get; set; } public string ToChatGroupName { get; set; } public string ToChatGroupType { get; set; } public List<string> ToChatGroupMembers { get; set; } public string FromUserNickName { get; set; } }
+        private record ChatMessageDto { public string MessageId { get; set; } public long MessageSentUtc { get; set; } public string FromUserId { get; set; } public string ToChatGroupId { get; set; } public string MessageType { get; set; } public string MessageContent { get; set; } public string MessageQuoteMessageId { get; set; } public string MessageStatus { get; set; } public string ReadMembers { get; set; } public string ToChatGroupName { get; set; } public string ToChatGroupType { get; set; } public List<string> ToChatGroupMembers { get; set; } public string FromUserNickName { get; set; } }
 
         private record JoinedChatGroupDto { public string ChatGroupId { get; set; } public string ChatGroupName { get; set; } public string ChatGroupType { get; set; } public string ChatGroupKeyName { get; set; } public string ChatGroupDescription { get; set; } public string GroupImageBase64 { get; set; } public List<string> GroupMembers { get; set; } }
 
@@ -1644,6 +1644,13 @@ namespace YunhaiUWP.Pages
             catch { }
         }
 
+        internal Class_ChatMessage FindCachedMessage(string chatGroupId, string messageId)
+        {
+            if (string.IsNullOrEmpty(chatGroupId) || string.IsNullOrEmpty(messageId)) return null;
+            if (!_cachedMessagesPerGroup.TryGetValue(chatGroupId, out var cache) || cache == null) return null;
+            return cache.FirstOrDefault(c => c != null && string.Equals(c.MessageId, messageId, StringComparison.OrdinalIgnoreCase));
+        }
+
         public void UpdateCachedMessageStatus(string chatGroupId, string messageId, string newStatus)
         {
             if (!_cachedMessagesPerGroup.ContainsKey(chatGroupId)) return;
@@ -2563,7 +2570,7 @@ namespace YunhaiUWP.Pages
                                             ToChatGroupId = m.ToChatGroupId ?? "",
                                             MessageType = m.MessageType ?? "Text",
                                             MessageContentJson = m.MessageContent ?? "",
-                                            MessageQuoteMessageId = "",
+                                            MessageQuoteMessageId = m.MessageQuoteMessageId ?? "",
                                             MessageStatus = m.MessageStatus ?? "sent",
                                             ReadMembers = m.ReadMembers ?? "[]",
                                             ToGroupThreadId = "",
@@ -2846,6 +2853,7 @@ namespace YunhaiUWP.Pages
                 (ContentContainer.Children[0] as Frame)?.Content is ChatContentView currentChatView &&
                 currentChatView.thisChatId == str)
             {
+                currentChatView.ScrollToBottomSmooth();
                 return;
             }
 

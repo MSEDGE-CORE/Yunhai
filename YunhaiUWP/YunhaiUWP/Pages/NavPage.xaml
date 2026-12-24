@@ -88,7 +88,7 @@
                                 <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE712;" />
                                 <AppBarButton.Flyout>
                                     <MenuFlyout Placement="BottomEdgeAlignedRight">
-                                        <MenuFlyoutItem FontFamily="HarmonyOS Sans SC" Text="扫描二维码" Click="Menu_ScanQRCode_Click" Name="Menu_ScanQRCode">
+                                        <MenuFlyoutItem FontFamily="HarmonyOS Sans SC" Visibility="Collapsed" Text="扫描二维码" Click="Menu_ScanQRCode_Click" Name="Menu_ScanQRCode">
                                             <MenuFlyoutItem.Icon>
                                                 <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xEE6F;" />
                                             </MenuFlyoutItem.Icon>
@@ -208,7 +208,7 @@
                                 <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE712;" />
                                 <AppBarButton.Flyout>
                                     <MenuFlyout Placement="BottomEdgeAlignedRight">
-                                        <MenuFlyoutItem FontFamily="HarmonyOS Sans SC" Text="扫描二维码" Click="Menu_ScanQRCode_Click" Name="Menu2_ScanQRCode">
+                                        <MenuFlyoutItem FontFamily="HarmonyOS Sans SC" Visibility="Collapsed" Text="扫描二维码" Click="Menu_ScanQRCode_Click" Name="Menu2_ScanQRCode">
                                             <MenuFlyoutItem.Icon>
                                                 <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xEE6F;" />
                                             </MenuFlyoutItem.Icon>

@@ -28,7 +28,7 @@ namespace YunhaiUWP.FluentSheet
         public FluentSheetHost()
         {
             InitializeComponent();
-            SheetContentFrame.Navigate(typeof(Pages.BlankPage), null, new SuppressNavigationTransitionInfo());
+            SheetContentFrame.Navigate(typeof(BlankPage), null, new SuppressNavigationTransitionInfo());
             SheetContentFrame.Navigating += SheetFrame_Navigating;
             SheetContentFrame.Navigated += OnPageNavigated;
             // 工具栏/返回/关闭按钮的显隐或尺寸变化都会改变面板宽度，借此时机刷新手势区
@@ -61,7 +61,7 @@ namespace YunhaiUWP.FluentSheet
 
         internal async Task ShowSheetAsync(Type? pageType = null, object? target = null)
         {
-            var targetPageType = pageType ?? typeof(Pages.BlankPage);
+            var targetPageType = pageType ?? typeof(BlankPage);
             if (!typeof(Page).IsAssignableFrom(targetPageType))
             {
                 throw new ArgumentException("Sheet pages must derive from Page.", nameof(pageType));
@@ -126,7 +126,7 @@ namespace YunhaiUWP.FluentSheet
         internal void SetSheetTitle(string? title)
         {
             SheetTitle.Text = title ?? string.Empty;
-            SheetTitle.Visibility = string.IsNullOrWhiteSpace(title) ? Visibility.Collapsed : Visibility.Visible;
+            SheetTitle.Visibility = string.IsNullOrWhiteSpace(title) ? Visibility.Visible : Visibility.Visible;
         }
 
         /// <summary>
@@ -247,7 +247,7 @@ namespace YunhaiUWP.FluentSheet
             }
 
             var lastEntry = SheetContentFrame.BackStack.Count > 0 ? SheetContentFrame.BackStack[SheetContentFrame.BackStack.Count - 1] : null;
-            return lastEntry?.SourcePageType != typeof(Pages.BlankPage);
+            return lastEntry?.SourcePageType != typeof(BlankPage);
         }
 
         private void ShowConfirmFlyoutFromLeftCloseButton()
@@ -359,7 +359,7 @@ namespace YunhaiUWP.FluentSheet
         private void OnPageNavigated(object sender, NavigationEventArgs e)
         {
             var lastEntry = SheetContentFrame.BackStack.Count > 0 ? SheetContentFrame.BackStack[SheetContentFrame.BackStack.Count - 1] : null;
-            var showBack = SheetContentFrame.CanGoBack && lastEntry?.SourcePageType != typeof(Pages.BlankPage);
+            var showBack = SheetContentFrame.CanGoBack && lastEntry?.SourcePageType != typeof(BlankPage);
             SheetBackButton.Visibility = showBack ? Visibility.Visible : Visibility.Collapsed;
             UpdateCloseCommandBarVisibility();
             UpdateGestureBackArea();
