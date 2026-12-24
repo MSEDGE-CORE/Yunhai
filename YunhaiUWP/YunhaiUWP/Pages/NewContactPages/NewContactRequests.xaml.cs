@@ -92,9 +92,12 @@ namespace YunhaiUWP.Pages.NewContactPages
             SyncSortedFromSource();
         }
 
-        private void Button_AddContact_Click(object sender, RoutedEventArgs e)
+        private async void Button_AddContact_Click(object sender, RoutedEventArgs e)
         {
-            Frame.Navigate(typeof(SearchForUser), null, new SlideNavigationTransitionInfo() { Effect = SlideNavigationTransitionEffect.FromRight });
+            if (Sheet.IsInSheet())
+                Sheet.Navigate(typeof(SearchForUser));
+            else
+                await Sheet.ShowSheetAsync(typeof(SearchForUser));
         }
 
         private async void NewContactRequestList_ListView_ItemClick(object sender, ItemClickEventArgs e)

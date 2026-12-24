@@ -448,7 +448,8 @@ namespace YunhaiUWP.Pages
         {
             if (this.IsInSheet())
             {
-                Sheet.Navigate(typeof(NewContactPages.FillFormForNewContact), _ToAddContactInfo);
+                Frame.Navigate(typeof(NewContactPages.FillFormForNewContact), _ToAddContactInfo,
+                    new SlideNavigationTransitionInfo() { Effect = SlideNavigationTransitionEffect.FromRight });
                 return;
             }
 

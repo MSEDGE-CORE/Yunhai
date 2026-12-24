@@ -23,8 +23,12 @@ namespace YunhaiUWP.Pages.NewContactPages
         protected override void OnNavigatedTo(NavigationEventArgs e)
         {
             base.OnNavigatedTo(e);
+
+            bool inSheet = this.IsInSheet();
+            FormScrollViewer.Padding = inSheet ? new Thickness(0, 52, 0, 0) : new Thickness(0, 16, 0, 0);
             // 标题交给 sheet host 显示
-            Sheet.SetTitle("添加联系人");
+            if (inSheet)
+                Sheet.SetTitle("添加联系人");
 
             _contactInfo = e.Parameter as Class_ContactInfo;
             if (_contactInfo == null) return;
@@ -32,7 +36,9 @@ namespace YunhaiUWP.Pages.NewContactPages
             UserImage.Source = _contactInfo.ContactImage;
             UserName.Text = _contactInfo.ContactName;
 
+            TextBox_RemarkForContact.Text = "";
             TextBox_FirstMessage.Text = "";
+            Button_SendContactRequest.IsEnabled = true;
         }
 
         private async void Button_SendContactRequest_Click(object sender, RoutedEventArgs e)
@@ -53,7 +59,10 @@ namespace YunhaiUWP.Pages.NewContactPages
                 var remark = TextBox_RemarkForContact.Text?.Trim() ?? string.Empty;
                 if (!string.IsNullOrEmpty(remark))
                     await SetRemarkForUserAsync(_contactInfo.ContactId, remark);
-                await CloseSheetOnUIThreadAsync();
+                if (this.IsInSheet())
+                    await Sheet.Close();
+                else
+                    await CloseSheetOnUIThreadAsync();
             }
             else
             {

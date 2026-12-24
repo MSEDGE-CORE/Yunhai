@@ -11,7 +11,7 @@
     xmlns:ui="using:CommunityToolkit.WinUI">
 
     <Grid>
-        <ScrollViewer CanContentRenderOutsideBounds="True" Padding="0,52,0,0" HorizontalAlignment="Stretch" VerticalScrollBarVisibility="Hidden" HorizontalScrollMode="Disabled" ZoomMode="Disabled">
+        <ScrollViewer x:Name="FormScrollViewer" CanContentRenderOutsideBounds="True" Padding="0,52,0,0" HorizontalAlignment="Stretch" VerticalScrollBarVisibility="Hidden" HorizontalScrollMode="Disabled" ZoomMode="Disabled">
             <StackPanel Margin="20,0,20,12">
                 <Grid  VerticalAlignment="Top" HorizontalAlignment="Center">
                     <Grid CornerRadius="1000" Width="144" Height="144" VerticalAlignment="Top" HorizontalAlignment="Center" Margin="20,24,24,16">

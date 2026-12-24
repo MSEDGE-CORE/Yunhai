@@ -1571,9 +1571,12 @@ namespace YunhaiUWP.Pages
             return null;
         }
 
-        public void Menu_AddFriend_Click(object sender, RoutedEventArgs e)
+        public async void Menu_AddFriend_Click(object sender, RoutedEventArgs e)
         {
-            ContentContainerNavigator(typeof(NewContactPages.SearchForUser), "");
+            if (Sheet.IsInSheet())
+                Sheet.Navigate(typeof(NewContactPages.SearchForUser));
+            else
+                await Sheet.ShowSheetAsync(typeof(NewContactPages.SearchForUser));
         }
 
         public NavPage()

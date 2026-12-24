@@ -188,6 +188,23 @@ namespace YunhaiUWP.FluentSheet
         }
 
         /// <summary>
+        /// 将任意 UIElement（如固定宽度搜索框）直接放进右上角 SheetCommandBarRightToolBarAreaStackPanel。
+        /// </summary>
+        internal void SetCustomToolBar(UIElement content)
+        {
+            ArgumentNullException.ThrowIfNull(content);
+            if (content is CommandBar commandBar)
+            {
+                SetCustomToolBar(commandBar);
+                return;
+            }
+            SheetCommandBarRightToolBarAreaStackPanel.Children.Clear();
+            SheetCommandBarRightToolBarAreaStackPanel.Children.Add(content);
+            UpdateCloseCommandBarVisibility();
+            UpdateGestureBackArea();
+        }
+
+        /// <summary>
         /// 清空 sheet 顶部工具栏区，并取消关闭确认（页面导航离开 / ResetPageHeader 时调用）。
         /// </summary>
         internal void ClearCustomToolBar()

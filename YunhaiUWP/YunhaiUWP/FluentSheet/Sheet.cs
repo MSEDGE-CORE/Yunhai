@@ -64,6 +64,12 @@ namespace YunhaiUWP
         /// </summary>
         public static void SetCustomToolBar(CommandBar toolBar) => GetHost().SetCustomToolBar(toolBar);
 
+        /// <summary>
+        /// 将任意 UIElement（如固定宽度搜索框）直接放进 SheetCommandBarRightToolBarAreaStackPanel。
+        /// 不改变关闭确认状态；页面导航离开时自动清空。
+        /// </summary>
+        public static void SetCustomToolBar(UIElement content) => GetHost().SetCustomToolBar(content);
+
         public static SheetAttachment GetAttachment() => GetHost().GetSheetAttachment();
 
         public static bool IsInSheet()

@@ -40,14 +40,94 @@ namespace YunhaiUWP.Pages.NewContactPages
         {
             this.InitializeComponent();
             SearchForContactList_ListView.ItemsSource = _searchResults;
-            Button_SearchForContact.Click += Button_SearchForContact_Click;
             this.NavigationCacheMode = NavigationCacheMode.Enabled;
         }
+
+        private TextBox _sheetSearchBox;
+        private Grid _sheetSearchPanel;
+
         protected override void OnNavigatedTo(NavigationEventArgs e)
         {
             base.OnNavigatedTo(e);
 
+            bool inSheet = this.IsInSheet();
+            ApplyLayoutForEnvironment(inSheet);
             SearchForContactList_ListView.SelectedIndex = -1;
+
+            // 新导航时清空上次残留输入与结果；Back 返回时保留搜索词和列表
+            if (e.NavigationMode == NavigationMode.New)
+            {
+                _searchSeq++;
+                SearchBox.Text = string.Empty;
+                if (_sheetSearchBox != null) _sheetSearchBox.Text = string.Empty;
+                _searchResults.Clear();
+            }
+        }
+
+        private void ApplyLayoutForEnvironment(bool inSheet)
+        {
+            if (inSheet)
+            {
+                // 隐藏页内 86px 顶栏；搜索框与搜索按钮用代码创建后放入 Sheet 右上角工具栏区
+                Grid_PageHeader.Visibility = Visibility.Collapsed;
+                Sheet.SetTitle("添加");
+                Sheet.SetCustomToolBar(BuildSheetSearchToolBar());
+                SearchForContactList_ListView.Padding = new Thickness(0, 56, 0, 12);
+            }
+            else
+            {
+                Grid_PageHeader.Visibility = Visibility.Visible;
+                SearchForContactList_ListView.Padding = new Thickness(0, 90, 0, 12);
+            }
+        }
+
+        private UIElement BuildSheetSearchToolBar()
+        {
+            if (_sheetSearchPanel != null) return _sheetSearchPanel;
+
+            _sheetSearchBox = new TextBox
+            {
+                PlaceholderText = "搜索邮箱和标识名",
+                FontFamily = new FontFamily("HarmonyOS Sans SC"),
+                FontSize = 16,
+                Height = 36,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0,0,64,0),
+            };
+            _sheetSearchBox.KeyDown += SearchBox_KeyDown;
+            _sheetSearchBox.Loaded += SearchBox_Loaded;
+
+            var searchButton = new AppBarButton
+            {
+                Label = "搜索",
+                LabelPosition = CommandBarLabelPosition.Collapsed,
+                Width = 44,
+                Height = 48,
+                CornerRadius = new CornerRadius(8),
+                Background = new SolidColorBrush(Windows.UI.Colors.Transparent),
+                BorderBrush = new SolidColorBrush(Windows.UI.Colors.Transparent),
+                HorizontalAlignment = HorizontalAlignment.Right,
+                VerticalAlignment = VerticalAlignment.Center,
+                Icon = new FontIcon
+                {
+                    FontFamily = new FontFamily("Segoe Fluent Icons"),
+                    Glyph = "\uE721"
+                }
+            };
+            searchButton.Click += Button_SearchForContact_Click;
+
+            _sheetSearchPanel = new Grid
+            {
+
+                VerticalAlignment = VerticalAlignment.Stretch,
+                Margin = new Thickness(0, 0, 8, 0)
+            };
+            
+            _sheetSearchPanel.Children.Add(_sheetSearchBox);
+            _sheetSearchPanel.Children.Add(searchButton);
+
+            return _sheetSearchPanel;
         }
 
         protected override void OnNavigatedFrom(NavigationEventArgs e)
@@ -62,7 +142,9 @@ namespace YunhaiUWP.Pages.NewContactPages
 
         private async void Button_SearchForContact_Click(object sender, RoutedEventArgs e)
         {
-            var input = (SearchBox.Text ?? string.Empty).Trim();
+            //this.NavigationCacheMode = NavigationCacheMode.Disabled;
+            var activeBox = this.IsInSheet() ? _sheetSearchBox : SearchBox;
+            var input = (activeBox?.Text ?? string.Empty).Trim();
             if (string.IsNullOrWhiteSpace(input)) return;
 
             var seq = ++_searchSeq;
@@ -112,9 +194,10 @@ namespace YunhaiUWP.Pages.NewContactPages
 
         private void SearchForContactList_ListView_ItemClick(object sender, ItemClickEventArgs e)
         {
-            Frame.Navigate(typeof(ContactDetailView), null, new SlideNavigationTransitionInfo() { Effect = SlideNavigationTransitionEffect.FromRight });
-            (Frame.Content as ContactDetailView).LoadContact((e.ClickedItem as Class_ContactInfo).ContactId, e.ClickedItem as Class_ContactInfo);
-
+            var info = e.ClickedItem as Class_ContactInfo;
+            if (info == null) return;
+            SearchForContactList_ListView.SelectedIndex = -1;
+            Frame.Navigate(typeof(ContactDetailView), info, new SlideNavigationTransitionInfo() { Effect = SlideNavigationTransitionEffect.FromRight });
         }
 
         private string GetStoredPassword()
@@ -186,7 +269,13 @@ namespace YunhaiUWP.Pages.NewContactPages
 
         private void SearchBox_Loaded(object sender, RoutedEventArgs e)
         {
-            SearchBox.Focus(FocusState.Keyboard);
+            if (sender is TextBox box) box.Focus(FocusState.Keyboard);
+        }
+
+        private void Page_SizeChanged(object sender, SizeChangedEventArgs e)
+        {
+            if (ActualWidth < 1) return;
+            _sheetSearchBox.Width = ActualWidth - 240;
         }
     }
 }
