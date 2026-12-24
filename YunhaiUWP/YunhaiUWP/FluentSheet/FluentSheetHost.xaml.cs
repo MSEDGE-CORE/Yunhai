@@ -107,6 +107,22 @@ namespace YunhaiUWP.FluentSheet
 
         }
 
+        /// <summary>
+        /// 返回上一页（忽略栈底的 BlankPage）；当前已是首个业务页时直接关闭 Sheet（程序化关闭，不弹确认）。
+        /// 返回 true 表示执行了页内 GoBack，false 表示关闭了 Sheet。
+        /// </summary>
+        internal async Task<bool> TryGoBackAsync()
+        {
+            if (CanGoBackInSheet())
+            {
+                GoBackInSheet();
+                return true;
+            }
+
+            await CloseSheetAsync();
+            return false;
+        }
+
         internal void SetSheetTitle(string? title)
         {
             SheetTitle.Text = title ?? string.Empty;

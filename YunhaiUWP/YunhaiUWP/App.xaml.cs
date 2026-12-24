@@ -219,6 +219,9 @@ namespace YunhaiUWP
         private BitmapImage _chatImage;
         public BitmapImage ChatImage { get => _chatImage; set { if (_chatImage != value) { _chatImage = value; OnPropertyChanged(nameof(ChatImage)); } } }
 
+        // 群头像原始图片字节的 Base64，用于持久化并在下次启动还原 ChatImage
+        public String ChatImageBase64 { get; set; }
+
         public String GroupMembers { get; set; }
         public String ChatGroupType { get; set; }
         public String ChatGroupKeyName { get; set; }
@@ -596,7 +599,9 @@ namespace YunhaiUWP
                     ChatId = g.ChatId ?? string.Empty,
                     ChatName = g.ChatName ?? string.Empty,
                     GroupMembers = g.GroupMembers ?? string.Empty,
-                    ChatGroupType = g.ChatGroupType ?? string.Empty
+                    ChatGroupType = g.ChatGroupType ?? string.Empty,
+                    ChatGroupDescription = g.ChatGroupDescription ?? string.Empty,
+                    ChatImageBase64 = g.ChatImageBase64 ?? string.Empty
                 }).ToList();
                 var json = System.Text.Json.JsonSerializer.Serialize(dtoGroupList, _pascalCaseOptions);
                 var folder = await ApplicationData.Current.LocalFolder.CreateFolderAsync(userId, CreationCollisionOption.OpenIfExists);
@@ -683,6 +688,25 @@ namespace YunhaiUWP
             catch (Exception ex) { Debug.WriteLine($"LoadChatGroupInfoLocallyAsync error: {ex}"); }
 
             return (chatList, chatGroupInfo);
+        }
+
+        // 在 UI 线程调用：把落盘的群头像 base64 解码回 ChatGroupInfo.ChatImage，并同步到同群 ChatList.ChatImage
+        public static async Task RestoreChatGroupImagesAsync(List<Class_ChatGroupInfo> chatGroupInfo, List<Class_ChatList> chatList)
+        {
+            if (chatGroupInfo == null) return;
+            foreach (var g in chatGroupInfo)
+            {
+                if (string.IsNullOrEmpty(g.ChatImageBase64)) continue;
+                try
+                {
+                    var bmp = await Base64ToBitmapImageAsync(g.ChatImageBase64);
+                    if (bmp == null) continue;
+                    g.ChatImage = bmp;
+                    var chatItem = chatList?.FirstOrDefault(c => c.ChatId == g.ChatId);
+                    if (chatItem != null) chatItem.ChatImage = bmp;
+                }
+                catch (Exception ex) { Debug.WriteLine($"RestoreChatGroupImagesAsync error: {ex}"); }
+            }
         }
 
         public static async Task<Class_UserInfo> LoadCurrentUserLocallyAsync(string userId)

@@ -415,22 +415,16 @@ namespace YunhaiUWP.Pages
             return m == null || m.IsStaged || m.IsSpacer || m.IsRecalled || m.IsDeleted || m.IsTickle;
         }
 
-        private static bool SameLocalMinute(long utcA, long utcB)
+        // 相邻两条消息发送时间间距小于 60 秒即视为同组（不要求处于同一自然分钟 / DisplayTime 一致）
+        private static bool WithinOneMinute(long utcA, long utcB)
         {
-            try
-            {
-                var a = DateTimeOffset.FromUnixTimeSeconds(utcA).ToLocalTime();
-                var b = DateTimeOffset.FromUnixTimeSeconds(utcB).ToLocalTime();
-                return a.Year == b.Year && a.Month == b.Month && a.Day == b.Day
-                       && a.Hour == b.Hour && a.Minute == b.Minute;
-            }
-            catch { return false; }
+            return Math.Abs(utcA - utcB) < 60;
         }
 
         /// <summary>
         /// 统一刷新时间栏与头像：
         /// 1) 暂存区只显示第一个头像；仅最后一条显示「暂存」，其余不显示时间；
-        /// 2) 正式消息中，同一人同一分钟的连续消息段，头像只显示在第一条，时间只显示在最后一条。
+        /// 2) 正式消息中，同一人相邻间距小于 1 分钟的连续消息段，头像只显示在第一条，时间只显示在最后一条。
         /// </summary>
         private void RefreshMessageTimesAndAvatars()
         {
@@ -451,7 +445,7 @@ namespace YunhaiUWP.Pages
                 m.ShowTime = ReferenceEquals(m, lastStaged);
             }
 
-            // 正序遍历：与前一条正常气泡同一人同一分钟（且中间无撤回/拍一拍/暂存等边界）则隐藏头像 -> 头像留在段首
+            // 正序遍历：与前一条正常气泡同一人且间距小于 1 分钟（且中间无撤回/拍一拍/暂存等边界）则隐藏头像 -> 头像留在段首
             Class_ChatMessage prevNormal = null;
             foreach (var cur in _messages)
             {
@@ -461,14 +455,14 @@ namespace YunhaiUWP.Pages
 
                 bool sameAsPrev = prevNormal != null
                                   && string.Equals(cur.FromUserId ?? "", prevNormal.FromUserId ?? "", StringComparison.OrdinalIgnoreCase)
-                                  && SameLocalMinute(cur.MessageSentUtc, prevNormal.MessageSentUtc);
+                                  && WithinOneMinute(cur.MessageSentUtc, prevNormal.MessageSentUtc);
                 cur.ShowAvatar = !sameAsPrev;
                 // 对方昵称与头像同规则：只在连续段第一条显示（Contact 会话、自己气泡仍不显示）
                 cur.ShowSenderName = !_isContactType && !cur.IsFromSelf && cur.ShowAvatar;
                 prevNormal = cur;
             }
 
-            // 倒序遍历：与后一条正常气泡同一人同一分钟（且中间无边界）则隐藏时间 -> 时间留在段尾
+            // 倒序遍历：与后一条正常气泡同一人且间距小于 1 分钟（且中间无边界）则隐藏时间 -> 时间留在段尾
             Class_ChatMessage nextNormal = null;
             for (int i = _messages.Count - 1; i >= 0; i--)
             {
@@ -479,7 +473,7 @@ namespace YunhaiUWP.Pages
 
                 bool sameAsNext = nextNormal != null
                                   && string.Equals(cur.FromUserId ?? "", nextNormal.FromUserId ?? "", StringComparison.OrdinalIgnoreCase)
-                                  && SameLocalMinute(cur.MessageSentUtc, nextNormal.MessageSentUtc);
+                                  && WithinOneMinute(cur.MessageSentUtc, nextNormal.MessageSentUtc);
                 cur.ShowTime = !sameAsNext;
                 cur.DisplayTime = FormatMessageTime(cur.MessageSentUtc);
                 nextNormal = cur;
@@ -1063,8 +1057,8 @@ namespace YunhaiUWP.Pages
             if (!_messages.Contains(msg))
                 _messages.Insert(GetSpacerInsertIndex(), msg);
             RefreshMessageTimesAndAvatars();
-            _isNearBottom = true;
             ScrollToSpacer();
+            _ = ScrollToBottomAfterLayoutAsync();
         }
 
         /// <summary>暂存项的撤回/删除共用：仅本地删除，不弹框、不发服务端请求、不改状态。</summary>

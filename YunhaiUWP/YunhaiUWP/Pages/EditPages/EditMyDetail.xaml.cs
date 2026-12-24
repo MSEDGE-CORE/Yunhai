@@ -41,6 +41,10 @@ namespace YunhaiUWP.Pages
 
 
         private string _selectedImageBase64 = null;
+        private BitmapImage _selectedImage = null;
+        private BitmapImage _originalUserImage = null;
+        private string _originalUserImageBase64 = null;
+        private bool _saveSucceeded = false;
         private const string UniversalServerAddress = "https://127.0.0.1:6101";
         // 与服务端返回/请求类型对应的本地记录，用于与 MainPage 相同方式反序列化/序列化
         private record EditUserDetailsResult
@@ -132,23 +136,40 @@ namespace YunhaiUWP.Pages
             // XAML 按钮带内部关联标记无法 reparent；改用代码创建的新按钮接管工具栏
             // （字段重新指向新按钮，页面里所有 Button_SaveChanges.IsEnabled/Visibility 代码无需改动）
             Button_SaveChanges = Sheet.SetCustomToolBarSaveButton("保存", Button_SaveChanges_Click);
+            _saveSucceeded = false;
+            _selectedImage = null;
+            _selectedImageBase64 = null;
             try
             {
                 var app = Application.Current as App;
                 if (app?.CurrentUserInfo != null)
                 {
+                    _originalUserImage = app.CurrentUserInfo.UserImage;
+                    _originalUserImageBase64 = app.CurrentUserInfo.UserImageBase64;
                     TextBox_UserName.Text = app.CurrentUserInfo.UserName ?? string.Empty;
                     TextBox_CustomText.Text = app.CurrentUserInfo.UserCustomText ?? string.Empty;
-                    if (app.CurrentUserInfo.UserImage != null)
-                    {
-                        Image_UserImage.Source = app.CurrentUserInfo.UserImage;
-                    }
+                    Image_UserImage.Source = _originalUserImage;
                 }
             }
             catch (Exception ex)
             {
                 Trace.WriteLine("EditMyDetail OnNavigatedTo error: " + ex);
             }
+        }
+
+        protected override void OnNavigatedFrom(NavigationEventArgs e)
+        {
+            // 选图预览不再写入全局 CurrentUserInfo；这里兜底恢复未保存的临时改动。
+            if (!_saveSucceeded)
+            {
+                var user = (Application.Current as App)?.CurrentUserInfo;
+                if (user != null)
+                {
+                    user.UserImage = _originalUserImage;
+                    user.UserImageBase64 = _originalUserImageBase64;
+                }
+            }
+            base.OnNavigatedFrom(e);
         }
 
         // 打开文件选择并将选中图片编码为 PNG 后转换为 Base64（存到 _selectedImageBase64）
@@ -205,11 +226,9 @@ namespace YunhaiUWP.Pages
 
                         var bmp = new BitmapImage();
                         await bmp.SetSourceAsync(ms);
+                        // 仅更新本页预览，未点保存前不修改全局头像，取消/关闭 Sheet 后自然保持原头像
+                        _selectedImage = bmp;
                         Image_UserImage.Source = bmp;
-                        if (app?.CurrentUserInfo != null)
-                        {
-                            app.CurrentUserInfo.UserImage = bmp;
-                        }
 
                         ms.Seek(0);
                         byte[] bytes;
@@ -328,43 +347,36 @@ namespace YunhaiUWP.Pages
                             Trace.WriteLine("EditMyDetail: editUserDetails success");
                             try
                             {
-                                // 在 UI 线程上寻找 NavPage 并关闭 sheet
+                                // 保存成功：切回 UI 线程更新 CurrentUserInfo 与落盘文件，再返回/关闭 Sheet
                                 var dispatcher = CoreApplication.MainView?.CoreWindow?.Dispatcher;
                                 if (dispatcher != null)
                                 {
-                                    await dispatcher.RunAsync(CoreDispatcherPriority.Normal, () =>
+                                    await dispatcher.RunAsync(CoreDispatcherPriority.Normal, async () =>
                                     {
                                         try
                                         {
-                                            // 从当前页面查找导航页父级
-                                            var nav = FindParentOfType<Pages.NavPage>(this);
-                                            if (nav != null)
+                                            var currentUser = (Application.Current as App)?.CurrentUserInfo;
+                                            if (currentUser != null)
                                             {
-                                                nav.CloseSheet();
+                                                if (!string.IsNullOrEmpty(_selectedImageBase64))
+                                                {
+                                                    var newImage = _selectedImage ?? await App.Base64ToBitmapImageAsync(_selectedImageBase64);
+                                                    if (newImage != null)
+                                                    {
+                                                        currentUser.UserImage = newImage;
+                                                        currentUser.UserImageBase64 = _selectedImageBase64;
+                                                    }
+                                                }
+                                                currentUser.UserName = effectiveUserName;
+                                                currentUser.UserCustomText = effectiveCustomText;
+                                                await App.SaveCurrentUserLocallyAsync(currentUser);
                                             }
-                                            else
-                                            {
-                                                // 作为回退，尝试通过 MainPage 找到 NavPage
-                                                var rootFrame = Window.Current?.Content as Frame;
-                                                var mainPage = rootFrame?.Content as MainPage;
-                                                var nav2 = mainPage?.FindName("NavPage") as Pages.NavPage;
-                                                if (nav2 != null) nav2.CloseSheet();
-                                            }
+                                            _saveSucceeded = true;
+                                            _selectedImageBase64 = null;
+                                            await Sheet.TryGoBack();
                                         }
-                                        catch (Exception exNav)
-                                        {
-                                            Trace.WriteLine("EditMyDetail: close sheet error: " + exNav);
-                                        }
+                                        catch (Exception exNav) { Trace.WriteLine("EditMyDetail: save local or TryGoBack error: " + exNav); }
                                     });
-                                }
-                                else
-                                {
-                                    try
-                                    {
-                                        var nav = FindParentOfType<Pages.NavPage>(this);
-                                        if (nav != null) nav.CloseSheet();
-                                    }
-                                    catch { }
                                 }
                             }
                             catch (Exception ex)

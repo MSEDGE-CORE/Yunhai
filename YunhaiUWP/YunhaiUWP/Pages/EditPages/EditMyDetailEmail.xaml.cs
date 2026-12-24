@@ -53,6 +53,8 @@ namespace YunhaiUWP.Pages.EditPages
             // XAML 按钮带内部关联标记无法 reparent；改用代码创建的新按钮接管工具栏
             // （字段重新指向新按钮，页面里所有 Button_SaveChanges.IsEnabled/Visibility 代码无需改动）
             Button_SaveChanges = Sheet.SetCustomToolBarSaveButton("保存", Button_SaveChanges_Click);
+            // 进入页面自动填充当前绑定邮箱，便于在此基础上修改
+            TextBox_NewEmail.Text = (Application.Current as App)?.CurrentUserInfo?.UserEmail ?? string.Empty;
         }
 
         public async void SetErrorTip(string Text)
@@ -195,14 +197,14 @@ namespace YunhaiUWP.Pages.EditPages
                                 var dispatcher = CoreApplication.MainView?.CoreWindow?.Dispatcher;
                                 if (dispatcher != null)
                                 {
-                                    await dispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Normal, () =>
+                                    await dispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Normal, async () =>
                                     {
-                                        try { if (Frame != null && Frame.CanGoBack) Frame.GoBack(); } catch { }
+                                        try { await Sheet.TryGoBack(); } catch { }
                                     });
                                 }
                                 else
                                 {
-                                    try { if (Frame != null && Frame.CanGoBack) Frame.GoBack(); } catch { }
+                                    try { await Sheet.TryGoBack(); } catch { }
                                 }
                             }
                             catch (Exception exNav)

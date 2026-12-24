@@ -43,6 +43,12 @@ namespace YunhaiUWP
 
         public static void GoBack() => GetHost().GoBackInSheet();
 
+        /// <summary>
+        /// 优先在 Sheet 内返回上一页（自动忽略栈底 BlankPage）；当前已是第一页则直接关闭 Sheet（不弹确认）。
+        /// 返回 true 表示返回了上一页，false 表示关闭了 Sheet。
+        /// </summary>
+        public static Task<bool> TryGoBack() => GetHost().TryGoBackAsync();
+
         public static void SetTitle(string? title) => GetHost().SetSheetTitle(title);
 
         /// <summary>

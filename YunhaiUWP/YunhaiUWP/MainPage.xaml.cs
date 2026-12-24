@@ -547,6 +547,7 @@ namespace YunhaiUWP
                                             }
                                         }
                                     }
+                                    await App.RestoreChatGroupImagesAsync(offlineChatGroupInfo2, offlineChatList2);
                                     (Application.Current as App).ChatList = offlineChatList2 != null
                                         ? new ObservableCollection<Class_ChatList>(offlineChatList2)
                                         : new ObservableCollection<Class_ChatList>();
@@ -715,6 +716,7 @@ namespace YunhaiUWP
                                     }
                                 }
                             }
+                            await App.RestoreChatGroupImagesAsync(savedChatGroupInfo, savedChatList);
                             (Application.Current as App).ContactInfoList = savedContacts != null
                                 ? new ObservableCollection<Class_ContactInfo>(savedContacts)
                                 : new ObservableCollection<Class_ContactInfo>();
@@ -782,6 +784,7 @@ namespace YunhaiUWP
                                                 }
                                             }
                                         }
+                                        await App.RestoreChatGroupImagesAsync(offlineChatGroupInfo, offlineChatList);
                                         (Application.Current as App).ChatList = offlineChatList != null
                                             ? new ObservableCollection<Class_ChatList>(offlineChatList)
                                             : new ObservableCollection<Class_ChatList>();
@@ -1171,23 +1174,27 @@ namespace YunhaiUWP
         {
             //上报
             //首先本地要留着。
-            //清除内存
-            (Application.Current as App).CurrentUserInfo = null;
-            (Application.Current as App).ChatList = null;
-            (Application.Current as App).ContactInfoList = null;
-            (Application.Current as App).ChatGroupInfo = null;
-            (Application.Current as App).BkgChatList.Clear();
-            (Application.Current as App).NewContactRequestInfoList.Clear();
-            (Application.Current as App).NewGroupInvitationInfoList.Clear();
+            //清除内存前记下当前账号邮箱，供退出后登录页回填服务与邮箱
+            var app = Application.Current as App;
+            var lastEmail = app?.CurrentUserInfo?.UserEmail ?? string.Empty;
+            app.CurrentUserInfo = null;
+            app.ChatList = null;
+            app.ContactInfoList = null;
+            app.ChatGroupInfo = null;
+            app.BkgChatList.Clear();
+            app.NewContactRequestInfoList.Clear();
+            app.NewGroupInvitationInfoList.Clear();
             
             try
             {
+                var local = ApplicationData.Current.LocalSettings;
+                var localServer = local.Values.ContainsKey("serverAddress") ? local.Values["serverAddress"] as string : string.Empty;
                 var currentState = await LoadEncryptedLoginStateAsync();
                 await SaveEncryptedLoginStateAsync(new LoginState
                 {
                     IsLogined = 0,
-                    ServerAddress = currentState?.ServerAddress ?? string.Empty,
-                    UserEmail = currentState?.UserEmail ?? string.Empty
+                    ServerAddress = !string.IsNullOrEmpty(currentState?.ServerAddress) ? currentState.ServerAddress : (localServer ?? string.Empty),
+                    UserEmail = !string.IsNullOrEmpty(currentState?.UserEmail) ? currentState.UserEmail : lastEmail
                 });
                 try { isLogined = 0; } catch { }
             }
@@ -1198,23 +1205,7 @@ namespace YunhaiUWP
 
             try
             {
-                // 导航到登录页并填充已存的 server/email/password
-                var loginState = await LoadEncryptedLoginStateAsync();
-                var server = loginState?.ServerAddress ?? string.Empty;
-                var email = loginState?.UserEmail ?? string.Empty;
-                string storedPwd = string.Empty;
-                if (!string.IsNullOrEmpty(email))
-                {
-                    try
-                    {
-                        var vault = new PasswordVault();
-                        var cred = vault.Retrieve("YunhaiUWP", email);
-                        cred.RetrievePassword();
-                        storedPwd = cred.Password;
-                    }
-                    catch { }
-                }
-
+                // 导航到登录页（LoginPage 构造时自动读取本地记忆并填充服务、邮箱等）
                 MainFrame.Navigate(typeof(LoginPage), null, new SuppressNavigationTransitionInfo());
                 if (AppIcon != null) AppIcon.Visibility = Visibility.Collapsed;
             }

@@ -42,7 +42,6 @@ namespace YunhaiUWP.Pages
             var contact = app.ContactInfoList.FirstOrDefault(c => c.ContactId == _targetUserId);
             if (contact != null)
             {
-                UserImage.Source = contact.ContactImage;
                 UserName.Text = contact.ContactName;
                 if (!string.IsNullOrEmpty(contact.ContactKeyName))
                 {
@@ -61,19 +60,8 @@ namespace YunhaiUWP.Pages
                 TextBox_RemarkForUser.Text = contact.RemarkForContact ?? string.Empty;
                 Button_DeleteContact.Visibility = Visibility.Visible;
 
-                if (!string.IsNullOrEmpty(contact.RemarkForContact))
-                {
-                    RemarkForUser.Text = contact.RemarkForContact;
-                    RemarkForUser.Visibility = Visibility.Visible;
-                    UserName.FontSize = 16;
-                    UserName.FontWeight = Windows.UI.Text.FontWeights.Medium;
-                }
-                else
-                {
-                    RemarkForUser.Visibility = Visibility.Collapsed;
-                    UserName.FontSize = 24;
-                    UserName.FontWeight = Windows.UI.Text.FontWeights.Bold;
-                }
+                UserName.FontSize = 24;
+                UserName.FontWeight = Windows.UI.Text.FontWeights.Bold;
             }
             else
             {
@@ -99,24 +87,6 @@ namespace YunhaiUWP.Pages
                             if (!string.IsNullOrEmpty(ct)) { UserCustomText.Text = "个性签名：" + ct; UserCustomText.Visibility = Visibility.Visible; }
                             else UserCustomText.Visibility = Visibility.Collapsed;
                         }
-                        if (root.TryGetProperty("UserImage", out var imgProp))
-                        {
-                            var b64 = imgProp.GetString();
-                            if (!string.IsNullOrEmpty(b64))
-                            {
-                                try
-                                {
-                                    var bytes = Convert.FromBase64String(b64);
-                                    var stream = new InMemoryRandomAccessStream();
-                                    await stream.WriteAsync(bytes.AsBuffer());
-                                    stream.Seek(0);
-                                    var bmp = new BitmapImage();
-                                    await bmp.SetSourceAsync(stream);
-                                    UserImage.Source = bmp;
-                                }
-                                catch { }
-                            }
-                        }
                     }
                     catch (Exception ex) { Debug.WriteLine("Parse userInfo error: " + ex); }
                 }
@@ -124,7 +94,6 @@ namespace YunhaiUWP.Pages
                 {
                     UserName.Text = _targetUserId;
                 }
-                RemarkForUser.Visibility = Visibility.Collapsed;
                 UserName.FontSize = 24;
                 UserName.FontWeight = Windows.UI.Text.FontWeights.Bold;
             }
@@ -150,7 +119,8 @@ namespace YunhaiUWP.Pages
                         contact.DisplayName = !string.IsNullOrEmpty(remark) ? remark : (contact.ContactName ?? contact.ContactId);
                     }
                 }
-                await CloseSheetOnUIThreadAsync();
+                // 保存成功优先返回上一页（忽略 BlankPage），已是第一页才 CloseSheet
+                await CloseSheetOnUIThreadAsync(preferGoBack: true);
             }
             else
             {
@@ -205,18 +175,26 @@ namespace YunhaiUWP.Pages
             }
         }
 
-        private async Task CloseSheetOnUIThreadAsync()
+        private async Task CloseSheetOnUIThreadAsync(bool preferGoBack = false)
         {
             var tcs = new TaskCompletionSource<bool>();
-            await Dispatcher.RunAsync(CoreDispatcherPriority.Normal, () =>
+            await Dispatcher.RunAsync(CoreDispatcherPriority.Normal, async () =>
             {
                 try
                 {
-                    var rootFrame = Window.Current.Content as Frame;
+                    var rootFrame = Window.Current?.Content as Frame;
                     var mainPage = rootFrame?.Content as MainPage;
                     var mainFrame = mainPage?.FindName("MainFrame") as Frame;
                     var navPage = mainFrame?.Content as NavPage;
-                    navPage?.CloseSheet();
+                    // Sheet 内可返回上一页（忽略栈底 BlankPage）则返回，否则关闭 Sheet；删除联系人时直接关闭整个 Sheet
+                    if (preferGoBack)
+                    {
+                        await Sheet.TryGoBack();
+                    }
+                    else
+                    {
+                        navPage?.CloseSheet();
+                    }
                     tcs.TrySetResult(true);
                     navPage?.RefreshContactGroups();
                 }

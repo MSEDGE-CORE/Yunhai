@@ -13,12 +13,7 @@
     <Grid>
         <ScrollViewer CanContentRenderOutsideBounds="True" Padding="0,52,0,0" HorizontalAlignment="Stretch" VerticalScrollBarVisibility="Hidden" HorizontalScrollMode="Disabled" ZoomMode="Disabled">
             <StackPanel Margin="20,12,20,12">
-                <Grid  VerticalAlignment="Top" HorizontalAlignment="Center">
-                    <Grid CornerRadius="1000" Width="144" Height="144" VerticalAlignment="Top" HorizontalAlignment="Center" Margin="20,24,24,16">
-                        <Image Name="UserImage" HorizontalAlignment="Center" VerticalAlignment="Center" Stretch="UniformToFill"/>
-                    </Grid>
-                </Grid>
-                <TextBlock Name="RemarkForUser" HorizontalAlignment="Center" FontFamily="HarmonyOS Sans SC" FontSize="24" FontWeight="Bold" TextWrapping="WrapWholeWords" Margin="24,0,24,4" Visibility="Collapsed"/>
+                <Grid Height="8"/>
                 <TextBlock Name="UserName" HorizontalAlignment="Center"  FontFamily="HarmonyOS Sans SC"  FontSize="24" FontWeight="Bold" TextWrapping="WrapWholeWords" Margin="24,0,24,4" />
                 <TextBlock Name="UserKeyName" HorizontalAlignment="Center"  FontFamily="HarmonyOS Sans SC"  FontSize="16" FontWeight="Medium" TextWrapping="WrapWholeWords" Margin="24,0,24,4" Opacity="0.8"/>
                 <TextBlock Name="UserCustomText" HorizontalAlignment="Center"  FontFamily="HarmonyOS Sans SC"  FontSize="16" FontWeight="Medium" TextWrapping="WrapWholeWords" Margin="24,0,24,4" Opacity="0.8"/>

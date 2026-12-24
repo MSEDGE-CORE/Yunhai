@@ -146,14 +146,14 @@ namespace YunhaiUWP.Pages
             {
                 var local = ApplicationData.Current.LocalSettings;
                 var json = await DpapiStorage.TryReadTextAsync(ApplicationData.Current.LocalFolder, "LoginState.dpapi");
-                var state = string.IsNullOrEmpty(json) ? null : JsonSerializer.Deserialize<LoginState>(json);
+                // LoginState.dpapi 由 MainPage 以 camelCase 序列化，这里必须大小写不敏感反序列化
+                var state = string.IsNullOrEmpty(json) ? null : JsonSerializer.Deserialize<LoginState>(json, new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
                 var server = state?.ServerAddress;
                 var email = state?.UserEmail;
-                if (state == null)
-                {
+                if (string.IsNullOrEmpty(server))
                     server = local.Values.ContainsKey("serverAddress") ? local.Values["serverAddress"] as string : string.Empty;
-                    email = local.Values.ContainsKey("userEmail") ? local.Values["userEmail"] as string : string.Empty;
-                }
+                if (string.IsNullOrEmpty(email) && local.Values.ContainsKey("userEmail"))
+                    email = local.Values["userEmail"] as string;
                 string storedPwd = string.Empty;
                 if (!string.IsNullOrEmpty(email))
                 {

@@ -10,20 +10,13 @@
     xmlns:controls="using:CommunityToolkit.WinUI.Controls"      
     xmlns:ui="using:CommunityToolkit.WinUI">
 
-    <Grid HorizontalAlignment="Stretch" VerticalAlignment="Stretch">
-        <Grid CornerRadius="8" BorderBrush="{ThemeResource SystemControlAltHighAcrylicElementBrush}" Background="{ThemeResource SystemControlAcrylicElementMediumHighBrush}" BorderThickness="1" HorizontalAlignment="Center"  Width="320" VerticalAlignment="Center" >
-            <Button IsEnabled="False" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" CornerRadius="8" BorderThickness="1"/>
-
-            <StackPanel HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Margin="20,20,20,20" Spacing="4" MaxWidth="280">
-                <Grid HorizontalAlignment="Stretch" Margin="0,0,0,0">
-                    <TextBlock FontFamily="HarmonyOS Sans SC" Text="邮箱" VerticalAlignment="Center" HorizontalAlignment="Left"/>
-                    <TextBox FontFamily="HarmonyOS Sans SC" Name="TextBox_NewEmail" HorizontalAlignment="Right" Width="240" MinWidth="240" MaxWidth="240" />
-                </Grid>
-                <Grid>
-                    <TextBlock HorizontalAlignment="Left" Margin="0,12,0,1" VerticalAlignment="Center" Name="ErrorTip" FontFamily="HarmonyOS Sans SC" Foreground="{ThemeResource SystemFillColorCriticalBrush}"/>
-                </Grid>
-            </StackPanel>
-        </Grid>
+    <Grid HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Margin="0,56,0,0">
+        <StackPanel HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Margin="20" Spacing="4" >
+            <TextBox FontFamily="HarmonyOS Sans SC" Name="TextBox_NewEmail" HorizontalAlignment="Stretch"  />
+            <Grid>
+                <TextBlock HorizontalAlignment="Left" Margin="0,8,0,1" VerticalAlignment="Center" Name="ErrorTip" FontFamily="HarmonyOS Sans SC" Foreground="{ThemeResource SystemFillColorCriticalBrush}"/>
+            </Grid>
+        </StackPanel>
 
 
     </Grid>

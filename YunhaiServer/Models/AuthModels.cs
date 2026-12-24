@@ -1237,7 +1237,7 @@ VALUES (@id,@email,@username,@hash,@salt,@iterations,@custom,@friends,@image,@ke
 public record GetUserInfoRequest(string UserId, string Password, string? TargetUserId, string? TargetUserEmail, string? TargetUserKeyName);
 
 public record GetChatGroupDetailRequest(string UserId, string Password, string TargetGroupId);
-public record SetChatGroupDetailRequest(string UserId, string Password, string TargetGroupId, string? ChatGroupName, string? ChatGroupDescription);
+public record SetChatGroupDetailRequest(string UserId, string Password, string TargetGroupId, string? ChatGroupName, string? ChatGroupDescription, string? GroupImageBase64 = null);
 
 public class Class_UserInfo
 {
@@ -1394,7 +1394,7 @@ public static class ChatGroupStore
         }
     }
 
-    public static bool SetChatGroupDetail(string userId, string password, string targetGroupId, string? chatGroupName, string? chatGroupDescription)
+    public static bool SetChatGroupDetail(string userId, string password, string targetGroupId, string? chatGroupName, string? chatGroupDescription, string? groupImageBase64 = null)
     {
         EnsureInitialized();
         lock (_lock)
@@ -1432,6 +1432,16 @@ public static class ChatGroupStore
                 updDesc.Parameters.AddWithValue("@val", EncodeDbField(chatGroupDescription));
                 updDesc.Parameters.AddWithValue("@gid", targetGroupId);
                 updDesc.ExecuteNonQuery();
+            }
+
+            // 群头像本来就是图片字节的 Base64，原样参数化 UPDATE（不走文本 EncodeDbField）
+            if (groupImageBase64 != null)
+            {
+                using var updImage = conn.CreateCommand();
+                updImage.CommandText = "UPDATE ChatGroups SET GroupImageBase64=@img WHERE ChatGroupId=@gid";
+                updImage.Parameters.AddWithValue("@img", groupImageBase64);
+                updImage.Parameters.AddWithValue("@gid", targetGroupId);
+                updImage.ExecuteNonQuery();
             }
 
             return true;

@@ -56,7 +56,7 @@
                         <Grid Height="64" Margin="18,0,18,0">
                             <TextBlock Text="编辑群组信息" FontFamily="HarmonyOS Sans SC" HorizontalAlignment="Left" VerticalAlignment="Center"/>
                             </Grid>
-                        <controls:SettingsCard Background="Transparent" IsClickEnabled="True" VerticalAlignment="Stretch" VerticalContentAlignment="Stretch" HorizontalAlignment="Stretch" Click="Card_EditGroupInfo_Click" />
+                        <controls:SettingsCard BorderBrush="Transparent" Background="Transparent" IsClickEnabled="True" VerticalAlignment="Stretch" VerticalContentAlignment="Stretch" HorizontalAlignment="Stretch" Click="Card_EditGroupInfo_Click" />
 
                     </Grid>
                 </StackPanel>
@@ -65,7 +65,7 @@
                     <Grid Height="64" Margin="18,0,18,0">
                         <TextBlock Text="联系人" FontFamily="HarmonyOS Sans SC" HorizontalAlignment="Left" VerticalAlignment="Center"/>
                     </Grid>
-                    <controls:SettingsCard Background="Transparent" IsClickEnabled="True" VerticalAlignment="Stretch" VerticalContentAlignment="Stretch" HorizontalAlignment="Stretch" Click="Button_GoToContactDetail_Click" />
+                    <controls:SettingsCard BorderBrush="Transparent" Background="Transparent" IsClickEnabled="True" VerticalAlignment="Stretch" VerticalContentAlignment="Stretch" HorizontalAlignment="Stretch" Click="Button_GoToContactDetail_Click" />
 
                 </Grid>
 
@@ -74,7 +74,7 @@
                     <Grid Height="64" Margin="18,0,18,0">
                         <TextBlock Text="查找聊天内容" FontFamily="HarmonyOS Sans SC" HorizontalAlignment="Left" VerticalAlignment="Center"/>
                     </Grid>
-                    <controls:SettingsCard Background="Transparent" IsClickEnabled="True" VerticalAlignment="Stretch" VerticalContentAlignment="Stretch" HorizontalAlignment="Stretch" />
+                    <controls:SettingsCard BorderBrush="Transparent" Background="Transparent" IsClickEnabled="True" VerticalAlignment="Stretch" VerticalContentAlignment="Stretch" HorizontalAlignment="Stretch" />
 
                 </Grid>
 
@@ -92,7 +92,7 @@
                         <TextBlock Text="备注" FontFamily="HarmonyOS Sans SC" HorizontalAlignment="Left" VerticalAlignment="Center"/>
                         <TextBlock Name="TextBlock_RemarkForGroup" MinWidth="0"  TextWrapping="Wrap" MaxHeight="54"  Margin="100,0,20,0" FontFamily="HarmonyOS Sans SC" HorizontalAlignment="Right" VerticalAlignment="Center"/>
                     </Grid>
-                    <controls:SettingsCard Background="Transparent" IsClickEnabled="True" VerticalAlignment="Stretch" VerticalContentAlignment="Stretch" HorizontalAlignment="Stretch" Click="Card_RemarkForGroup_Click" />
+                    <controls:SettingsCard BorderBrush="Transparent" Background="Transparent" IsClickEnabled="True" VerticalAlignment="Stretch" VerticalContentAlignment="Stretch" HorizontalAlignment="Stretch" Click="Card_RemarkForGroup_Click" />
 
                 </Grid>
                 <Grid Margin="0,2" Name="Grid_MyNickNameForGroup" Visibility="Collapsed">
@@ -101,7 +101,7 @@
                         <TextBlock Text="在本群的昵称" FontFamily="HarmonyOS Sans SC" HorizontalAlignment="Left" VerticalAlignment="Center"/>
                         <TextBlock Name="TextBlock_MyNickNameForGroup" MinWidth="0" Margin="100,0,20,0"  TextWrapping="Wrap" MaxHeight="54"  FontFamily="HarmonyOS Sans SC" HorizontalAlignment="Right" VerticalAlignment="Center"/>
                     </Grid>
-                    <controls:SettingsCard Background="Transparent" IsClickEnabled="True" VerticalAlignment="Stretch" VerticalContentAlignment="Stretch" HorizontalAlignment="Stretch" Click="Card_MyNickNameForGroup_Click" />
+                    <controls:SettingsCard BorderBrush="Transparent" Background="Transparent" IsClickEnabled="True" VerticalAlignment="Stretch" VerticalContentAlignment="Stretch" HorizontalAlignment="Stretch" Click="Card_MyNickNameForGroup_Click" />
 
                 </Grid>
                 

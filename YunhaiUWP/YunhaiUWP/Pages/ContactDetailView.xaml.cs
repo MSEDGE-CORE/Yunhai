@@ -129,6 +129,56 @@ namespace YunhaiUWP.Pages
             return app.ContactInfoList.Any(c => c.ContactId == UserIdOnDisplay);
         }
 
+        private bool _isRefreshingContactAvatar;
+
+        // 进入联系人详情页时拉取服务端最新头像，写回 ContactInfoList 并落盘到 Contacts.dpapi
+        private async Task RefreshContactAvatarFromServerAsync(string targetUserId)
+        {
+            if (string.IsNullOrEmpty(targetUserId) || _isRefreshingContactAvatar) return;
+            _isRefreshingContactAvatar = true;
+            try
+            {
+                var userInfo = await FetchUserInfoAsync(targetUserId);
+                if (userInfo == null) return;
+
+                var app = Application.Current as App;
+                var contact = app?.ContactInfoList?.FirstOrDefault(c => c.ContactId == targetUserId);
+                if (contact == null) return;
+
+                string newBase64 = userInfo.UserImage ?? string.Empty;
+                if (string.Equals(newBase64, contact.ContactImageBase64 ?? string.Empty, StringComparison.Ordinal)) return;
+
+                BitmapImage bmp = null;
+                if (!string.IsNullOrEmpty(newBase64))
+                {
+                    bmp = await App.Base64ToBitmapImageAsync(newBase64);
+                    if (bmp == null) return; // 解码失败时不覆盖本地已有头像
+                }
+
+                contact.ContactImage = bmp;
+                contact.ContactImageBase64 = newBase64;
+                if (_ToAddContactInfo != null && _ToAddContactInfo.ContactId == targetUserId)
+                {
+                    _ToAddContactInfo.ContactImage = bmp;
+                    _ToAddContactInfo.ContactImageBase64 = newBase64;
+                }
+                if (UserIdOnDisplay == targetUserId)
+                {
+                    UserImage.Source = bmp;
+                }
+
+                await App.SaveContactsLocallyAsync(app.CurrentUserInfo?.UserId, app.ContactInfoList);
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("ContactDetailView.RefreshContactAvatarFromServerAsync error: " + ex);
+            }
+            finally
+            {
+                _isRefreshingContactAvatar = false;
+            }
+        }
+
         public async void LoadContact(string UserId = "", Class_ContactInfo contactInfo = null, int repetition = 0)
         {
             UserIdOnDisplay = UserId;
@@ -252,10 +302,9 @@ namespace YunhaiUWP.Pages
                 }
                 LoadContact(UserId, null, repetition + 1);
             }
-            else if((IsContact()) && repetition < 1)
+            else if ((IsContact()) && repetition < 1)
             {
-
-                //LoadContact(UserId, null, repetition + 1);
+                await RefreshContactAvatarFromServerAsync(UserId);
             }
         }
 
@@ -321,18 +370,15 @@ namespace YunhaiUWP.Pages
             if (UserIdOnDisplay == (Application.Current as App).CurrentUserInfo.UserId)
                 return;
 
-            // 已在 Sheet 内时用页内导航压栈，返回键/ESC 可回到本页；普通页面则新开 Sheet
+            // 已在 Sheet 内时页内 SlideFromRight 压栈导航（返回键/ESC 可回到本页）；普通页面则调用 Sheet 打开
             if (this.IsInSheet())
             {
-                Sheet.Navigate(typeof(ContactSettingsView), UserIdOnDisplay);
+                Frame.Navigate(typeof(ContactSettingsView), UserIdOnDisplay,
+                    new SlideNavigationTransitionInfo() { Effect = SlideNavigationTransitionEffect.FromRight });
                 return;
             }
 
-            var rootFrame = Window.Current.Content as Frame;
-            var mainPage = rootFrame?.Content as MainPage;
-            var mainFrame = mainPage?.FindName("MainFrame") as Frame;
-            var navPage = mainFrame?.Content as Pages.NavPage;
-            await navPage?.ShowSheetAsync(typeof(ContactSettingsView), (UserIdOnDisplay));
+            await Sheet.ShowSheetAsync(typeof(ContactSettingsView), UserIdOnDisplay);
             LoadContact(UserIdOnDisplay);
         }
 
@@ -341,17 +387,15 @@ namespace YunhaiUWP.Pages
             if (UserIdOnDisplay != (Application.Current as App).CurrentUserInfo.UserId)
                 return;
 
+            // 已在 Sheet 内时页内 SlideFromRight 压栈导航；普通页面则调用 Sheet 打开
             if (this.IsInSheet())
             {
-                Sheet.Navigate(typeof(EditMyDetail));
+                Frame.Navigate(typeof(EditMyDetail), null,
+                    new SlideNavigationTransitionInfo() { Effect = SlideNavigationTransitionEffect.FromRight });
                 return;
             }
 
-            var rootFrame = Window.Current.Content as Frame;
-            var mainPage = rootFrame?.Content as MainPage;
-            var mainFrame = mainPage?.FindName("MainFrame") as Frame;
-            var navPage = mainFrame?.Content as Pages.NavPage;
-            await navPage?.ShowSheetAsync(typeof(EditMyDetail));
+            await Sheet.ShowSheetAsync(typeof(EditMyDetail));
             LoadContact((Application.Current as App).CurrentUserInfo.UserId);
         }
 

@@ -354,12 +354,14 @@
                 </Storyboard>
 
             </Grid.Resources>
+
             <Grid.RenderTransform>
                 <TransformGroup>
                     <TranslateTransform x:Name="ContentTranslate" X="0" Y="0"/>
                 </TransformGroup>
             </Grid.RenderTransform>
-                <Grid Name="ContentBkg" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Visibility="Collapsed" Background="{ThemeResource TextOnAccentFillColorPrimaryBrush}">
+
+            <Grid Name="ContentBkg" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Visibility="Collapsed" Background="{ThemeResource TextOnAccentFillColorPrimaryBrush}">
                     <Grid HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="{ThemeResource TextFillColorPrimaryBrush}" Opacity="0.1"/>
                 </Grid>
             <Grid Name="ContentContainer" HorizontalAlignment="Stretch" VerticalAlignment="Stretch">

@@ -2,7 +2,9 @@
 using System.Diagnostics;
 using System.Linq;
 using System.Threading.Tasks;
+using Windows.Graphics.Imaging;
 using Windows.Storage.Pickers;
+using Windows.Storage.Streams;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Controls.Primitives;
@@ -22,6 +24,8 @@ namespace YunhaiUWP.Pages.EditPages
         private bool _isGroupType;
         private bool _isOwner;
         private bool _isAdmin;
+        private BitmapImage _selectedGroupImage;
+        private string _selectedGroupImageBase64;
 
         public ChatGroupSettingsForOwner()
         {
@@ -35,6 +39,8 @@ namespace YunhaiUWP.Pages.EditPages
             Button_SaveChanges = Sheet.SetCustomToolBarSaveButton("保存", Button_SaveChanges_Click);
 
             _chatGroupId = e.Parameter as string ?? "";
+            _selectedGroupImage = null;
+            _selectedGroupImageBase64 = null;
             LoadSettings();
         }
 
@@ -74,7 +80,13 @@ namespace YunhaiUWP.Pages.EditPages
                         if (bmp != null)
                         {
                             Image_GroupImage.Source = bmp;
-                            if (groupInfo != null) groupInfo.ChatImage = bmp;
+                            if (groupInfo != null)
+                            {
+                                groupInfo.ChatImage = bmp;
+                                groupInfo.ChatImageBase64 = detail.GroupImageBase64;
+                            }
+                            var chatItem = app.ChatList?.FirstOrDefault(c => c.ChatId == _chatGroupId);
+                            if (chatItem != null) chatItem.ChatImage = bmp;
                         }
                     }
                     catch { }
@@ -97,7 +109,8 @@ namespace YunhaiUWP.Pages.EditPages
             string newDesc = TextBox_GroupDescriptionSetting.Text?.Trim() ?? "";
 
             if (Button_SaveChanges != null) Button_SaveChanges.IsEnabled = false;
-            var detailSuccess = await NavPage.SetChatGroupDetailAsync(_chatGroupId, newName, newDesc);
+            // 未重新选头像时传 null，服务端保留原头像；选过则传图片字节 Base64 原样保存
+            var detailSuccess = await NavPage.SetChatGroupDetailAsync(_chatGroupId, newName, newDesc, _selectedGroupImageBase64);
             if (!detailSuccess)
             {
                 if (Button_SaveChanges != null) Button_SaveChanges.IsEnabled = true;
@@ -119,6 +132,18 @@ namespace YunhaiUWP.Pages.EditPages
                 chatItem.ChatName = !string.IsNullOrEmpty(remark) ? remark : newName;
             }
 
+            if (_selectedGroupImage != null && !string.IsNullOrEmpty(_selectedGroupImageBase64))
+            {
+                if (groupInfo != null)
+                {
+                    groupInfo.ChatImage = _selectedGroupImage;
+                    groupInfo.ChatImageBase64 = _selectedGroupImageBase64;
+                }
+                if (chatItem != null) chatItem.ChatImage = _selectedGroupImage;
+            }
+            _selectedGroupImage = null;
+            _selectedGroupImageBase64 = null;
+
             try
             {
                 if (app.CurrentUserInfo != null)
@@ -131,8 +156,7 @@ namespace YunhaiUWP.Pages.EditPages
 
         private async void Button_EditGroupImage_Click(object sender, RoutedEventArgs e)
         {
-            // 服务端 /api/setChatGroupDetail 目前仅支持群名与群描述，暂无群头像上传接口。
-            // 这里先实现本地选图预览，不伪造上传成功。
+            // 选图后转码为 ≤512×512 PNG 并暂存 Base64，点「保存」时随 setChatGroupDetail 上传
             try
             {
                 var picker = new FileOpenPicker
@@ -148,10 +172,47 @@ namespace YunhaiUWP.Pages.EditPages
                 var file = await picker.PickSingleFileAsync();
                 if (file == null) return;
 
-                using var stream = await file.OpenAsync(Windows.Storage.FileAccessMode.Read);
-                var bmp = new BitmapImage();
-                await bmp.SetSourceAsync(stream);
-                Image_GroupImage.Source = bmp;
+                using (var fileStream = await file.OpenAsync(Windows.Storage.FileAccessMode.Read))
+                {
+                    var decoder = await BitmapDecoder.CreateAsync(fileStream);
+                    uint originalWidth = decoder.PixelWidth;
+                    uint originalHeight = decoder.PixelHeight;
+                    uint targetWidth = originalWidth;
+                    uint targetHeight = originalHeight;
+                    if (originalWidth > 512 || originalHeight > 512)
+                    {
+                        double scale = Math.Min(512.0 / originalWidth, 512.0 / originalHeight);
+                        targetWidth = (uint)Math.Max(1, Math.Floor(originalWidth * scale));
+                        targetHeight = (uint)Math.Max(1, Math.Floor(originalHeight * scale));
+                    }
+
+                    using var softwareBitmap = await decoder.GetSoftwareBitmapAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied);
+                    using var ms = new InMemoryRandomAccessStream();
+                    var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, ms);
+                    if (targetWidth != originalWidth || targetHeight != originalHeight)
+                    {
+                        encoder.BitmapTransform.ScaledWidth = targetWidth;
+                        encoder.BitmapTransform.ScaledHeight = targetHeight;
+                        encoder.BitmapTransform.InterpolationMode = BitmapInterpolationMode.Fant;
+                    }
+                    encoder.SetSoftwareBitmap(softwareBitmap);
+                    await encoder.FlushAsync();
+
+                    ms.Seek(0);
+                    using (var reader = new DataReader(ms.GetInputStreamAt(0)))
+                    {
+                        await reader.LoadAsync((uint)ms.Size);
+                        var bytes = new byte[(int)ms.Size];
+                        reader.ReadBytes(bytes);
+                        _selectedGroupImageBase64 = Convert.ToBase64String(bytes);
+                    }
+
+                    ms.Seek(0);
+                    var bmp = new BitmapImage();
+                    await bmp.SetSourceAsync(ms);
+                    _selectedGroupImage = bmp;
+                    Image_GroupImage.Source = bmp;
+                }
             }
             catch (Exception ex) { Debug.WriteLine("Pick group image error: " + ex); }
         }

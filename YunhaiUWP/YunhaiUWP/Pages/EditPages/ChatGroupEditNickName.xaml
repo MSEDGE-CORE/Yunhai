@@ -10,17 +10,9 @@
     xmlns:controls="using:CommunityToolkit.WinUI.Controls"      
     xmlns:ui="using:CommunityToolkit.WinUI">
 
-    <Grid HorizontalAlignment="Stretch" VerticalAlignment="Stretch">
-        <Grid CornerRadius="8" BorderBrush="{ThemeResource SystemControlAltHighAcrylicElementBrush}" Background="{ThemeResource SystemControlAcrylicElementMediumHighBrush}" BorderThickness="1" HorizontalAlignment="Center"  Width="320" VerticalAlignment="Center" >
-            <Button IsEnabled="False" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" CornerRadius="8" BorderThickness="1"/>
+    <Grid HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Margin="0,56,0,0">
+        <TextBox FontFamily="HarmonyOS Sans SC" Name="TextBox_NewNickName" VerticalAlignment="Top" HorizontalAlignment="Stretch" Margin="20" />
 
-            <StackPanel HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Margin="20,20,20,20" Spacing="4" MaxWidth="280">
-                <Grid HorizontalAlignment="Stretch" Margin="0,0,0,0">
-                    <TextBlock FontFamily="HarmonyOS Sans SC" Text="在本群的昵称" VerticalAlignment="Center" HorizontalAlignment="Left"/>
-                    <TextBox FontFamily="HarmonyOS Sans SC" Name="TextBox_NewNickName" HorizontalAlignment="Right" Width="170" MinWidth="170" MaxWidth="170" />
-                </Grid>
-            </StackPanel>
-        </Grid>
 
 
     </Grid>

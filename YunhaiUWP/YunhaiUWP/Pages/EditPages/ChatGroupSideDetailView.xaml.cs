@@ -329,6 +329,20 @@ namespace YunhaiUWP.Pages.EditPages
                 if (!string.IsNullOrEmpty(detail.ChatGroupName)) GroupName.Text = detail.ChatGroupName;
                 GroupDescription.Text = "描述：" + (detail.ChatGroupDescription ?? "");
                 GroupDescription.Visibility = !string.IsNullOrEmpty(detail.ChatGroupDescription) ? Visibility.Visible : Visibility.Collapsed;
+
+                if (!string.IsNullOrEmpty(detail.GroupImageBase64) && detail.GroupImageBase64 != groupInfo.ChatImageBase64)
+                {
+                    var bmp = await App.Base64ToBitmapImageAsync(detail.GroupImageBase64);
+                    if (bmp != null)
+                    {
+                        groupInfo.ChatImage = bmp;
+                        groupInfo.ChatImageBase64 = detail.GroupImageBase64;
+                        GroupImage.Source = bmp;
+                        var chatItem = app.ChatList?.FirstOrDefault(c => c.ChatId == _chatGroupId);
+                        if (chatItem != null) chatItem.ChatImage = bmp;
+                        try { await App.SaveChatListLocallyAsync(app.CurrentUserInfo?.UserId, app.ChatList, app.ChatGroupInfo); } catch { }
+                    }
+                }
             }
         }
 

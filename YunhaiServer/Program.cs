@@ -424,7 +424,7 @@ app.MapPost("/api/setChatGroupDetail", async (HttpContext http) =>
 {
     var req = await http.Request.ReadFromJsonAsync<SetChatGroupDetailRequest>();
     if (req == null) return Results.BadRequest();
-    var ok = ChatGroupStore.SetChatGroupDetail(req.UserId, req.Password, req.TargetGroupId, req.ChatGroupName, req.ChatGroupDescription);
+    var ok = ChatGroupStore.SetChatGroupDetail(req.UserId, req.Password, req.TargetGroupId, req.ChatGroupName, req.ChatGroupDescription, req.GroupImageBase64);
     return Results.Json(new { Success = ok });
 });
 

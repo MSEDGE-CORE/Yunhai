@@ -540,7 +540,7 @@ namespace YunhaiUWP.Pages
             }
         }
 
-        internal static async Task<bool> SetChatGroupDetailAsync(string targetGroupId, string chatGroupName, string chatGroupDescription)
+        internal static async Task<bool> SetChatGroupDetailAsync(string targetGroupId, string chatGroupName, string chatGroupDescription, string groupImageBase64 = null)
         {
             try
             {
@@ -560,7 +560,7 @@ namespace YunhaiUWP.Pages
                 handler.ServerCertificateCustomValidationCallback = System.Net.Http.HttpClientHandler.DangerousAcceptAnyServerCertificateValidator;
                 using var http = new System.Net.Http.HttpClient(handler);
                 var url = server.TrimEnd('/') + "/api/setChatGroupDetail";
-                var req = new { UserId = app.CurrentUserInfo.UserId ?? string.Empty, Password = storedPwd, TargetGroupId = targetGroupId, ChatGroupName = chatGroupName, ChatGroupDescription = chatGroupDescription };
+                var req = new { UserId = app.CurrentUserInfo.UserId ?? string.Empty, Password = storedPwd, TargetGroupId = targetGroupId, ChatGroupName = chatGroupName, ChatGroupDescription = chatGroupDescription, GroupImageBase64 = groupImageBase64 };
                 var json = System.Text.Json.JsonSerializer.Serialize(req, new System.Text.Json.JsonSerializerOptions { PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase });
                 using var content = new System.Net.Http.StringContent(json, System.Text.Encoding.UTF8, "application/json");
                 var resp = await http.PostAsync(url, content).ConfigureAwait(false);
@@ -929,6 +929,7 @@ namespace YunhaiUWP.Pages
                 var app = Application.Current as App;
                 if (app?.ChatGroupInfo == null || app.ChatList == null) return;
                 var currentUserId = app.CurrentUserInfo?.UserId ?? "";
+                bool groupAvatarChanged = false;
 
                 foreach (var g in groups)
                 {
@@ -1059,10 +1060,16 @@ namespace YunhaiUWP.Pages
                     }
                     if (!hasRemark && name != null && !string.Equals(groupInfo.ChatName, name, StringComparison.Ordinal))
                         groupInfo.ChatName = name;
-                    if (bmp != null && groupInfo.ChatImage == null)
-                        groupInfo.ChatImage = bmp;
-
                     var chatItem = app.ChatList.FirstOrDefault(cl => cl.ChatId == g.ChatGroupId);
+                    // 群头像按服务端 base64 变化刷新（不再只在 ChatImage == null 时填一次），并记录 base64 供落盘
+                    if (bmp != null && (groupInfo.ChatImage == null || chatItem?.ChatImage == null || !string.Equals(groupInfo.ChatImageBase64, g.GroupImageBase64, StringComparison.Ordinal)))
+                    {
+                        groupInfo.ChatImage = bmp;
+                        groupInfo.ChatImageBase64 = g.GroupImageBase64;
+                        if (chatItem != null) chatItem.ChatImage = bmp;
+                        groupAvatarChanged = true;
+                    }
+
                     if (chatItem != null)
                     {
                         if (!hasRemark && name != null && !string.Equals(chatItem.ChatName, name, StringComparison.Ordinal))
@@ -1070,6 +1077,11 @@ namespace YunhaiUWP.Pages
                         if (bmp != null && chatItem.ChatImage == null)
                             chatItem.ChatImage = bmp;
                     }
+                }
+
+                if (groupAvatarChanged)
+                {
+                    try { await App.SaveChatListLocallyAsync(currentUserId, app.ChatList, app.ChatGroupInfo); } catch { }
                 }
 
                 // 上面已把 Contact 单聊的权威成员列表写入 _cachedGroupInfo / ChatList.ContactId，

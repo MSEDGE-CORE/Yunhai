@@ -25,7 +25,7 @@ namespace YunhaiUWP.Pages.EditPages
         protected override void OnNavigatedTo(NavigationEventArgs e)
         {
             base.OnNavigatedTo(e);
-            Sheet.SetTitle("在本群的昵称");
+            Sheet.SetTitle("更改在本群的昵称");
             Button_SaveChanges = Sheet.SetCustomToolBarSaveButton("保存", Button_SaveChanges_Click);
 
             _chatGroupId = e.Parameter as string ?? "";

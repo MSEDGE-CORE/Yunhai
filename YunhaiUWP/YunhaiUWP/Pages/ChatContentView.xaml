@@ -68,7 +68,7 @@
                                    FontSize="12"
                                    Foreground="{ThemeResource SystemFillColorCriticalBrush}"
                                    HorizontalAlignment="Right"
-                                   Margin="0,0,52,0"
+                                   Margin="0,0,52,10"
                                    FontFamily="HarmonyOS Sans SC"
                                    Visibility="{x:Bind IsFailedHint, Converter={StaticResource BoolToVis}, Mode=OneWay}"/>
 
@@ -303,7 +303,7 @@
                                         FontSize="12"
                                         Opacity="0.5"
                                         HorizontalAlignment="Right"
-                                        Margin="0,0,52,8"
+                                        Margin="0,0,52,10"
                                         FontFamily="HarmonyOS Sans SC"
                                         Visibility="{x:Bind ShowTime, Converter={StaticResource BoolToVis}, Mode=OneWay}" />
                          </StackPanel>
@@ -544,7 +544,7 @@
                                        FontSize="12"
                                        Opacity="0.5"
                                        HorizontalAlignment="Left"
-                                       Margin="52,0,0,8"
+                                       Margin="52,0,0,10"
                                        FontFamily="HarmonyOS Sans SC"
                                        Visibility="{x:Bind ShowTime, Converter={StaticResource BoolToVis}, Mode=OneWay}"/>
                         </StackPanel>
@@ -552,7 +552,7 @@
                          <TextBlock Text="{x:Bind RecalledText, Mode=OneWay}"
                                     FontSize="14"
                                     Opacity="0.5"
-                                    Margin="0,0,0,8"
+                                    Margin="0,0,0,10"
                                     HorizontalAlignment="Center"
                                     FontFamily="HarmonyOS Sans SC"
                                     Visibility="{x:Bind IsRecalled, Converter={StaticResource BoolToVis}, Mode=OneWay}"/>
@@ -560,7 +560,7 @@
                          <TextBlock Text="{x:Bind TickleText, Mode=OneWay}"
                                     FontSize="14"
                                     Opacity="0.5"
-                                    Margin="0,0,0,8"
+                                    Margin="0,0,0,10"
                                     HorizontalAlignment="Center"
                                     FontFamily="HarmonyOS Sans SC"
                                     Visibility="{x:Bind IsTickle, Converter={StaticResource BoolToVis}, Mode=OneWay}"/>
