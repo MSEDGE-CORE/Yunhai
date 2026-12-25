@@ -81,6 +81,12 @@ namespace YunhaiUWP.Pages
         // Cancellation token for message receive loop
         private CancellationTokenSource _messageLoopCts;
         private long _lastMessageUtc = 0;
+        private long _lastServerUtc = -1;
+        private bool _messageSyncStateLoaded = false;
+        private readonly object _syncStateLock = new object();
+        private readonly SemaphoreSlim _syncStateSaveSemaphore = new SemaphoreSlim(1, 1);
+        private readonly HashSet<string> _historySyncedGroupIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        private readonly HashSet<string> _historyInFlightGroupIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private DispatcherTimer _timeRefreshTimer;
         private HashSet<string> _seenMessageIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         internal Dictionary<string, (string ChatName, string ChatGroupType, List<string> MemberIds)> _cachedGroupInfo = new Dictionary<string, (string, string, List<string>)>();
@@ -464,6 +470,7 @@ namespace YunhaiUWP.Pages
         }
         private Dictionary<string, string> _cachedMyNickName = new Dictionary<string, string>();
         private Dictionary<string, string> _cachedRemarkForGroup = new Dictionary<string, string>();
+        private readonly Dictionary<string, string> _cachedMyRole = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         private Dictionary<string, List<Class_ChatMessage>> _cachedMessagesPerGroup = new Dictionary<string, List<Class_ChatMessage>>();
         // 本机已删除消息 id：独立于 _cachedMessagesPerGroup 的加载时序，供会话列表预览过滤使用。
         private readonly HashSet<string> _locallyDeletedMessageIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -839,13 +846,72 @@ namespace YunhaiUWP.Pages
             }
         }
 
-        // 返回 null 表示本次请求失败（网络/HTTP/解析等），不能据此推进同步游标。
-        private async Task<List<ChatMessageDto>> FetchNewChatMessagesAsync(long lastUtc, long currentUtc)
+        // 新版拉取：带 LastServerUtc 走新版混型数组 [thisServerUtc, {msg}...]。
+        // success=false 表示网络/HTTP/鉴权失败或空数组（服务端鉴权失败返 []），不能推进任何游标。
+        private async Task<(bool success, long? thisServerUtc, List<ChatMessageDto> messages)> FetchNewChatMessagesAsync(long lastUtc, long currentUtc, long lastServerUtc, bool containAlreadyReadUpdates = false)
         {
             try
             {
                 var app = Application.Current as App;
-                if (app?.CurrentUserInfo == null) return null;
+                if (app?.CurrentUserInfo == null) return (false, null, null);
+                string storedPwd = string.Empty;
+                try { if (!string.IsNullOrEmpty(app.CurrentUserInfo.UserEmail)) { var vault = new Windows.Security.Credentials.PasswordVault(); try { var cred = vault.Retrieve("YunhaiUWP", app.CurrentUserInfo.UserEmail); cred?.RetrievePassword(); storedPwd = cred?.Password ?? string.Empty; } catch { } } }
+                catch { }
+                if (string.IsNullOrEmpty(storedPwd)) storedPwd = app.CurrentUserInfo.UserPassword ?? string.Empty;
+
+                var local = Windows.Storage.ApplicationData.Current.LocalSettings;
+                var server = local.Values.ContainsKey("serverAddress") ? local.Values["serverAddress"] as string : "https://127.0.0.1:6101";
+                if (string.IsNullOrWhiteSpace(server)) server = "https://127.0.0.1:6101";
+                if (!server.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) return (false, null, null);
+
+                var handler = new System.Net.Http.HttpClientHandler();
+                handler.ServerCertificateCustomValidationCallback = System.Net.Http.HttpClientHandler.DangerousAcceptAnyServerCertificateValidator;
+                using var http = new System.Net.Http.HttpClient(handler);
+                var url = server.TrimEnd('/') + "/api/getNewChatMessages";
+                var req = new { UserId = app.CurrentUserInfo.UserId ?? string.Empty, Password = storedPwd, LastUtc = lastUtc, CurrentUtc = currentUtc, LastServerUtc = lastServerUtc, ContainAlreadyReadUpdates = containAlreadyReadUpdates };
+                var json = System.Text.Json.JsonSerializer.Serialize(req, new System.Text.Json.JsonSerializerOptions { PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase });
+                using var content = new System.Net.Http.StringContent(json, System.Text.Encoding.UTF8, "application/json");
+                var resp = await http.PostAsync(url, content).ConfigureAwait(false);
+                if (!resp.IsSuccessStatusCode) return (false, null, null);
+                var respText = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
+
+                using var doc = System.Text.Json.JsonDocument.Parse(respText);
+                var root = doc.RootElement;
+                if (root.ValueKind != System.Text.Json.JsonValueKind.Array || root.GetArrayLength() == 0)
+                    return (false, null, null);
+
+                var opts = new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true };
+                if (root[0].ValueKind == System.Text.Json.JsonValueKind.Number)
+                {
+                    long ts = root[0].GetInt64();
+                    var list = new List<ChatMessageDto>();
+                    for (int i = 1; i < root.GetArrayLength(); i++)
+                    {
+                        if (root[i].ValueKind != System.Text.Json.JsonValueKind.Object) continue;
+                        var item = System.Text.Json.JsonSerializer.Deserialize<ChatMessageDto>(root[i].GetRawText(), opts);
+                        if (item != null) list.Add(item);
+                    }
+                    return (true, ts, list);
+                }
+
+                // 兼容服务端旧版纯对象数组：不更新 LastServerUtc
+                var legacy = System.Text.Json.JsonSerializer.Deserialize<List<ChatMessageDto>>(respText, opts) ?? new List<ChatMessageDto>();
+                return (true, null, legacy);
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("FetchNewChatMessagesAsync error: " + ex);
+                return (false, null, null);
+            }
+        }
+
+        // 拉取指定 Group 的全量历史；失败/非群成员返回 null
+        private async Task<List<ChatMessageDto>> FetchGroupHistoryAsync(string groupId)
+        {
+            try
+            {
+                var app = Application.Current as App;
+                if (app?.CurrentUserInfo == null || string.IsNullOrEmpty(groupId)) return null;
                 string storedPwd = string.Empty;
                 try { if (!string.IsNullOrEmpty(app.CurrentUserInfo.UserEmail)) { var vault = new Windows.Security.Credentials.PasswordVault(); try { var cred = vault.Retrieve("YunhaiUWP", app.CurrentUserInfo.UserEmail); cred?.RetrievePassword(); storedPwd = cred?.Password ?? string.Empty; } catch { } } }
                 catch { }
@@ -859,19 +925,19 @@ namespace YunhaiUWP.Pages
                 var handler = new System.Net.Http.HttpClientHandler();
                 handler.ServerCertificateCustomValidationCallback = System.Net.Http.HttpClientHandler.DangerousAcceptAnyServerCertificateValidator;
                 using var http = new System.Net.Http.HttpClient(handler);
-                var url = server.TrimEnd('/') + "/api/getNewChatMessages";
-                var req = new { UserId = app.CurrentUserInfo.UserId ?? string.Empty, Password = storedPwd, LastUtc = lastUtc, CurrentUtc = currentUtc };
+                var url = server.TrimEnd('/') + "/api/getHistoryChatMessages";
+                var req = new { UserId = app.CurrentUserInfo.UserId ?? string.Empty, Password = storedPwd, GroupId = groupId };
                 var json = System.Text.Json.JsonSerializer.Serialize(req, new System.Text.Json.JsonSerializerOptions { PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase });
                 using var content = new System.Net.Http.StringContent(json, System.Text.Encoding.UTF8, "application/json");
                 var resp = await http.PostAsync(url, content).ConfigureAwait(false);
                 if (!resp.IsSuccessStatusCode) return null;
                 var respText = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
-                try { return System.Text.Json.JsonSerializer.Deserialize<List<ChatMessageDto>>(respText) ?? new List<ChatMessageDto>(); }
-                catch (Exception ex) { Debug.WriteLine("FetchNewChatMessagesAsync parse error: " + ex); return null; }
+                var opts = new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true };
+                return System.Text.Json.JsonSerializer.Deserialize<List<ChatMessageDto>>(respText, opts);
             }
             catch (Exception ex)
             {
-                Debug.WriteLine("FetchNewChatMessagesAsync error: " + ex);
+                Debug.WriteLine("FetchGroupHistoryAsync error: " + ex);
                 return null;
             }
         }
@@ -930,6 +996,8 @@ namespace YunhaiUWP.Pages
                 if (app?.ChatGroupInfo == null || app.ChatList == null) return;
                 var currentUserId = app.CurrentUserInfo?.UserId ?? "";
                 bool groupAvatarChanged = false;
+                bool groupListChanged = false;
+                var joinedGroupIdsForHistory = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
                 foreach (var g in groups)
                 {
@@ -1070,19 +1138,48 @@ namespace YunhaiUWP.Pages
                         groupAvatarChanged = true;
                     }
 
+                    if (chatItem == null && string.Equals(g.ChatGroupType, "Group", StringComparison.OrdinalIgnoreCase))
+                    {
+                        // 加入的 Group 自动加入 ChatList（含还没有任何消息的空群）
+                        var displayGroupName = !string.IsNullOrEmpty(name) ? name : g.ChatGroupId;
+                        if (_cachedRemarkForGroup.ContainsKey(g.ChatGroupId) && !string.IsNullOrEmpty(_cachedRemarkForGroup[g.ChatGroupId]))
+                            displayGroupName = _cachedRemarkForGroup[g.ChatGroupId];
+                        chatItem = new Class_ChatList
+                        {
+                            ChatId = g.ChatGroupId,
+                            ContactId = "",
+                            ChatName = displayGroupName,
+                            ChatImage = bmp,
+                            RecentMsgUtc = 0,
+                            RecentMsg = "",
+                            RecentTime = "",
+                            UnreadMsgCount = ComputeUnreadCountFromCache(g.ChatGroupId, currentUserId),
+                            DoNotDisturb = _cachedDoNotDisturb.ContainsKey(g.ChatGroupId) ? _cachedDoNotDisturb[g.ChatGroupId] : 0
+                        };
+                        app.ChatList.Add(chatItem);
+                        RebuildChatListPreviewFromCache(g.ChatGroupId);
+                        groupListChanged = true;
+                    }
+
                     if (chatItem != null)
                     {
                         if (!hasRemark && name != null && !string.Equals(chatItem.ChatName, name, StringComparison.Ordinal))
                             chatItem.ChatName = name;
                         if (bmp != null && chatItem.ChatImage == null)
                             chatItem.ChatImage = bmp;
+                        if (string.Equals(g.ChatGroupType, "Group", StringComparison.OrdinalIgnoreCase))
+                            joinedGroupIdsForHistory.Add(g.ChatGroupId);
                     }
                 }
 
-                if (groupAvatarChanged)
+                if (groupAvatarChanged || groupListChanged)
                 {
+                    SortChatListByRecentUtc(app.ChatList);
                     try { await App.SaveChatListLocallyAsync(currentUserId, app.ChatList, app.ChatGroupInfo); } catch { }
                 }
+
+                // 新 Group（或旧版缓存中尚未记录历史已同步的 Group）拉取一次全量历史
+                foreach (var gid in joinedGroupIdsForHistory) QueueGroupHistorySync(gid);
 
                 // 上面已把 Contact 单聊的权威成员列表写入 _cachedGroupInfo / ChatList.ContactId，
                 // 这里重填一次头像与备注名（chatlist 头像 + 聊天页 header 都依赖它）
@@ -1653,11 +1750,48 @@ namespace YunhaiUWP.Pages
 
         public void UpdateCachedMessageStatus(string chatGroupId, string messageId, string newStatus)
         {
-            if (!_cachedMessagesPerGroup.ContainsKey(chatGroupId)) return;
-            var cache = _cachedMessagesPerGroup[chatGroupId];
-            var idx = cache.FindIndex(c => string.Equals(c.MessageId, messageId, StringComparison.OrdinalIgnoreCase));
-            if (idx >= 0)
+            if (string.IsNullOrEmpty(chatGroupId) || string.IsNullOrEmpty(messageId)) return;
+            lock (_cachedMessagesPerGroup)
+            {
+                if (!_cachedMessagesPerGroup.ContainsKey(chatGroupId)) return;
+                var cache = _cachedMessagesPerGroup[chatGroupId];
+                var idx = cache.FindIndex(c => string.Equals(c.MessageId, messageId, StringComparison.OrdinalIgnoreCase));
+                if (idx < 0) return;
                 cache[idx].MessageStatus = newStatus;
+                if (newStatus == "recalled") cache[idx].MessageContentJson = "";
+            }
+
+            try
+            {
+                var app = Application.Current as App;
+                var currentUserId = app?.CurrentUserInfo?.UserId ?? "";
+                var chatItem = app?.ChatList?.FirstOrDefault(c => c.ChatId == chatGroupId);
+                if (chatItem != null)
+                {
+                    RebuildChatListPreviewFromCache(chatGroupId);
+                    chatItem.UnreadMsgCount = ComputeUnreadCountFromCache(chatGroupId, currentUserId);
+                }
+            }
+            catch (Exception ex) { Debug.WriteLine("UpdateCachedMessageStatus preview error: " + ex); }
+
+            _ = PersistGroupCacheAndChatListAsync(chatGroupId);
+        }
+
+        private async Task PersistGroupCacheAndChatListAsync(string groupId)
+        {
+            try
+            {
+                var app = Application.Current as App;
+                if (app?.CurrentUserInfo == null || string.IsNullOrEmpty(groupId)) return;
+                List<Class_ChatMessage> snapshot = null;
+                lock (_cachedMessagesPerGroup)
+                    if (_cachedMessagesPerGroup.TryGetValue(groupId, out var cache) && cache != null)
+                        snapshot = cache.ToList();
+                if (snapshot != null)
+                    await App.SaveChatContentLocallyAsync(app.CurrentUserInfo.UserId, groupId, snapshot);
+                await App.SaveChatListLocallyAsync(app.CurrentUserInfo.UserId, app.ChatList, app.ChatGroupInfo).ConfigureAwait(false);
+            }
+            catch (Exception ex) { Debug.WriteLine("PersistGroupCacheAndChatListAsync error: " + ex); }
         }
 
         /// <summary>
@@ -1715,6 +1849,8 @@ namespace YunhaiUWP.Pages
             if (idx >= 0)
             {
                 cache[idx].MessageStatus = "deleted";
+                // 本机删除后原文置空，只保留 deleted 墓碑用于防止服务端推送复活
+                cache[idx].MessageContentJson = "";
                 deletedUtc = cache[idx].MessageSentUtc;
             }
             else
@@ -1780,6 +1916,232 @@ namespace YunhaiUWP.Pages
             {
                 int idx = list.IndexOf(selected);
                 if (idx >= 0) ChatList_ListView.SelectedIndex = idx;
+            }
+        }
+
+        // ===== 消息同步游标、未读重算、历史群同步 =====
+
+        private async Task LoadMessageSyncStateOnceAsync(string userId)
+        {
+            lock (_syncStateLock)
+                if (_messageSyncStateLoaded) return;
+            try
+            {
+                var st = await App.LoadMessageSyncFullStateAsync(userId).ConfigureAwait(false);
+                lock (_syncStateLock)
+                {
+                    if (_messageSyncStateLoaded) return;
+                    if (_lastMessageUtc <= 0 && st.lastMessageUtc > 0) _lastMessageUtc = st.lastMessageUtc;
+                    _lastServerUtc = st.lastServerUtc < 0 ? -1 : st.lastServerUtc;
+                    foreach (var gid in st.historySyncedGroupIds)
+                        if (!string.IsNullOrEmpty(gid)) _historySyncedGroupIds.Add(gid);
+                    _messageSyncStateLoaded = true;
+                }
+            }
+            catch (Exception ex) { Debug.WriteLine("LoadMessageSyncStateOnceAsync error: " + ex); }
+        }
+
+        // 必须在消息缓存和 ChatList 都落盘成功后调用；多任务并发写 MessageSync.dpapi 用信号量串行化
+        private async Task SaveSyncStateNowAsync(string userId)
+        {
+            if (string.IsNullOrEmpty(userId)) return;
+            await _syncStateSaveSemaphore.WaitAsync().ConfigureAwait(false);
+            try
+            {
+                long lastMsgUtc, lastServerUtc;
+                List<string> syncedIds;
+                lock (_syncStateLock)
+                {
+                    lastMsgUtc = _lastMessageUtc;
+                    lastServerUtc = _lastServerUtc;
+                    syncedIds = _historySyncedGroupIds.ToList();
+                }
+                await App.SaveMessageSyncStateAsync(userId, lastMsgUtc, lastServerUtc, syncedIds).ConfigureAwait(false);
+            }
+            catch (Exception ex) { Debug.WriteLine("SaveSyncStateNowAsync error: " + ex); }
+            finally { _syncStateSaveSemaphore.Release(); }
+        }
+
+        private void MergeMessagesIntoCache(List<Class_ChatMessage> msgs)
+        {
+            if (msgs == null || msgs.Count == 0) return;
+            lock (_cachedMessagesPerGroup)
+            {
+                foreach (var msg in msgs)
+                {
+                    if (msg == null || string.IsNullOrEmpty(msg.MessageId) || string.IsNullOrEmpty(msg.ToChatGroupId)) continue;
+                    if (msg.MessageStatus == "deleted") continue;
+                    bool locallyDeleted;
+                    lock (_locallyDeletedMessageIds) locallyDeleted = _locallyDeletedMessageIds.Contains(msg.MessageId);
+                    if (locallyDeleted) continue;
+
+                    if (!_cachedMessagesPerGroup.TryGetValue(msg.ToChatGroupId, out var cache) || cache == null)
+                    {
+                        cache = new List<Class_ChatMessage>();
+                        _cachedMessagesPerGroup[msg.ToChatGroupId] = cache;
+                    }
+                    var idx = cache.FindIndex(c => string.Equals(c.MessageId, msg.MessageId, StringComparison.OrdinalIgnoreCase));
+                    if (idx >= 0)
+                    {
+                        // 本机已删除墓碑不被服务端推送覆盖复活
+                        if (cache[idx].MessageStatus == "deleted") continue;
+                        cache[idx] = msg;
+                    }
+                    else cache.Add(msg);
+                }
+            }
+        }
+
+        private int ComputeUnreadCountFromCache(string groupId, string currentUserId)
+        {
+            if (string.IsNullOrEmpty(groupId) || string.IsNullOrEmpty(currentUserId)) return 0;
+            int count = 0;
+            lock (_cachedMessagesPerGroup)
+            {
+                if (!_cachedMessagesPerGroup.TryGetValue(groupId, out var cache) || cache == null) return 0;
+                foreach (var m in cache)
+                {
+                    if (m == null || string.IsNullOrEmpty(m.MessageId)) continue;
+                    if (m.MessageStatus == "recalled" || m.MessageStatus == "deleted") continue;
+                    if (string.Equals(m.FromUserId, currentUserId, StringComparison.OrdinalIgnoreCase)) continue;
+                    if (m.ReadMembers != null && m.ReadMembers.Contains(currentUserId)) continue;
+                    bool locallyDeleted;
+                    lock (_locallyDeletedMessageIds) locallyDeleted = _locallyDeletedMessageIds.Contains(m.MessageId);
+                    if (locallyDeleted) continue;
+                    count++;
+                }
+            }
+            return count;
+        }
+
+        public string GetCachedMyRole(string groupId)
+        {
+            if (string.IsNullOrEmpty(groupId)) return null;
+            lock (_cachedMyRole) return _cachedMyRole.TryGetValue(groupId, out var r) ? r : null;
+        }
+
+        public async Task<string> GetMyRoleInGroupAsync(string groupId)
+        {
+            if (string.IsNullOrEmpty(groupId)) return null;
+            var cached = GetCachedMyRole(groupId);
+            if (!string.IsNullOrEmpty(cached)) return cached;
+            var settings = await FetchCustomizedChatGroupAsync(groupId).ConfigureAwait(false);
+            if (settings != null)
+            {
+                lock (_cachedMyRole) _cachedMyRole[groupId] = settings.MemberRole ?? "";
+                if (settings.DoNotDisturb >= 0) _cachedDoNotDisturb[groupId] = settings.DoNotDisturb;
+            }
+            return GetCachedMyRole(groupId);
+        }
+
+        public bool IsGroupTypeChat(string groupId)
+        {
+            if (string.IsNullOrEmpty(groupId)) return false;
+            var app = Application.Current as App;
+            var gi = app?.ChatGroupInfo?.FirstOrDefault(ci => ci.ChatId == groupId);
+            if (gi != null && !string.IsNullOrEmpty(gi.ChatGroupType))
+                return string.Equals(gi.ChatGroupType, "Group", StringComparison.OrdinalIgnoreCase);
+            if (_cachedGroupInfo.TryGetValue(groupId, out var cached) && !string.IsNullOrEmpty(cached.ChatGroupType))
+                return string.Equals(cached.ChatGroupType, "Group", StringComparison.OrdinalIgnoreCase);
+            return false;
+        }
+
+        private void QueueGroupHistorySync(string groupId)
+        {
+            if (string.IsNullOrEmpty(groupId)) return;
+            lock (_syncStateLock)
+            {
+                if (_historySyncedGroupIds.Contains(groupId) || _historyInFlightGroupIds.Contains(groupId)) return;
+                _historyInFlightGroupIds.Add(groupId);
+            }
+            _ = Task.Run(() => SyncSingleGroupHistoryAsync(groupId));
+        }
+
+        private async Task SyncSingleGroupHistoryAsync(string groupId)
+        {
+            try
+            {
+                // 先确保本地已持久化的 HistorySyncedGroupIds 已加载，避免启动并发窗口重复拉全量
+                var earlyUserId = (Application.Current as App)?.CurrentUserInfo?.UserId ?? "";
+                if (!string.IsNullOrEmpty(earlyUserId))
+                    await LoadMessageSyncStateOnceAsync(earlyUserId).ConfigureAwait(false);
+                lock (_syncStateLock)
+                    if (_historySyncedGroupIds.Contains(groupId)) return;
+
+                var history = await FetchGroupHistoryAsync(groupId).ConfigureAwait(false);
+                if (history == null) return; // 失败不写 HistorySyncedGroupIds，下次再试
+
+                var classMsgs = history
+                    .Where(m => m != null && !string.IsNullOrEmpty(m.MessageId))
+                    .Select(m => new Class_ChatMessage
+                    {
+                        MessageId = m.MessageId,
+                        MessageSentUtc = m.MessageSentUtc,
+                        FromUserId = m.FromUserId ?? "",
+                        ToChatGroupId = m.ToChatGroupId ?? groupId,
+                        MessageType = m.MessageType ?? "Text",
+                        MessageContentJson = m.MessageStatus == "recalled" ? "" : (m.MessageContent ?? ""),
+                        MessageQuoteMessageId = m.MessageQuoteMessageId ?? "",
+                        MessageStatus = m.MessageStatus ?? "sent",
+                        ReadMembers = m.ReadMembers ?? "[]",
+                        ToGroupThreadId = "",
+                        FromUserNickName = m.FromUserNickName ?? ""
+                    }).ToList();
+
+                MergeMessagesIntoCache(classMsgs);
+
+                var meta = history.FirstOrDefault(m => m != null);
+                if (meta != null && !string.IsNullOrEmpty(meta.ToChatGroupType))
+                    _cachedGroupInfo[groupId] = (meta.ToChatGroupName ?? groupId, meta.ToChatGroupType, meta.ToChatGroupMembers ?? new List<string>());
+
+                var userId = (Application.Current as App)?.CurrentUserInfo?.UserId ?? "";
+                List<Class_ChatMessage> snapshot;
+                lock (_cachedMessagesPerGroup)
+                    snapshot = _cachedMessagesPerGroup.TryGetValue(groupId, out var c) && c != null ? c.ToList() : new List<Class_ChatMessage>();
+                if (!string.IsNullOrEmpty(userId))
+                    await App.SaveChatContentLocallyAsync(userId, groupId, snapshot).ConfigureAwait(false);
+
+                // UI 线程建项/更新预览和未读并落盘 ChatList
+                await Dispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Normal, () =>
+                {
+                    var app = Application.Current as App;
+                    if (app?.ChatList == null) return;
+                    var chatItem = app.ChatList.FirstOrDefault(c => c.ChatId == groupId);
+                    if (chatItem == null)
+                    {
+                        var name = !string.IsNullOrEmpty(meta?.ToChatGroupName) ? meta.ToChatGroupName : groupId;
+                        chatItem = new Class_ChatList
+                        {
+                            ChatId = groupId,
+                            ChatName = name,
+                            RecentMsgUtc = 0,
+                            RecentMsg = "",
+                            RecentTime = "",
+                            UnreadMsgCount = 0,
+                            DoNotDisturb = _cachedDoNotDisturb.ContainsKey(groupId) ? _cachedDoNotDisturb[groupId] : 0
+                        };
+                        app.ChatList.Add(chatItem);
+                    }
+                    RebuildChatListPreviewFromCache(groupId);
+                    chatItem.UnreadMsgCount = ComputeUnreadCountFromCache(groupId, app.CurrentUserInfo?.UserId ?? "");
+                    SortChatListByRecentUtc(app.ChatList);
+                });
+
+                if (!string.IsNullOrEmpty(userId))
+                    await App.SaveChatListLocallyAsync(userId, (Application.Current as App).ChatList, (Application.Current as App).ChatGroupInfo).ConfigureAwait(false);
+
+                lock (_syncStateLock)
+                {
+                    _historySyncedGroupIds.Add(groupId);
+                }
+                // 消息与 ChatList 均已落盘后才记录“该群历史已同步”
+                await SaveSyncStateNowAsync(userId).ConfigureAwait(false);
+            }
+            catch (Exception ex) { Debug.WriteLine("SyncSingleGroupHistoryAsync error: " + ex); }
+            finally
+            {
+                lock (_syncStateLock)
+                    _historyInFlightGroupIds.Remove(groupId);
             }
         }
 
@@ -1965,12 +2327,9 @@ namespace YunhaiUWP.Pages
                 // Fire-and-forget loop on thread-pool; loop waits 1s after handler completes
                 _ = Task.Run(async () =>
                 {
-                    // 按账号恢复同步游标；无记录保持 0，首次会拉取全部历史消息。
-                    if (_lastMessageUtc <= 0 && !string.IsNullOrEmpty(syncUserId))
-                    {
-                        try { _lastMessageUtc = await App.LoadMessageSyncStateAsync(syncUserId).ConfigureAwait(false); }
-                        catch (Exception exSyncLoad) { Debug.WriteLine("LoadMessageSyncState error: " + exSyncLoad); }
-                    }
+                    // 按账号恢复同步游标（LastMessageUtc / LastServerUtc / HistorySyncedGroupIds）；无记录保持 0 / -1 首次全量。
+                    if (!string.IsNullOrEmpty(syncUserId))
+                        await LoadMessageSyncStateOnceAsync(syncUserId).ConfigureAwait(false);
                     while (!token.IsCancellationRequested)
                     {
                         try
@@ -2323,320 +2682,221 @@ namespace YunhaiUWP.Pages
                                 Debug.WriteLine("Update group invitations badge error: " + exInvBadge);
                             }
 
-                            // 拉取新消息 → 更新 ChatList
+                            // 拉取新消息 + MDU 变更 → 合并缓存 → 落盘缓存 → 更新 ChatList → 最后落同步游标
                             try
                             {
                                 var currentUtc = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-                                var isFirstFetch = _lastMessageUtc == 0;
-                                // 首次（及旧版本升级后无记录）为 0，服务端返回全部历史消息。
                                 var fetchFrom = _lastMessageUtc;
-                                var messages = await FetchNewChatMessagesAsync(fetchFrom, currentUtc).ConfigureAwait(false);
-                                // 服务端返回顺序不保证按时间：新成员首次拉取会一次拿到大量历史消息，
-                                // 统一按时间戳升序，保证会话列表预览、消息气泡、缓存写入三处顺序一致。
-                                if (messages != null && messages.Count > 1)
-                                    messages = messages.OrderBy(m => m.MessageSentUtc).ToList();
+                                long lastServerUtcSnapshot;
+                                lock (_syncStateLock) lastServerUtcSnapshot = _lastServerUtc;
 
-                                // 请求失败（null）时保持原游标，下一轮重试。
-                                if (messages == null)
+                                var (ok, thisServerUtc, fetchedMessages) = await FetchNewChatMessagesAsync(fetchFrom, currentUtc, lastServerUtcSnapshot, false).ConfigureAwait(false);
+
+                                // 请求失败或鉴权失败（ok=false）时不推进任何游标，下一轮原游标重试
+                                if (ok)
                                 {
-                                    // 不推进、不保存同步游标
-                                }
-                                // 成功但无消息：推进到本次请求时间并持久化，避免下一轮重复扫描同一区间。
-                                else if (messages.Count == 0)
-                                {
-                                    var nextLastMessageUtc = Math.Max(_lastMessageUtc, currentUtc);
-                                    _lastMessageUtc = nextLastMessageUtc;
-                                    if (!string.IsNullOrEmpty(syncUserId))
-                                        await App.SaveMessageSyncStateAsync(syncUserId, nextLastMessageUtc).ConfigureAwait(false);
-                                    // 直接跳过后面的 Dispatcher 操作
-                                }
-                                else
-                                {
-                                    var app4 = Application.Current as App;
-                                    if (app4 != null)
+                                    var messages = fetchedMessages ?? new List<ChatMessageDto>();
+                                    if (messages.Count > 0)
                                     {
-                                        // 会话列表预览必须跳过 deleted：服务端不知道本机删除，仍会把原消息推回来；
-                                        // 服务端自身标记 deleted 的也一并跳过。后续时间戳、排序、预览、未读数都基于这个集合。
-                                        var previewMessages = messages
-                                            .Where(m => m.MessageStatus != "deleted"
-                                                        && !IsMessageLocallyDeleted(m.ToChatGroupId, m.MessageId))
-                                            .ToList();
-
-                                        // 按聊天组分组，取每组最新的一条可显示消息用于 ChatList 时间戳/排序
-                                        // 同时检测 status/recalled 变更，更新已有条目
-                                        var latestPerGroup = previewMessages
-                                            .GroupBy(m => m.ToChatGroupId)
-                                            .Select(g => g.OrderByDescending(m => m.MessageSentUtc).First())
-                                            .ToList();
-
-                                        // 每组中最近一条非 recalled / 非 deleted 的消息，用于 ChatList RecentMsg 显示
-                                        var latestDisplayablePerGroup = previewMessages
-                                            .GroupBy(m => m.ToChatGroupId)
-                                            .ToDictionary(
-                                                g => g.Key,
-                                                g => g.Where(m => m.MessageStatus != "recalled" && m.MessageStatus != "deleted")
-                                                      .OrderByDescending(m => m.MessageSentUtc).FirstOrDefault()
-                                            );
-
-                                        // 计算每组未读消息数（不含 recalled/deleted 与本机已删除，不含当前用户已读的）
-                                        var currentUserId = app4.CurrentUserInfo?.UserId;
-                                        var unreadPerGroup = previewMessages
-                                            .GroupBy(m => m.ToChatGroupId)
-                                            .ToDictionary(
-                                                g => g.Key,
-                                                g => g.Count(m =>
-                                                    m.MessageStatus != "recalled"
-                                                    && m.MessageStatus != "deleted"
-                                                    && m.FromUserId != currentUserId
-                                                    && (m.ReadMembers == null || !m.ReadMembers.Contains(currentUserId))
-                                                    && !_seenMessageIds.Contains(m.MessageId ?? ""))
-                                            );
-
-                                        // Fetch DoNotDisturb settings for groups not yet cached
-                                        foreach (var gid in messages.Select(m => m.ToChatGroupId).Distinct())
+                                        if (messages.Count > 1) messages = messages.OrderBy(m => m.MessageSentUtc).ToList();
+                                        var app4 = Application.Current as App;
+                                        if (app4?.CurrentUserInfo != null)
                                         {
-                                            if (!_cachedDoNotDisturb.ContainsKey(gid))
+                                            var currentUserId = app4.CurrentUserInfo.UserId;
+                                            var allNewClassMsgs = messages.Select(m => new Class_ChatMessage
+                                            {
+                                                MessageId = m.MessageId ?? "",
+                                                MessageSentUtc = m.MessageSentUtc,
+                                                FromUserId = m.FromUserId ?? "",
+                                                ToChatGroupId = m.ToChatGroupId ?? "",
+                                                MessageType = m.MessageType ?? "Text",
+                                                MessageContentJson = m.MessageStatus == "recalled" ? "" : (m.MessageContent ?? ""),
+                                                MessageQuoteMessageId = m.MessageQuoteMessageId ?? "",
+                                                MessageStatus = m.MessageStatus ?? "sent",
+                                                ReadMembers = m.ReadMembers ?? "[]",
+                                                ToGroupThreadId = "",
+                                                FromUserNickName = m.FromUserNickName ?? ""
+                                            }).ToList();
+
+                                            // 1) 先合并进内存缓存（含撤回状态变更，保护本机 deleted 墓碑）
+                                            MergeMessagesIntoCache(allNewClassMsgs);
+
+                                            // 2) 落盘各受影响群的聊天内容缓存，成功后才允许后面推进游标
+                                            var affectedGroupIds = allNewClassMsgs.Select(m => m.ToChatGroupId).Where(id => !string.IsNullOrEmpty(id)).Distinct().ToList();
+                                            foreach (var gid in affectedGroupIds)
+                                            {
+                                                List<Class_ChatMessage> cacheSnapshot = null;
+                                                lock (_cachedMessagesPerGroup)
+                                                    if (_cachedMessagesPerGroup.TryGetValue(gid, out var cacheMsgs) && cacheMsgs != null)
+                                                        cacheSnapshot = cacheMsgs.ToList();
+                                                if (cacheSnapshot != null)
+                                                    await App.SaveChatContentLocallyAsync(app4.CurrentUserInfo.UserId, gid, cacheSnapshot).ConfigureAwait(false);
+                                            }
+
+                                            foreach (var m in messages)
+                                            {
+                                                if (!string.IsNullOrEmpty(m.MessageId)) _seenMessageIds.Add(m.MessageId);
+                                                if (!string.IsNullOrEmpty(m.ToChatGroupId) && !string.IsNullOrEmpty(m.ToChatGroupType))
+                                                    _cachedGroupInfo[m.ToChatGroupId] = (m.ToChatGroupName ?? m.ToChatGroupId, m.ToChatGroupType, m.ToChatGroupMembers ?? new List<string>());
+                                            }
+
+                                            // 拉取群免打扰设置并顺手缓存 MemberRole（供 contextmenu 判断是否群主/管理员）
+                                            foreach (var gid in affectedGroupIds)
+                                            {
+                                                if (!_cachedDoNotDisturb.ContainsKey(gid))
+                                                {
+                                                    try
+                                                    {
+                                                        var settings = await FetchCustomizedChatGroupAsync(gid).ConfigureAwait(false);
+                                                        _cachedDoNotDisturb[gid] = settings?.DoNotDisturb ?? 0;
+                                                        if (settings != null) lock (_cachedMyRole) _cachedMyRole[gid] = settings.MemberRole ?? "";
+                                                        if (!string.IsNullOrEmpty(settings?.MyNickName))
+                                                            _cachedMyNickName[gid] = settings.MyNickName;
+                                                        if (settings?.RemarkForGroup != null)
+                                                            _cachedRemarkForGroup[gid] = settings.RemarkForGroup;
+                                                    }
+                                                    catch { _cachedDoNotDisturb[gid] = 0; }
+                                                }
+                                            }
+
+                                            // 3) UI 线程更新 ChatList：预览与未读均基于合并后的全量缓存重算（撤回未读会自动减角标）
+                                            await Dispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Normal, () =>
                                             {
                                                 try
                                                 {
-                                                    var settings = await FetchCustomizedChatGroupAsync(gid).ConfigureAwait(false);
-                                                    _cachedDoNotDisturb[gid] = settings?.DoNotDisturb ?? 0;
-                                                    if (!string.IsNullOrEmpty(settings?.MyNickName))
-                                                        _cachedMyNickName[gid] = settings.MyNickName;
-                                                    if (settings?.RemarkForGroup != null)
-                                                        _cachedRemarkForGroup[gid] = settings.RemarkForGroup;
-                                                }
-                                                catch { _cachedDoNotDisturb[gid] = 0; }
-                                            }
-                                        }
-
-                                        var tcs4 = new TaskCompletionSource<bool>();
-                                        await Dispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Normal, () =>
-                                        {
-                                            try
-                                            {
-                                                if (isFirstFetch)
-                                                {
-                                                    foreach (var item in app4.ChatList)
-                                                        item.UnreadMsgCount = 0;
-                                                }
-                                                var updatedItems = new List<Class_ChatList>();
-                                                foreach (var msg in latestPerGroup)
-                                                {
-                                                    var existing = app4.ChatList.FirstOrDefault(c => c.ChatId == msg.ToChatGroupId);
-                                                    var displayMsg = latestDisplayablePerGroup.ContainsKey(msg.ToChatGroupId) ? latestDisplayablePerGroup[msg.ToChatGroupId] : msg;
-                                                    if (existing != null)
+                                                    var groupsToSyncHistory = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                                                    foreach (var gid in affectedGroupIds)
                                                     {
-                                                        if (_cachedDoNotDisturb.ContainsKey(msg.ToChatGroupId) && existing.DoNotDisturb != _cachedDoNotDisturb[msg.ToChatGroupId])
-                                                            existing.DoNotDisturb = _cachedDoNotDisturb[msg.ToChatGroupId];
+                                                        var sample = messages.FirstOrDefault(m => m.ToChatGroupId == gid) ?? messages.FirstOrDefault();
+                                                        if (sample == null) continue;
+                                                        var gType = sample.ToChatGroupType ?? (_cachedGroupInfo.ContainsKey(gid) ? _cachedGroupInfo[gid].Item2 : "");
+                                                        var isGroupType = string.Equals(gType, "Group", StringComparison.OrdinalIgnoreCase);
 
-                                                        if (existing.ChatImage == null && _cachedGroupInfo.ContainsKey(msg.ToChatGroupId) && _cachedGroupInfo[msg.ToChatGroupId].Item2 == "Contact")
+                                                        if (isGroupType && !_historySyncedGroupIds.Contains(gid))
+                                                            groupsToSyncHistory.Add(gid);
+
+                                                        var groupInfo = app4.ChatGroupInfo.FirstOrDefault(ci => ci.ChatId == gid);
+                                                        var existing = app4.ChatList.FirstOrDefault(c => c.ChatId == gid);
+                                                        if (existing == null)
                                                         {
-                                                            var otherId = _cachedGroupInfo[msg.ToChatGroupId].Item3.FirstOrDefault(m => m != app4.CurrentUserInfo?.UserId);
-                                                            if (otherId != null)
+                                                            var cached = _cachedGroupInfo.ContainsKey(gid) ? _cachedGroupInfo[gid] : (sample.ToChatGroupName ?? gid, gType, new List<string>());
+                                                            var chatName = cached.Item1;
+                                                            BitmapImage chatImage = null;
+                                                            if (cached.Item2 == "Contact")
                                                             {
-                                                                var contact = app4.ContactInfoList.FirstOrDefault(c => c.ContactId == otherId);
-                                                                if (contact?.ContactImage != null)
-                                                                    existing.ChatImage = contact.ContactImage;
-                                                                if (contact?.DisplayName != null)
-                                                                    existing.ChatName = contact.DisplayName;
-                                                                existing.ContactId = otherId;
+                                                                var otherMemberId = cached.Item3.FirstOrDefault(m => m != currentUserId);
+                                                                if (otherMemberId != null)
+                                                                {
+                                                                    var contact = app4.ContactInfoList.FirstOrDefault(c => c.ContactId == otherMemberId);
+                                                                    chatName = contact?.DisplayName ?? chatName;
+                                                                    chatImage = contact?.ContactImage;
+                                                                }
                                                             }
-                                                        }
-
-                                                        if (msg.ToChatGroupType == "Group" && !string.IsNullOrEmpty(msg.ToChatGroupName))
-                                                        {
-                                                            var groupInfo = app4.ChatGroupInfo.FirstOrDefault(g => g.ChatId == msg.ToChatGroupId);
-                                                            if (groupInfo != null && groupInfo.ChatName != msg.ToChatGroupName)
-                                                                groupInfo.ChatName = msg.ToChatGroupName;
-                                                            var hasRemark = _cachedRemarkForGroup.ContainsKey(msg.ToChatGroupId) && !string.IsNullOrEmpty(_cachedRemarkForGroup[msg.ToChatGroupId]);
-                                                            if (!hasRemark && existing.ChatName != msg.ToChatGroupName)
-                                                                existing.ChatName = msg.ToChatGroupName;
-                                                        }
-
-                                                        if (msg.MessageSentUtc > existing.RecentMsgUtc)
-                                                        {
-                                                            existing.RecentMsgUtc = msg.MessageSentUtc;
-                                                            existing.RecentMsg = displayMsg != null ? FormatRecentMsg(displayMsg.MessageType, displayMsg.MessageContent, displayMsg.FromUserId, msg.ToChatGroupType, msg.ToChatGroupMembers, app4.CurrentUserInfo?.UserId, app4.ContactInfoList, app4.CurrentUserInfo?.UserName, _cachedMyNickName, msg.ToChatGroupId, msg.FromUserNickName) : "[消息已撤回]";
-                                                            existing.RecentTime = FormatChatTime(msg.MessageSentUtc);
-                                                            if (unreadPerGroup.ContainsKey(msg.ToChatGroupId))
-                                                                existing.UnreadMsgCount += unreadPerGroup[msg.ToChatGroupId];
-                                                            updatedItems.Add(existing);
-                                                        }
-                                                        else if (msg.MessageStatus == "recalled" && existing.RecentMsgUtc == msg.MessageSentUtc)
-                                                        {
-                                                            existing.RecentMsg = displayMsg != null ? FormatRecentMsg(displayMsg.MessageType, displayMsg.MessageContent, displayMsg.FromUserId, msg.ToChatGroupType, msg.ToChatGroupMembers, app4.CurrentUserInfo?.UserId, app4.ContactInfoList, app4.CurrentUserInfo?.UserName, _cachedMyNickName, msg.ToChatGroupId, msg.FromUserNickName) : "[消息已撤回]";
-                                                            updatedItems.Add(existing);
-                                                        }
-                                                        else if (unreadPerGroup.ContainsKey(msg.ToChatGroupId) && unreadPerGroup[msg.ToChatGroupId] > 0)
-                                                        {
-                                                            existing.UnreadMsgCount += unreadPerGroup[msg.ToChatGroupId];
-                                                            updatedItems.Add(existing);
-                                                        }
-                                                    }
-                                                    else
-                                                    {
-                                                        if (!string.IsNullOrEmpty(msg.ToChatGroupId) && !_cachedGroupInfo.ContainsKey(msg.ToChatGroupId))
-                                                        {
-                                                            var gName = msg.ToChatGroupName ?? msg.ToChatGroupId;
-                                                            var gType = msg.ToChatGroupType ?? "";
-                                                            var gMembers = msg.ToChatGroupMembers ?? new List<string>();
-                                                            _cachedGroupInfo[msg.ToChatGroupId] = (gName, gType, gMembers);
-                                                        }
-                                                        var cached = _cachedGroupInfo.ContainsKey(msg.ToChatGroupId) ? _cachedGroupInfo[msg.ToChatGroupId] : (msg.ToChatGroupId, "", new List<string>());
-                                                        var chatName = cached.Item1;
-                                                        BitmapImage chatImage = null;
-                                                        if (cached.Item2 == "Contact")
-                                                        {
-                                                            var otherMemberId = cached.Item3.FirstOrDefault(m => m != app4.CurrentUserInfo?.UserId);
-                                                            if (otherMemberId != null)
+                                                            else if (string.Equals(cached.Item2, "Personal", StringComparison.OrdinalIgnoreCase))
                                                             {
-                                                                var contact = app4.ContactInfoList.FirstOrDefault(c => c.ContactId == otherMemberId);
-                                                                chatName = contact?.DisplayName ?? chatName;
-                                                                chatImage = contact?.ContactImage;
+                                                                chatName = app4.CurrentUserInfo?.UserName ?? chatName;
+                                                                chatImage = app4.CurrentUserInfo?.UserImage;
                                                             }
+                                                            existing = new Class_ChatList
+                                                            {
+                                                                ChatId = gid,
+                                                                ContactId = gType == "Contact" ? (sample.ToChatGroupMembers?.FirstOrDefault(m => m != currentUserId) ?? "") : "",
+                                                                ChatName = chatName,
+                                                                ChatImage = chatImage,
+                                                                RecentMsgUtc = 0,
+                                                                RecentMsg = "",
+                                                                RecentTime = "",
+                                                                UnreadMsgCount = 0,
+                                                                DoNotDisturb = _cachedDoNotDisturb.ContainsKey(gid) ? _cachedDoNotDisturb[gid] : 0
+                                                            };
+                                                            app4.ChatList.Add(existing);
                                                         }
-                                                        else if (string.Equals(cached.Item2, "Personal", StringComparison.OrdinalIgnoreCase))
-                                                        {
-                                                            chatName = app4.CurrentUserInfo?.UserName ?? "";
-                                                            chatImage = app4.CurrentUserInfo?.UserImage;
-                                                        }
-                                                        var newItem = new Class_ChatList
-                                                        {
-                                                            ChatId = msg.ToChatGroupId,
-                                                            ContactId = msg.ToChatGroupType == "Contact" ? msg.ToChatGroupMembers?.FirstOrDefault(m => m != app4.CurrentUserInfo?.UserId) ?? "" : "",
-                                                            ChatName = chatName,
-                                                            ChatImage = chatImage,
-                                                            RecentMsgUtc = msg.MessageSentUtc,
-                                                            RecentMsg = displayMsg != null ? FormatRecentMsg(displayMsg.MessageType, displayMsg.MessageContent, displayMsg.FromUserId, msg.ToChatGroupType, msg.ToChatGroupMembers, app4.CurrentUserInfo?.UserId, app4.ContactInfoList, app4.CurrentUserInfo?.UserName, _cachedMyNickName, msg.ToChatGroupId, msg.FromUserNickName) : "[消息已撤回]",
-                                                            RecentTime = FormatChatTime(msg.MessageSentUtc),
-                                                            UnreadMsgCount = unreadPerGroup.ContainsKey(msg.ToChatGroupId) ? unreadPerGroup[msg.ToChatGroupId] : 0,
-                                                            DoNotDisturb = _cachedDoNotDisturb.ContainsKey(msg.ToChatGroupId) ? _cachedDoNotDisturb[msg.ToChatGroupId] : 0
-                                                        };
-                                                        app4.ChatList.Insert(0, newItem);
-                                                        var groupInfo = app4.ChatGroupInfo.FirstOrDefault(ci => ci.ChatId == msg.ToChatGroupId);
+
                                                         if (groupInfo == null)
                                                         {
                                                             app4.ChatGroupInfo.Add(new Class_ChatGroupInfo
                                                             {
-                                                                ChatId = msg.ToChatGroupId,
-                                                                ChatName = chatName,
-                                                                ChatImage = chatImage,
-                                                                GroupMembers = "",
-                                                                ChatGroupType = cached.Item2
+                                                                ChatId = gid,
+                                                                ChatName = existing.ChatName,
+                                                                ChatImage = existing.ChatImage,
+                                                                ChatGroupType = gType,
+                                                                GroupMembers = ""
                                                             });
                                                         }
-                                                        else if (groupInfo.ChatImage == null && chatImage != null)
+
+                                                        if (_cachedDoNotDisturb.ContainsKey(gid) && existing.DoNotDisturb != _cachedDoNotDisturb[gid])
+                                                            existing.DoNotDisturb = _cachedDoNotDisturb[gid];
+
+                                                        if (existing.ChatImage == null && _cachedGroupInfo.ContainsKey(gid) && _cachedGroupInfo[gid].Item2 == "Contact")
                                                         {
-                                                            groupInfo.ChatImage = chatImage;
+                                                            var otherId = _cachedGroupInfo[gid].Item3.FirstOrDefault(m => m != currentUserId);
+                                                            if (otherId != null)
+                                                            {
+                                                                var contact = app4.ContactInfoList.FirstOrDefault(c => c.ContactId == otherId);
+                                                                if (contact?.ContactImage != null) existing.ChatImage = contact.ContactImage;
+                                                                if (contact?.DisplayName != null) existing.ChatName = contact.DisplayName;
+                                                                existing.ContactId = otherId;
+                                                            }
                                                         }
+
+                                                        if (isGroupType && !string.IsNullOrEmpty(sample.ToChatGroupName))
+                                                        {
+                                                            if (groupInfo != null && groupInfo.ChatName != sample.ToChatGroupName)
+                                                                groupInfo.ChatName = sample.ToChatGroupName;
+                                                            var hasRemark = _cachedRemarkForGroup.ContainsKey(gid) && !string.IsNullOrEmpty(_cachedRemarkForGroup[gid]);
+                                                            if (!hasRemark && existing.ChatName != sample.ToChatGroupName)
+                                                                existing.ChatName = sample.ToChatGroupName;
+                                                        }
+
+                                                        RebuildChatListPreviewFromCache(gid);
+                                                        existing.UnreadMsgCount = ComputeUnreadCountFromCache(gid, currentUserId);
                                                     }
+
+                                                    SortChatListByRecentUtc(app4.ChatList);
+                                                    foreach (var gid in groupsToSyncHistory) QueueGroupHistorySync(gid);
                                                 }
+                                                catch (Exception ex4) { Debug.WriteLine("Update ChatList from messages error: " + ex4); }
+                                            });
 
-                                                // 3️⃣ 全量按时间戳排序：新成员首次拉取会一次为多个会话新建条目（历史消息时间戳），
-                                                // 旧的「新建项 Insert(0) + 只重排 updatedItems」会把列表顺序打乱；
-                                                // 这里统一按 RecentMsgUtc 降序重排整个 ChatList，并保持当前选中项。
-                                                SortChatListByRecentUtc(app4.ChatList);
-
-                                                tcs4.TrySetResult(true);
-                                            }
-                                            catch (Exception ex4)
+                                            try
                                             {
-                                                Debug.WriteLine("Update ChatList from messages error: " + ex4);
-                                                tcs4.TrySetResult(false);
+                                                await App.SaveChatListLocallyAsync(app4.CurrentUserInfo.UserId, app4.ChatList, app4.ChatGroupInfo).ConfigureAwait(false);
                                             }
-                                        });
-                                        await tcs4.Task.ConfigureAwait(false);
+                                            catch (Exception exSave) { Debug.WriteLine("SaveChatListLocally error: " + exSave); }
 
-                                        try
-                                        {
-                                            var appSave = Application.Current as App;
-                                            if (appSave?.CurrentUserInfo != null)
-                                                await App.SaveChatListLocallyAsync(appSave.CurrentUserInfo.UserId, appSave.ChatList, appSave.ChatGroupInfo).ConfigureAwait(false);
-                                        }
-                                        catch (Exception exSave) { Debug.WriteLine("SaveChatListLocally error: " + exSave); }
-
-                                        foreach (var m in messages)
-                                        {
-                                            if (!string.IsNullOrEmpty(m.MessageId))
-                                                _seenMessageIds.Add(m.MessageId);
-                                        }
-
-                                        var allNewClassMsgs = messages.Select(m => new Class_ChatMessage
-                                        {
-                                            MessageId = m.MessageId ?? "",
-                                            MessageSentUtc = m.MessageSentUtc,
-                                            FromUserId = m.FromUserId ?? "",
-                                            ToChatGroupId = m.ToChatGroupId ?? "",
-                                            MessageType = m.MessageType ?? "Text",
-                                            MessageContentJson = m.MessageContent ?? "",
-                                            MessageQuoteMessageId = m.MessageQuoteMessageId ?? "",
-                                            MessageStatus = m.MessageStatus ?? "sent",
-                                            ReadMembers = m.ReadMembers ?? "[]",
-                                            ToGroupThreadId = "",
-                                            FromUserNickName = m.FromUserNickName ?? ""
-                                        }).ToList();
-
-                                        foreach (var msg in allNewClassMsgs)
-                                        {
-                                            if (msg.MessageStatus == "deleted") continue;
-                                            if (!_cachedMessagesPerGroup.ContainsKey(msg.ToChatGroupId))
-                                                _cachedMessagesPerGroup[msg.ToChatGroupId] = new List<Class_ChatMessage>();
-                                            var cache = _cachedMessagesPerGroup[msg.ToChatGroupId];
-                                            var idx = cache.FindIndex(c => string.Equals(c.MessageId, msg.MessageId, StringComparison.OrdinalIgnoreCase));
-                                            if (idx >= 0)
+                                            // 4) 已打开的后台聊天窗口同步合并（含撤回清空内容）
+                                            try
                                             {
-                                                // 本机已删除的消息不允许被服务端推送覆盖复活（本机删除只隐藏本机显示）
-                                                if (cache[idx].MessageStatus == "deleted") continue;
-                                                cache[idx] = msg;
-                                            }
-                                            else
-                                                cache.Add(msg);
-                                        }
-
-                                        try
-                                        {
-                                            var appSave2 = Application.Current as App;
-                                            if (appSave2?.CurrentUserInfo != null)
-                                            {
-                                                foreach (var gid in allNewClassMsgs.Select(m => m.ToChatGroupId).Distinct())
+                                                var appBkg = Application.Current as App;
+                                                if (appBkg?.BkgChatList != null && appBkg.BkgChatList.Count > 0 && allNewClassMsgs.Count > 0)
                                                 {
-                                                    if (_cachedMessagesPerGroup.TryGetValue(gid, out var cacheMsgs))
-                                                        await App.SaveChatContentLocallyAsync(appSave2.CurrentUserInfo.UserId, gid, cacheMsgs).ConfigureAwait(false);
-                                                }
-                                            }
-                                        }
-                                        catch (Exception exSave2) { Debug.WriteLine("SaveChatContentLocally error: " + exSave2); }
-
-                                        try
-                                        {
-                                            var appBkg = Application.Current as App;
-                                            if (appBkg?.BkgChatList != null && appBkg.BkgChatList.Count > 0 && allNewClassMsgs.Count > 0)
-                                            {
-                                                await Dispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Normal, () =>
-                                                {
-                                                    foreach (var bkg in appBkg.BkgChatList)
+                                                    await Dispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Normal, () =>
                                                     {
-                                                        var chatView = bkg.frame?.Content as ChatContentView;
-                                                        if (chatView == null || chatView.thisChatId != bkg.ChatId) continue;
-                                                        var groupMsgs = allNewClassMsgs
-                                                            .Where(m => m.ToChatGroupId == bkg.ChatId
-                                                                     && !IsMessageLocallyDeleted(bkg.ChatId, m.MessageId))
-                                                            .ToList();
-                                                        if (groupMsgs.Count == 0) continue;
-                                                        chatView.OnNewMessagesReceived(groupMsgs);
-                                                    }
-                                                });
+                                                        foreach (var bkg in appBkg.BkgChatList)
+                                                        {
+                                                            var chatView = bkg.frame?.Content as ChatContentView;
+                                                            if (chatView == null || chatView.thisChatId != bkg.ChatId) continue;
+                                                            var groupMsgs = allNewClassMsgs
+                                                                .Where(m => m.ToChatGroupId == bkg.ChatId && !IsMessageLocallyDeleted(bkg.ChatId, m.MessageId))
+                                                                .ToList();
+                                                            if (groupMsgs.Count == 0) continue;
+                                                            chatView.OnNewMessagesReceived(groupMsgs);
+                                                        }
+                                                    });
+                                                }
                                             }
+                                            catch (Exception) { }
                                         }
-                                        catch (Exception) { }
                                     }
 
-                                    // UI、ChatList、聊天内容缓存均处理完后，再推进到本次请求上界并持久化。
-                                    var nextLastMessageUtc = Math.Max(_lastMessageUtc, currentUtc);
-                                    _lastMessageUtc = nextLastMessageUtc;
+                                    // 5) 消息缓存、ChatList 均已落盘后，推进并持久化游标（LastServerUtc 仅在新版有效响应时更新）
+                                    lock (_syncStateLock)
+                                    {
+                                        _lastMessageUtc = Math.Max(_lastMessageUtc, currentUtc);
+                                        if (thisServerUtc.HasValue) _lastServerUtc = thisServerUtc.Value;
+                                    }
                                     if (!string.IsNullOrEmpty(syncUserId))
-                                        await App.SaveMessageSyncStateAsync(syncUserId, nextLastMessageUtc).ConfigureAwait(false);
+                                        await SaveSyncStateNowAsync(syncUserId).ConfigureAwait(false);
                                 }
                             }
                             catch (Exception exMsg)
@@ -2677,6 +2937,15 @@ namespace YunhaiUWP.Pages
                 _cachedRemarkForGroup.Clear();
                 _cachedMessagesPerGroup.Clear();
                 _seenMessageIds.Clear();
+                lock (_cachedMyRole) _cachedMyRole.Clear();
+                lock (_syncStateLock)
+                {
+                    _messageSyncStateLoaded = false;
+                    _lastServerUtc = -1;
+                    _lastMessageUtc = 0;
+                    _historySyncedGroupIds.Clear();
+                    _historyInFlightGroupIds.Clear();
+                }
             }
             catch { }
         }
@@ -3034,7 +3303,23 @@ namespace YunhaiUWP.Pages
                         var loaded = await App.LoadAllChatContentLocallyAsync(app.CurrentUserInfo.UserId, groupIds);
                         foreach (var kv in loaded)
                         {
-                            _cachedMessagesPerGroup[kv.Key] = kv.Value;
+                            // 若轮询/历史同步已先写入内存更新数据，按 MessageId 合并而不是整组覆盖
+                            lock (_cachedMessagesPerGroup)
+                            {
+                                if (!_cachedMessagesPerGroup.TryGetValue(kv.Key, out var existingCache) || existingCache == null)
+                                    _cachedMessagesPerGroup[kv.Key] = kv.Value;
+                                else
+                                {
+                                    foreach (var m in kv.Value)
+                                    {
+                                        if (m == null || string.IsNullOrEmpty(m.MessageId)) continue;
+                                        var localIdx = existingCache.FindIndex(x => string.Equals(x.MessageId, m.MessageId, StringComparison.OrdinalIgnoreCase));
+                                        if (localIdx < 0) existingCache.Add(m);
+                                        else if (m.MessageStatus == "deleted" && existingCache[localIdx].MessageStatus != "deleted")
+                                            existingCache[localIdx] = m; // 本机删除墓碑优先，防复活
+                                    }
+                                }
+                            }
                             // 重启后恢复本机删除记录，供会话列表预览过滤（不依赖拉取循环与缓存加载的先后）
                             lock (_locallyDeletedMessageIds)
                                 foreach (var m in kv.Value)

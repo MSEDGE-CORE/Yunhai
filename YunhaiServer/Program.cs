@@ -356,13 +356,34 @@ app.MapPost("/api/sendChatMessage", async (HttpContext http) =>
     return Results.Json(new { Success = msgId != null, MessageId = msgId });
 });
 
-// getNewChatMessages
+// getNewChatMessages（兼容旧版：未带 LastServerUtc 返 [{...}]；带 LastServerUtc 走新版返 [thisServerUtc, {...}...]）
 app.MapPost("/api/getNewChatMessages", async (HttpContext http) =>
 {
     var req = await http.Request.ReadFromJsonAsync<GetNewChatMessagesRequest>();
     if (req == null) return Results.BadRequest();
-    var list = ChatGroupStore.GetNewChatMessages(req.UserId, req.Password, req.LastUtc, req.CurrentUtc);
-    return Results.Json(list);
+    if (req.LastServerUtc.HasValue)
+    {
+        var nowUtc = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        var (thisServerUtc, messages) = ChatGroupStore.GetNewChatMessagesV2(
+            req.UserId, req.Password, req.LastUtc ?? 0, req.CurrentUtc ?? nowUtc, req.LastServerUtc.Value, req.ContainAlreadyReadUpdates);
+        // 鉴权失败返回 []（不带游标），客户端只在首元素为数字时才推进 LastServerUtc
+        if (messages == null) return Results.Json(Array.Empty<object>());
+        var list = new List<object> { thisServerUtc };
+        list.AddRange(messages);
+        return Results.Json(list);
+    }
+    var legacy = ChatGroupStore.GetNewChatMessages(req.UserId, req.Password, req.LastUtc ?? 0, req.CurrentUtc ?? DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+    return Results.Json(legacy);
+});
+
+// getHistoryChatMessages
+app.MapPost("/api/getHistoryChatMessages", async (HttpContext http) =>
+{
+    var req = await http.Request.ReadFromJsonAsync<GetHistoryChatMessagesRequest>();
+    if (req == null) return Results.BadRequest();
+    var result = ChatGroupStore.GetHistoryChatMessages(req.UserId, req.Password, req.GroupId);
+    if (result == null) return Results.StatusCode(401);
+    return Results.Json(result);
 });
 
 // recallChatMessage
@@ -397,7 +418,7 @@ app.MapPost("/api/setMessageRead", async (HttpContext http) =>
 {
     var req = await http.Request.ReadFromJsonAsync<SetMessageReadRequest>();
     if (req == null) return Results.BadRequest();
-    var ok = ChatGroupStore.SetMessageRead(req.UserId, req.Password, req.MessageId);
+    var ok = ChatGroupStore.SetMessageRead(req.UserId, req.Password, req.MessageId, req.ChatGroupId, req.MessageIdList);
     return Results.Json(new { Success = ok });
 });
 

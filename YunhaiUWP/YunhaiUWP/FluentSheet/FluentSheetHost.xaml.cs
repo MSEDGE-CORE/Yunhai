@@ -48,8 +48,25 @@ namespace YunhaiUWP.FluentSheet
             switch (args.VirtualKey)
             {
                 case VirtualKey.Escape:
-                    _ = GoBackOrCloseAsync();
-                    args.Handled = true;
+                    if (Sheet.ConfirmBeforeClose)
+                    {
+                        // shouldConfirm 时主动弹出左侧关闭按钮的「关闭」MenuFlyout。
+                        // 不能在本 Esc 事件分发内同步 ShowAt，否则同一个 Escape 会继续传到弹窗把它立即关掉。
+                        args.Handled = true;
+                        _ = Dispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Normal, () =>
+                        {
+                            if (!IsSheetOpen || !Sheet.ConfirmBeforeClose) return;
+                            if (SheetCloseButtonFlyoutLeft.IsOpen)
+                                SheetCloseButtonFlyoutLeft.Hide();
+                            else
+                                ShowConfirmFlyoutFromLeftCloseButton();
+                        });
+                    }
+                    else
+                    {
+                        _ = GoBackOrCloseAsync();
+                        args.Handled = true;
+                    }
                     break;
             }
         }

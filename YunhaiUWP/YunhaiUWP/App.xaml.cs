@@ -720,36 +720,56 @@ namespace YunhaiUWP
         private sealed class MessageSyncState
         {
             public long LastMessageUtc { get; set; }
+            // -1 表示尚未跑过新版 MDU 游标，首次以 -1 全量拉取动态索引
+            public long LastServerUtc { get; set; } = -1;
+            public List<string> HistorySyncedGroupIds { get; set; } = new List<string>();
             public long UpdatedUtc { get; set; }
         }
 
         public static async Task<long> LoadMessageSyncStateAsync(string userId)
         {
-            if (string.IsNullOrEmpty(userId)) return 0;
+            var (lastUtc, _, _) = await LoadMessageSyncFullStateAsync(userId);
+            return lastUtc;
+        }
+
+        public static async Task<(long lastMessageUtc, long lastServerUtc, List<string> historySyncedGroupIds)> LoadMessageSyncFullStateAsync(string userId)
+        {
+            if (string.IsNullOrEmpty(userId)) return (0, -1, new List<string>());
             try
             {
                 var folder = await ApplicationData.Current.LocalFolder.GetFolderAsync(userId);
                 var json = await DpapiStorage.TryReadTextAsync(folder, "MessageSync.dpapi");
-                if (string.IsNullOrEmpty(json)) return 0;
+                if (string.IsNullOrEmpty(json)) return (0, -1, new List<string>());
                 var state = System.Text.Json.JsonSerializer.Deserialize<MessageSyncState>(json, _pascalCaseOptions);
-                return state != null && state.LastMessageUtc > 0 ? state.LastMessageUtc : 0;
+                if (state == null) return (0, -1, new List<string>());
+                return (state.LastMessageUtc > 0 ? state.LastMessageUtc : 0,
+                        state.LastServerUtc < 0 ? -1 : state.LastServerUtc,
+                        state.HistorySyncedGroupIds ?? new List<string>());
             }
-            catch (FileNotFoundException) { return 0; }
+            catch (FileNotFoundException) { return (0, -1, new List<string>()); }
             catch (Exception ex)
             {
                 Debug.WriteLine($"LoadMessageSyncStateAsync error: {ex}");
-                return 0;
+                return (0, -1, new List<string>());
             }
         }
 
         public static async Task<bool> SaveMessageSyncStateAsync(string userId, long lastMessageUtc)
         {
-            if (string.IsNullOrEmpty(userId) || lastMessageUtc <= 0) return false;
+            var (_, lastServerUtc, historyIds) = await LoadMessageSyncFullStateAsync(userId);
+            return await SaveMessageSyncStateAsync(userId, lastMessageUtc, lastServerUtc, historyIds);
+        }
+
+        public static async Task<bool> SaveMessageSyncStateAsync(string userId, long lastMessageUtc, long lastServerUtc, IEnumerable<string> historySyncedGroupIds)
+        {
+            if (string.IsNullOrEmpty(userId)) return false;
             try
             {
                 var state = new MessageSyncState
                 {
                     LastMessageUtc = lastMessageUtc,
+                    LastServerUtc = lastServerUtc < 0 ? -1 : lastServerUtc,
+                    HistorySyncedGroupIds = historySyncedGroupIds?.Distinct().ToList() ?? new List<string>(),
                     UpdatedUtc = DateTimeOffset.UtcNow.ToUnixTimeSeconds()
                 };
                 var json = System.Text.Json.JsonSerializer.Serialize(state, _pascalCaseOptions);

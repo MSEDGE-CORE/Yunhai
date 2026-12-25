@@ -96,7 +96,7 @@
                                                        FontFamily="HarmonyOS Sans SC"
                                                        IsTextSelectionEnabled="True" Margin="12,8,12,8">
                                                         <TextBlock.ContextFlyout>
-                                                            <MenuFlyout>
+                                                            <MenuFlyout Opening="MenuFlyout_Opening">
                                                                 <MenuFlyoutItem Text="复制" Icon="Copy" Click="MenuFlyout_Copy_Click" Tag="{x:Bind MessageId}">
                                                                 </MenuFlyoutItem>
                                                                 <MenuFlyoutItem Text="选择" FontFamily="HarmonyOS Sans SC">
@@ -142,7 +142,7 @@
                                                     </StackPanel>
                                                     <Button VerticalAlignment="Stretch" Opacity="0.3" CanDrag="True" Tag="{x:Bind MessageId}" DragStarting="Bubble_DragStarting" HorizontalAlignment="Stretch" Background="Transparent" BorderBrush="Transparent" BorderThickness="0" CornerRadius="8">
                                                         <Button.ContextFlyout>
-                                                            <MenuFlyout>
+                                                            <MenuFlyout Opening="MenuFlyout_Opening">
                                                                 <MenuFlyoutItem Text="复制" FontFamily="HarmonyOS Sans SC" Icon="Copy" Click="MenuFlyout_Copy_Click" Tag="{x:Bind MessageId}">
                                                                 </MenuFlyoutItem>
                                                                 <MenuFlyoutItem Text="选择" FontFamily="HarmonyOS Sans SC">
@@ -221,7 +221,7 @@
                                                             </MenuFlyout>
                                                         </Button.Flyout>
                                                         <Button.ContextFlyout>
-                                                            <MenuFlyout>
+                                                            <MenuFlyout Opening="MenuFlyout_Opening">
                                                                 <MenuFlyoutItem Text="下载" FontFamily="HarmonyOS Sans SC" Click="Button_FileBubble_Click" Tag="{x:Bind MessageId}" Visibility="{x:Bind FileDownloadItemVis, Mode=OneWay}">
                                                                     <MenuFlyoutItem.Icon>
                                                                         <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE118;"/>
@@ -292,7 +292,7 @@ HorizontalAlignment="Right" Visibility="{x:Bind ShowQuote, Converter={StaticReso
                     IsTextSelectionEnabled="True" MaxWidth="240">
 
                                                         <TextBlock.ContextFlyout>
-                                                            <MenuFlyout>
+                                                            <MenuFlyout Opening="MenuFlyout_Opening">
                                                                 <MenuFlyoutItem Text="定位到此消息" FontFamily="HarmonyOS Sans SC" Click="MenuFlyout_LocateQuote_Click" Tag="{x:Bind MessageQuoteMessageId, Mode=OneWay}">
                                                                     <MenuFlyoutItem.Icon>
                                                                         <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xF716;"/>
@@ -324,7 +324,7 @@ HorizontalAlignment="Right" Visibility="{x:Bind ShowQuote, Converter={StaticReso
                                                 <!--头像按钮-->
                                                 <Button HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Opacity="0.4"  BorderThickness="0" Background="Transparent" CornerRadius="20" Click="Avatar_Click" Tag="{x:Bind FromUserId}">
                                                     <Button.ContextFlyout>
-                                                        <MenuFlyout>
+                                                        <MenuFlyout Opening="MenuFlyout_Opening">
                                                             <MenuFlyoutItem Text="拍一拍" FontFamily="HarmonyOS Sans SC" Click="MenuFlyout_Tickle_Click" Tag="{x:Bind FromUserId}">
                                                             </MenuFlyoutItem>
                                                         </MenuFlyout>
@@ -367,7 +367,7 @@ HorizontalAlignment="Right" Visibility="{x:Bind ShowQuote, Converter={StaticReso
                                                 Margin="0,0,0,0"/>
                                         <Button HorizontalAlignment="Stretch" VerticalAlignment="Stretch" BorderThickness="0" Opacity="0.4" Background="Transparent" CornerRadius="20" Click="Avatar_Click" Tag="{x:Bind FromUserId}">
                                             <Button.ContextFlyout>
-                                                <MenuFlyout>
+                                                <MenuFlyout Opening="MenuFlyout_Opening">
                                                     <MenuFlyoutItem Text="拍一拍" FontFamily="HarmonyOS Sans SC" Click="MenuFlyout_Tickle_Click" Tag="{x:Bind FromUserId}">
                                                     </MenuFlyoutItem>
                                                 </MenuFlyout>
@@ -401,7 +401,7 @@ HorizontalAlignment="Right" Visibility="{x:Bind ShowQuote, Converter={StaticReso
    IsTextSelectionEnabled="True">
 
                                                 <TextBlock.ContextFlyout>
-                                                    <MenuFlyout>
+                                                    <MenuFlyout Opening="MenuFlyout_Opening">
                                                         <MenuFlyoutItem Text="复制" FontFamily="HarmonyOS Sans SC" Icon="Copy" Click="MenuFlyout_Copy_Click" Tag="{x:Bind MessageId}">
                                                         </MenuFlyoutItem>
                                                         <MenuFlyoutItem Text="选择" FontFamily="HarmonyOS Sans SC">
@@ -446,7 +446,7 @@ HorizontalAlignment="Right" Visibility="{x:Bind ShowQuote, Converter={StaticReso
                                             </StackPanel>
                                             <Button VerticalAlignment="Stretch" Opacity="0.3" CanDrag="True" Tag="{x:Bind MessageId}" DragStarting="Bubble_DragStarting" HorizontalAlignment="Stretch" Background="Transparent" BorderBrush="Transparent" BorderThickness="0" CornerRadius="8">
                                                 <Button.ContextFlyout>
-                                                    <MenuFlyout>
+                                                    <MenuFlyout Opening="MenuFlyout_Opening">
                                                         <MenuFlyoutItem Text="复制" Icon="Copy" Click="MenuFlyout_Copy_Click" Tag="{x:Bind MessageId}">
                                                         </MenuFlyoutItem>
                                                         <MenuFlyoutItem Text="选择" FontFamily="HarmonyOS Sans SC">
@@ -520,7 +520,7 @@ HorizontalAlignment="Right" Visibility="{x:Bind ShowQuote, Converter={StaticReso
                                                     </MenuFlyout>
                                                 </Button.Flyout>
                                                 <Button.ContextFlyout>
-                                                    <MenuFlyout>
+                                                    <MenuFlyout Opening="MenuFlyout_Opening">
                                                         <MenuFlyoutItem Text="下载" FontFamily="HarmonyOS Sans SC" Click="Button_FileBubble_Click" Tag="{x:Bind MessageId}" Visibility="{x:Bind FileDownloadItemVis, Mode=OneWay}">
                                                             <MenuFlyoutItem.Icon>
                                                                 <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE118;"/>
@@ -559,7 +559,7 @@ HorizontalAlignment="Right" Visibility="{x:Bind ShowQuote, Converter={StaticReso
                                                             </MenuFlyoutItem.Icon>
                                                         </MenuFlyoutItem>
 
-                                                        <MenuFlyoutItem Text="撤回" FontFamily="HarmonyOS Sans SC" Click="MenuFlyout_RecallSelf_Click" Tag="{x:Bind MessageId}">
+                                                        <MenuFlyoutItem Text="撤回" FontFamily="HarmonyOS Sans SC" Visibility="Collapsed" Click="MenuFlyout_RecallOther_Click" Tag="{x:Bind MessageId}">
 
                                                             <MenuFlyoutItem.Icon>
                                                                 <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE845;" />
@@ -593,7 +593,7 @@ HorizontalAlignment="Right" Visibility="{x:Bind ShowQuote, Converter={StaticReso
                                                         IsTextSelectionEnabled="True" MaxWidth="240">
 
                                                 <TextBlock.ContextFlyout>
-                                                    <MenuFlyout>
+                                                    <MenuFlyout Opening="MenuFlyout_Opening">
                                                         <MenuFlyoutItem Text="定位到此消息" FontFamily="HarmonyOS Sans SC" Click="MenuFlyout_LocateQuote_Click" Tag="{x:Bind MessageQuoteMessageId, Mode=OneWay}">
                                                             <MenuFlyoutItem.Icon>
                                                                 <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xF716;"/>
@@ -705,7 +705,7 @@ HorizontalAlignment="Left" Visibility="Collapsed">
                             DragOver="ChatFile_DragOver"
                             Drop="ChatFile_Drop">
                         <Button.Flyout>
-                            <MenuFlyout>
+                            <MenuFlyout Opening="MenuFlyout_Opening">
                                 <MenuFlyoutItem Text="图片"
                                                 Name="Button_SendPhoto"
                                                 Click="Button_SendPhoto_Click">
@@ -737,7 +737,7 @@ HorizontalAlignment="Left" Visibility="Collapsed">
                                   Glyph="&#xE724;"
                                   Margin="4,6,0,6"/>
                         <muxc:SplitButton.Flyout>
-                            <MenuFlyout>
+                            <MenuFlyout Opening="MenuFlyout_Opening">
                                 <MenuFlyoutItem Text="换行"
                                                 Name="Button_Return"
                                                 Click="Button_Return_Click">

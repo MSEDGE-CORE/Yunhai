@@ -414,6 +414,22 @@ CREATE TABLE IF NOT EXISTS ChatGroupUserSettings (
                 }
             }
 
+            // MessageDynamicUpdate: 撤回/已读/文件上传完成变更索引（原消息状态仍在 ChatMessages，这里只存时间与操作类型）
+            using (var cmd = conn.CreateCommand())
+            {
+                cmd.CommandText = @"
+CREATE TABLE IF NOT EXISTS MessageDynamicUpdate (
+  MessageId TEXT NOT NULL,
+  Operation TEXT NOT NULL,
+  ServerUtc INTEGER NOT NULL,
+  PRIMARY KEY (MessageId, Operation)
+);";
+                cmd.ExecuteNonQuery();
+                using var idxCmd = conn.CreateCommand();
+                idxCmd.CommandText = "CREATE INDEX IF NOT EXISTS IX_MessageDynamicUpdate_ServerUtc ON MessageDynamicUpdate(ServerUtc);";
+                idxCmd.ExecuteNonQuery();
+            }
+
             // backfill Personal group for every existing user
             using (var cmd = conn.CreateCommand())
             {
@@ -1263,9 +1279,10 @@ public record LeaveChatGroupRequest(string UserId, string Password, string Targe
 public record RemoveChatGroupMemberRequest(string UserId, string Password, string TargetGroupId, List<string> TargetUserId);
 public record GetCustomizedChatGroupForUserRequest(string UserId, string Password, string TargetGroupId);
 public record SendChatMessageRequest(string UserId, string Password, Class_ChatMessageDto Message);
-public record GetNewChatMessagesRequest(string UserId, string Password, long LastUtc, long CurrentUtc);
+public record GetNewChatMessagesRequest(string UserId, string Password, long? LastUtc = null, long? CurrentUtc = null, long? LastServerUtc = null, bool ContainAlreadyReadUpdates = false);
+public record GetHistoryChatMessagesRequest(string UserId, string Password, string GroupId);
 public record RecallChatMessageRequest(string UserId, string Password, string MessageId);
-public record SetMessageReadRequest(string UserId, string Password, string MessageId);
+public record SetMessageReadRequest(string UserId, string Password, string? MessageId = null, string? ChatGroupId = null, List<string>? MessageIdList = null);
 public record GetJoinedChatGroupsRequest(string UserId, string Password);
 
 // 云文件：FileId 由服务端生成，FileBase64 只在上传/下载时承载，不入库
@@ -2332,19 +2349,23 @@ public static class ChatGroupStore
              var msgId = string.IsNullOrEmpty(message.MessageId) ? Guid.NewGuid().ToString("D") : message.MessageId;
              var sentUtc = message.MessageSentUtc > 0 ? message.MessageSentUtc : DateTimeOffset.UtcNow.ToUnixTimeSeconds();
 
-             using var cmd2 = conn.CreateCommand();
-             cmd2.CommandText = "INSERT INTO ChatMessages (MessageId,MessageSentUtc,FromUserId,ToChatGroupId,MessageType,MessageContent,MessageQuoteMessageId,MessageStatus,ReadMembers,ToGroupThreadId) VALUES (@id,@utc,@from,@to,@type,@content,@quote,@status,@read,@thread)";
-             cmd2.Parameters.AddWithValue("@id", msgId);
-             cmd2.Parameters.AddWithValue("@utc", sentUtc);
-             cmd2.Parameters.AddWithValue("@from", user.UserId);
-            cmd2.Parameters.AddWithValue("@to", message.ToChatGroupId);
-            cmd2.Parameters.AddWithValue("@type", EncodeDbField(message.MessageType ?? "Text"));
-            cmd2.Parameters.AddWithValue("@content", EncodeDbField(message.MessageContent ?? string.Empty));
-            cmd2.Parameters.AddWithValue("@quote", EncodeDbField(message.MessageQuoteMessageId ?? string.Empty));
-            cmd2.Parameters.AddWithValue("@status", EncodeDbField(message.MessageStatus ?? "sent"));
-            cmd2.Parameters.AddWithValue("@read", EncodeDbField(message.ReadMembers ?? "[]"));
-             cmd2.Parameters.AddWithValue("@thread", EncodeDbField(message.ToGroupThreadId ?? string.Empty));
-             cmd2.ExecuteNonQuery();
+             using var tx = conn.BeginTransaction();
+             using (var cmd2 = conn.CreateCommand())
+             {
+                 cmd2.Transaction = tx;
+                 cmd2.CommandText = "INSERT INTO ChatMessages (MessageId,MessageSentUtc,FromUserId,ToChatGroupId,MessageType,MessageContent,MessageQuoteMessageId,MessageStatus,ReadMembers,ToGroupThreadId) VALUES (@id,@utc,@from,@to,@type,@content,@quote,@status,@read,@thread)";
+                 cmd2.Parameters.AddWithValue("@id", msgId);
+                 cmd2.Parameters.AddWithValue("@utc", sentUtc);
+                 cmd2.Parameters.AddWithValue("@from", user.UserId);
+                 cmd2.Parameters.AddWithValue("@to", message.ToChatGroupId);
+                 cmd2.Parameters.AddWithValue("@type", EncodeDbField(message.MessageType ?? "Text"));
+                 cmd2.Parameters.AddWithValue("@content", EncodeDbField(message.MessageContent ?? string.Empty));
+                 cmd2.Parameters.AddWithValue("@quote", EncodeDbField(message.MessageQuoteMessageId ?? string.Empty));
+                 cmd2.Parameters.AddWithValue("@status", EncodeDbField(message.MessageStatus ?? "sent"));
+                 cmd2.Parameters.AddWithValue("@read", EncodeDbField(message.ReadMembers ?? "[]"));
+                 cmd2.Parameters.AddWithValue("@thread", EncodeDbField(message.ToGroupThreadId ?? string.Empty));
+                 cmd2.ExecuteNonQuery();
+             }
 
              // 图片消息：重置云文件名 = 11 位随机字母 + "." + 扩展名，查重后写回 CloudFiles。
              // 图片气泡无下载按钮，FileName 即客户端落位/复制所用的名字（见客户端方案 A）。
@@ -2358,8 +2379,10 @@ public static class ChatGroupStore
                      if (entries != null && entries.Count > 0)
                      {
                          using var nameCheck = conn.CreateCommand();
+                         nameCheck.Transaction = tx;
                          nameCheck.CommandText = "SELECT 1 FROM CloudFiles WHERE FileName=@name LIMIT 1";
                          using var nameUpdate = conn.CreateCommand();
+                         nameUpdate.Transaction = tx;
                          nameUpdate.CommandText = "UPDATE CloudFiles SET FileName=@name WHERE FileId=@id";
                          foreach (var entry in entries)
                          {
@@ -2385,10 +2408,107 @@ public static class ChatGroupStore
                  catch { /* 改名失败不影响消息落库 */ }
              }
 
+             // uploadCompleted 索引在消息落库时写入（客户端先传完文件再 sendChatMessage）：
+             // ServerUtc 取当前服务端时间，让 LastUtc 新消息游标已跨过的迟到大文件也能经 MDU 分支增量拉回。
+             if (string.Equals(message.MessageType, "File", StringComparison.OrdinalIgnoreCase)
+                 || string.Equals(message.MessageType, "Photo", StringComparison.OrdinalIgnoreCase))
+             {
+                 UpsertMessageDynamicUpdate(conn, tx, msgId, "uploadCompleted", DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+             }
+
+             tx.Commit();
              return msgId;
          }
      }
 
+    private const string MessageSelectColumns = "m.MessageId,m.MessageSentUtc,m.FromUserId,m.ToChatGroupId,m.MessageType,m.MessageContent,m.MessageQuoteMessageId,m.MessageStatus,m.ReadMembers,m.ToGroupThreadId";
+
+    private static List<string> GetUserJoinedGroupIds(SqliteConnection conn, string userId)
+    {
+        var groupIds = new List<string>();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT ChatGroupId FROM GroupMembers WHERE UserId=@uid";
+        cmd.Parameters.AddWithValue("@uid", userId);
+        using var reader = cmd.ExecuteReader();
+        while (reader.Read()) groupIds.Add(reader.GetString(0));
+        return groupIds;
+    }
+
+    private static void BuildGroupMetaCaches(SqliteConnection conn, List<string> groupIds,
+        out Dictionary<string, (string Name, string Type, List<string> MemberIds)> groupNameCache,
+        out Dictionary<(string groupId, string userId), string> memberNickCache)
+    {
+        groupNameCache = new Dictionary<string, (string Name, string Type, List<string> MemberIds)>(StringComparer.OrdinalIgnoreCase);
+        memberNickCache = new Dictionary<(string groupId, string userId), string>();
+        foreach (var gid in groupIds)
+        {
+            using var gCmd = conn.CreateCommand();
+            gCmd.CommandText = "SELECT ChatGroupName, ChatGroupType, GroupMembers FROM ChatGroups WHERE ChatGroupId=@gid LIMIT 1";
+            gCmd.Parameters.AddWithValue("@gid", gid);
+            using (var gReader = gCmd.ExecuteReader())
+            {
+                if (gReader.Read())
+                {
+                    var decoded = UserStore.DecodeDbFieldInternal(gReader.GetString(2));
+                    List<string> memberIds;
+                    try { memberIds = System.Text.Json.JsonSerializer.Deserialize<List<string>>(decoded) ?? new List<string>(); } catch { memberIds = new List<string>(); }
+                    groupNameCache[gid] = (UserStore.DecodeDbFieldInternal(gReader.GetString(0)), gReader.GetString(1), memberIds);
+                }
+            }
+
+            using var nCmd = conn.CreateCommand();
+            nCmd.CommandText = "SELECT UserId, UserNickName FROM GroupMembers WHERE ChatGroupId=@gid";
+            nCmd.Parameters.AddWithValue("@gid", gid);
+            using var nReader = nCmd.ExecuteReader();
+            while (nReader.Read())
+            {
+                var uid = nReader.GetString(0);
+                var nick = nReader.IsDBNull(1) ? "" : UserStore.DecodeDbFieldInternal(nReader.GetString(1));
+                if (!string.IsNullOrEmpty(nick))
+                    memberNickCache[(gid, uid)] = nick;
+            }
+        }
+    }
+
+    private static Dictionary<string, object> BuildMessageDict(SqliteDataReader reader,
+        Dictionary<string, (string Name, string Type, List<string> MemberIds)> groupNameCache,
+        Dictionary<(string groupId, string userId), string> memberNickCache)
+    {
+        var gid = reader.GetString(3);
+        var status = UserStore.DecodeDbFieldInternal(reader.GetString(7));
+        // 撤回消息下发给客户端时 content 一律置空，DB 原文保留不动
+        var content = status == "recalled" ? "" : UserStore.DecodeDbFieldInternal(reader.GetString(5));
+        var dict = new Dictionary<string, object>
+        {
+            ["MessageId"] = reader.GetString(0),
+            ["MessageSentUtc"] = reader.GetInt64(1),
+            ["FromUserId"] = reader.GetString(2),
+            ["ToChatGroupId"] = gid,
+            ["MessageType"] = UserStore.DecodeDbFieldInternal(reader.GetString(4)),
+            ["MessageContent"] = content,
+            ["MessageQuoteMessageId"] = UserStore.DecodeDbFieldInternal(reader.GetString(6)),
+            ["MessageStatus"] = status,
+            ["ReadMembers"] = UserStore.DecodeDbFieldInternal(reader.GetString(8)),
+            ["ToGroupThreadId"] = UserStore.DecodeDbFieldInternal(reader.GetString(9))
+        };
+        if (groupNameCache.TryGetValue(gid, out var gInfo))
+        {
+            dict["ToChatGroupName"] = gInfo.Name;
+            dict["ToChatGroupType"] = gInfo.Type;
+            dict["ToChatGroupMembers"] = gInfo.MemberIds;
+        }
+        else
+        {
+            dict["ToChatGroupName"] = gid;
+            dict["ToChatGroupType"] = "";
+            dict["ToChatGroupMembers"] = new List<string>();
+        }
+        var fromUser = reader.GetString(2);
+        dict["FromUserNickName"] = memberNickCache.TryGetValue((gid, fromUser), out var nick) ? nick : "";
+        return dict;
+    }
+
+    // 旧版接口：仅按 MessageSentUtc 时间段返回 [{Class_ChatMessage}]
     public static List<Dictionary<string, object>> GetNewChatMessages(string userId, string password, long lastUtc, long currentUtc)
     {
         EnsureInitialized();
@@ -2401,94 +2521,142 @@ public static class ChatGroupStore
             using var conn = new SqliteConnection(connString);
             conn.Open();
 
-            var groupIds = new List<string>();
-            using (var cmd = conn.CreateCommand())
-            {
-                cmd.CommandText = "SELECT ChatGroupId FROM GroupMembers WHERE UserId=@uid";
-                cmd.Parameters.AddWithValue("@uid", user.UserId);
-                using var reader = cmd.ExecuteReader();
-                while (reader.Read()) groupIds.Add(reader.GetString(0));
-            }
-
+            var groupIds = GetUserJoinedGroupIds(conn, user.UserId);
             if (groupIds.Count == 0) return new List<Dictionary<string, object>>();
 
-            var groupNameCache = new Dictionary<string, (string Name, string Type, List<string> MemberIds)>(StringComparer.OrdinalIgnoreCase);
-            var memberNickCache = new Dictionary<(string groupId, string userId), string>();
-            foreach (var gid in groupIds)
-            {
-                using var gCmd = conn.CreateCommand();
-                gCmd.CommandText = "SELECT ChatGroupName, ChatGroupType, GroupMembers FROM ChatGroups WHERE ChatGroupId=@gid LIMIT 1";
-                gCmd.Parameters.AddWithValue("@gid", gid);
-                using var gReader = gCmd.ExecuteReader();
-                if (gReader.Read())
-                {
-                    var decoded = UserStore.DecodeDbFieldInternal(gReader.GetString(2));
-                    List<string> memberIds;
-                    try { memberIds = System.Text.Json.JsonSerializer.Deserialize<List<string>>(decoded) ?? new List<string>(); } catch { memberIds = new List<string>(); }
-                    groupNameCache[gid] = (UserStore.DecodeDbFieldInternal(gReader.GetString(0)), gReader.GetString(1), memberIds);
-                }
-                gReader.Close();
-
-                using var nCmd = conn.CreateCommand();
-                nCmd.CommandText = "SELECT UserId, UserNickName FROM GroupMembers WHERE ChatGroupId=@gid";
-                nCmd.Parameters.AddWithValue("@gid", gid);
-                using var nReader = nCmd.ExecuteReader();
-                while (nReader.Read())
-                {
-                    var uid = nReader.GetString(0);
-                    var nick = nReader.IsDBNull(1) ? "" : UserStore.DecodeDbFieldInternal(nReader.GetString(1));
-                    if (!string.IsNullOrEmpty(nick))
-                        memberNickCache[(gid, uid)] = nick;
-                }
-            }
+            BuildGroupMetaCaches(conn, groupIds, out var groupNameCache, out var memberNickCache);
 
             var results = new List<Dictionary<string, object>>();
             foreach (var gid in groupIds)
             {
                 using var cmd = conn.CreateCommand();
-                cmd.CommandText = "SELECT MessageId,MessageSentUtc,FromUserId,ToChatGroupId,MessageType,MessageContent,MessageQuoteMessageId,MessageStatus,ReadMembers,ToGroupThreadId FROM ChatMessages WHERE ToChatGroupId=@gid AND MessageSentUtc>=@last AND MessageSentUtc<=@now";
+                cmd.CommandText = $"SELECT {MessageSelectColumns} FROM ChatMessages m WHERE m.ToChatGroupId=@gid AND m.MessageSentUtc>=@last AND m.MessageSentUtc<=@now";
+                cmd.Parameters.AddWithValue("@gid", gid);
+                cmd.Parameters.AddWithValue("@last", lastUtc);
+                cmd.Parameters.AddWithValue("@now", currentUtc);
+                using var reader = cmd.ExecuteReader();
+                while (reader.Read()) results.Add(BuildMessageDict(reader, groupNameCache, memberNickCache));
+            }
+            return results.OrderBy(r => (long)r["MessageSentUtc"]).ToList();
+        }
+    }
+
+    // 新版接口：新时段消息 + MessageDynamicUpdate 索引覆盖到的变更消息，返回 ([thisServerUtc, {...msg}...]) 由端点组装
+    public static (long thisServerUtc, List<Dictionary<string, object>>? messages) GetNewChatMessagesV2(
+        string userId, string password, long lastUtc, long currentUtc, long lastServerUtc, bool containAlreadyReadUpdates)
+    {
+        EnsureInitialized();
+        lock (_lock)
+        {
+            var user = UserStore.VerifyCredentialsById(userId, password);
+            if (user == null) return (0, null);
+
+            var connString = new SqliteConnectionStringBuilder { DataSource = DbPath }.ToString();
+            using var conn = new SqliteConnection(connString);
+            conn.Open();
+
+            // 在锁内、执行查询前取服务端时间戳，保证游标不越过本次未读到的并发写入
+            long thisServerUtc = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+
+            var groupIds = GetUserJoinedGroupIds(conn, user.UserId);
+            if (groupIds.Count == 0) return (thisServerUtc, new List<Dictionary<string, object>>());
+
+            BuildGroupMetaCaches(conn, groupIds, out var groupNameCache, out var memberNickCache);
+            var merged = new Dictionary<string, Dictionary<string, object>>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (var gid in groupIds)
+            {
+                using var cmd = conn.CreateCommand();
+                cmd.CommandText = $"SELECT {MessageSelectColumns} FROM ChatMessages m WHERE m.ToChatGroupId=@gid AND m.MessageSentUtc>=@last AND m.MessageSentUtc<=@now";
                 cmd.Parameters.AddWithValue("@gid", gid);
                 cmd.Parameters.AddWithValue("@last", lastUtc);
                 cmd.Parameters.AddWithValue("@now", currentUtc);
                 using var reader = cmd.ExecuteReader();
                 while (reader.Read())
                 {
-                    var dict = new Dictionary<string, object>
-                    {
-                        ["MessageId"] = reader.GetString(0),
-                        ["MessageSentUtc"] = reader.GetInt64(1),
-                        ["FromUserId"] = reader.GetString(2),
-                        ["ToChatGroupId"] = reader.GetString(3),
-                        ["MessageType"] = UserStore.DecodeDbFieldInternal(reader.GetString(4)),
-                        ["MessageContent"] = UserStore.DecodeDbFieldInternal(reader.GetString(5)),
-                        ["MessageQuoteMessageId"] = UserStore.DecodeDbFieldInternal(reader.GetString(6)),
-                        ["MessageStatus"] = UserStore.DecodeDbFieldInternal(reader.GetString(7)),
-                        ["ReadMembers"] = UserStore.DecodeDbFieldInternal(reader.GetString(8)),
-                        ["ToGroupThreadId"] = UserStore.DecodeDbFieldInternal(reader.GetString(9))
-                    };
-                    if (groupNameCache.TryGetValue(gid, out var gInfo))
-                    {
-                        dict["ToChatGroupName"] = gInfo.Name;
-                        dict["ToChatGroupType"] = gInfo.Type;
-                        dict["ToChatGroupMembers"] = gInfo.MemberIds;
-                    }
-                    else
-                    {
-                        dict["ToChatGroupName"] = gid;
-                        dict["ToChatGroupType"] = "";
-                        dict["ToChatGroupMembers"] = new List<string>();
-                    }
-                    var fromUser = reader.GetString(2);
-                    if (memberNickCache.TryGetValue((gid, fromUser), out var nick))
-                        dict["FromUserNickName"] = nick;
-                    else
-                        dict["FromUserNickName"] = "";
-                    results.Add(dict);
+                    var d = BuildMessageDict(reader, groupNameCache, memberNickCache);
+                    merged[(string)d["MessageId"]] = d;
                 }
             }
 
+            // MDU 索引变更：限定当前用户所在群；lastServerUtc<=0（首次/-1 全量）额外兜底补齐无 MDU 行的历史撤回
+            using (var mduCmd = conn.CreateCommand())
+            {
+                mduCmd.CommandText = $@"
+SELECT {MessageSelectColumns}
+FROM ChatMessages m
+INNER JOIN GroupMembers gm ON m.ToChatGroupId=gm.ChatGroupId
+WHERE gm.UserId=@uid AND (
+    EXISTS (
+        SELECT 1 FROM MessageDynamicUpdate d
+        WHERE d.MessageId=m.MessageId AND d.ServerUtc>=@lsu
+          AND (d.Operation='recall' OR d.Operation='uploadCompleted' OR (@incRead=1 AND d.Operation='read'))
+    )
+    OR (@lsu<=0 AND m.MessageStatus=@recalledB64)
+)";
+                mduCmd.Parameters.AddWithValue("@uid", user.UserId);
+                mduCmd.Parameters.AddWithValue("@lsu", lastServerUtc);
+                mduCmd.Parameters.AddWithValue("@incRead", containAlreadyReadUpdates ? 1 : 0);
+                mduCmd.Parameters.AddWithValue("@recalledB64", EncodeDbField("recalled"));
+                using var reader = mduCmd.ExecuteReader();
+                while (reader.Read())
+                {
+                    var d = BuildMessageDict(reader, groupNameCache, memberNickCache);
+                    merged[(string)d["MessageId"]] = d;
+                }
+            }
+
+            return (thisServerUtc, merged.Values.OrderBy(r => (long)r["MessageSentUtc"]).ToList());
+        }
+    }
+
+    // 群历史全量拉取：校验属于此 Group，撤回项下发 content 置空；非成员或鉴权失败返回 null
+    public static List<Dictionary<string, object>>? GetHistoryChatMessages(string userId, string password, string groupId)
+    {
+        EnsureInitialized();
+        lock (_lock)
+        {
+            var user = UserStore.VerifyCredentialsById(userId, password);
+            if (user == null || string.IsNullOrEmpty(groupId)) return null;
+
+            var connString = new SqliteConnectionStringBuilder { DataSource = DbPath }.ToString();
+            using var conn = new SqliteConnection(connString);
+            conn.Open();
+
+            using (var memCmd = conn.CreateCommand())
+            {
+                memCmd.CommandText = "SELECT 1 FROM GroupMembers WHERE ChatGroupId=@gid AND UserId=@uid LIMIT 1";
+                memCmd.Parameters.AddWithValue("@gid", groupId);
+                memCmd.Parameters.AddWithValue("@uid", user.UserId);
+                if (memCmd.ExecuteScalar() == null) return null;
+            }
+
+            var groupIds = new List<string> { groupId };
+            BuildGroupMetaCaches(conn, groupIds, out var groupNameCache, out var memberNickCache);
+
+            var results = new List<Dictionary<string, object>>();
+            using (var cmd = conn.CreateCommand())
+            {
+                cmd.CommandText = $"SELECT {MessageSelectColumns} FROM ChatMessages m WHERE m.ToChatGroupId=@gid";
+                cmd.Parameters.AddWithValue("@gid", groupId);
+                using var reader = cmd.ExecuteReader();
+                while (reader.Read()) results.Add(BuildMessageDict(reader, groupNameCache, memberNickCache));
+            }
             return results.OrderBy(r => (long)r["MessageSentUtc"]).ToList();
         }
+    }
+
+    private static void UpsertMessageDynamicUpdate(SqliteConnection conn, SqliteTransaction tx, string messageId, string operation, long serverUtc)
+    {
+        using var cmd = conn.CreateCommand();
+        cmd.Transaction = tx;
+        cmd.CommandText = @"
+INSERT INTO MessageDynamicUpdate (MessageId, Operation, ServerUtc) VALUES (@id, @op, @utc)
+ON CONFLICT(MessageId, Operation) DO UPDATE SET ServerUtc=excluded.ServerUtc;";
+        cmd.Parameters.AddWithValue("@id", messageId);
+        cmd.Parameters.AddWithValue("@op", operation);
+        cmd.Parameters.AddWithValue("@utc", serverUtc);
+        cmd.ExecuteNonQuery();
     }
 
     public static (bool success, string? reason) RecallChatMessage(string userId, string password, string messageId)
@@ -2497,7 +2665,7 @@ public static class ChatGroupStore
         lock (_lock)
         {
             var user = UserStore.VerifyCredentialsById(userId, password);
-            if (user == null) return (false, "auth failed");
+            if (user == null) return (false, "撤回失败");
 
             var connString = new SqliteConnectionStringBuilder { DataSource = DbPath }.ToString();
             using var conn = new SqliteConnection(connString);
@@ -2511,53 +2679,66 @@ public static class ChatGroupStore
                 cmd.CommandText = "SELECT MessageSentUtc,FromUserId,MessageStatus,ToChatGroupId FROM ChatMessages WHERE MessageId=@id LIMIT 1";
                 cmd.Parameters.AddWithValue("@id", messageId);
                 using var reader = cmd.ExecuteReader();
-                if (!reader.Read()) return (false, "message not found");
+                if (!reader.Read()) return (false, "撤回失败");
                 sentUtc = reader.GetInt64(0);
                 fromUser = reader.GetString(1);
                 var status = UserStore.DecodeDbFieldInternal(reader.GetString(2));
-                if (status == "recalled" || status == "deleted") return (false, "already recalled or deleted");
+                if (status == "recalled" || status == "deleted") return (false, "撤回失败");
                 toGroupId = reader.GetString(3);
             }
 
-            // Check if user is sender, or admin/owner of the group
-            bool isSender = fromUser == user.UserId;
-            bool isPrivileged = false;
-            if (!isSender)
+            // 必须本人在群内，并据此判断群主/管理员角色（对本人消息与他人消息都生效）
+            string role = "";
+            using (var cmd = conn.CreateCommand())
             {
-                using var cmd = conn.CreateCommand();
                 cmd.CommandText = "SELECT MemberRole FROM GroupMembers WHERE ChatGroupId=@gid AND UserId=@uid LIMIT 1";
                 cmd.Parameters.AddWithValue("@gid", toGroupId);
                 cmd.Parameters.AddWithValue("@uid", user.UserId);
                 using var reader = cmd.ExecuteReader();
-                if (reader.Read())
-                {
-                    var role = reader.GetString(0);
-                    isPrivileged = role == "owner" || role == "admin";
-                }
+                if (!reader.Read()) return (false, "撤回失败");
+                role = reader.GetString(0);
             }
 
-            if (!isSender && !isPrivileged) return (false, "not your message");
+            string groupType = "";
+            using (var cmd = conn.CreateCommand())
+            {
+                cmd.CommandText = "SELECT ChatGroupType FROM ChatGroups WHERE ChatGroupId=@gid LIMIT 1";
+                cmd.Parameters.AddWithValue("@gid", toGroupId);
+                groupType = cmd.ExecuteScalar() as string ?? "";
+            }
 
-            // Only sender has the 2-minute time limit; admins/owners can recall anytime
+            bool isSender = fromUser == user.UserId;
+            // 私聊(Contact)双方 MemberRole 都是 owner、个人群(Personal)也是 owner，只有真群(Group)的管理员/群主才可撤他人消息
+            bool isPrivileged = groupType == "Group" && (role == "owner" || role == "admin");
+            if (!isSender && !isPrivileged) return (false, "撤回失败");
+
+            // 群主/管理员可撤回所有消息无视 120s；普通成员本人消息限 120s 内
             if (isSender && !isPrivileged)
             {
                 var diff = DateTimeOffset.UtcNow.ToUnixTimeSeconds() - sentUtc;
                 if (diff > 120) return (false, "已发送超过2分钟");
             }
 
-            using (var cmd = conn.CreateCommand())
+            long nowUtc = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            using (var tx = conn.BeginTransaction())
             {
-                cmd.CommandText = "UPDATE ChatMessages SET MessageStatus=@status WHERE MessageId=@id";
-                cmd.Parameters.AddWithValue("@status", EncodeDbField("recalled"));
-                cmd.Parameters.AddWithValue("@id", messageId);
-                cmd.ExecuteNonQuery();
+                using (var cmd = conn.CreateCommand())
+                {
+                    cmd.Transaction = tx;
+                    cmd.CommandText = "UPDATE ChatMessages SET MessageStatus=@status WHERE MessageId=@id";
+                    cmd.Parameters.AddWithValue("@status", EncodeDbField("recalled"));
+                    cmd.Parameters.AddWithValue("@id", messageId);
+                    cmd.ExecuteNonQuery();
+                }
+                UpsertMessageDynamicUpdate(conn, tx, messageId, "recall", nowUtc);
+                tx.Commit();
             }
 
-            return (true, (string?)null);
+            return (true, null);
         }
     }
 
-    public static bool SetMessageRead(string userId, string password, string messageId)
+    public static bool SetMessageRead(string userId, string password, string? messageId, string? chatGroupId, List<string>? messageIdList)
     {
         EnsureInitialized();
         lock (_lock)
@@ -2569,34 +2750,79 @@ public static class ChatGroupStore
             using var conn = new SqliteConnection(connString);
             conn.Open();
 
-            // verify user is a member of the group this message belongs to
-            string groupId;
-            using (var cmd = conn.CreateCommand())
+            var idSet = new List<string>();
+            var seenIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (messageIdList != null && messageIdList.Count > 0)
             {
-                cmd.CommandText = "SELECT ToChatGroupId FROM ChatMessages WHERE MessageId=@id LIMIT 1";
-                cmd.Parameters.AddWithValue("@id", messageId);
-                using var reader = cmd.ExecuteReader();
-                if (!reader.Read()) return false;
-                groupId = reader.GetString(0);
+                foreach (var id in messageIdList)
+                    if (!string.IsNullOrWhiteSpace(id) && seenIds.Add(id)) idSet.Add(id);
+            }
+            else if (!string.IsNullOrWhiteSpace(messageId))
+            {
+                if (seenIds.Add(messageId)) idSet.Add(messageId);
             }
 
+            var targetGroupId = string.IsNullOrWhiteSpace(chatGroupId) ? null : chatGroupId;
+            var candidateIds = new List<string>();
+
+            using var tx = conn.BeginTransaction();
+
+            if (idSet.Count > 0)
+            {
+                foreach (var id in idSet)
+                {
+                    using var cmd = conn.CreateCommand();
+                    cmd.Transaction = tx;
+                    cmd.CommandText = "SELECT ToChatGroupId FROM ChatMessages WHERE MessageId=@id LIMIT 1";
+                    cmd.Parameters.AddWithValue("@id", id);
+                    var g = cmd.ExecuteScalar() as string;
+                    if (g == null) continue; // 已不存在的消息视为幂等跳过
+                    if (targetGroupId == null) targetGroupId = g;
+                    if (!string.Equals(g, targetGroupId, StringComparison.OrdinalIgnoreCase))
+                        return false; // 一 group 一读：混入其它群的消息整体失败回滚
+                    candidateIds.Add(id);
+                }
+            }
+
+            if (string.IsNullOrEmpty(targetGroupId)) return false;
+
+            // 验证本人在群内
             using (var cmd = conn.CreateCommand())
             {
+                cmd.Transaction = tx;
                 cmd.CommandText = "SELECT 1 FROM GroupMembers WHERE ChatGroupId=@gid AND UserId=@uid LIMIT 1";
-                cmd.Parameters.AddWithValue("@gid", groupId);
+                cmd.Parameters.AddWithValue("@gid", targetGroupId);
                 cmd.Parameters.AddWithValue("@uid", user.UserId);
-                using var reader = cmd.ExecuteReader();
-                if (!reader.Read()) return false;
+                if (cmd.ExecuteScalar() == null) return false;
             }
 
-            // append userId to ReadMembers json
-            using (var cmd = conn.CreateCommand())
+            // 只传了 ChatGroupId（未给消息 id）时：按群整组标记已读
+            if (candidateIds.Count == 0 && idSet.Count == 0)
             {
-                cmd.CommandText = "SELECT ReadMembers FROM ChatMessages WHERE MessageId=@id";
-                cmd.Parameters.AddWithValue("@id", messageId);
+                using var cmd = conn.CreateCommand();
+                cmd.Transaction = tx;
+                cmd.CommandText = "SELECT MessageId FROM ChatMessages WHERE ToChatGroupId=@gid";
+                cmd.Parameters.AddWithValue("@gid", targetGroupId);
                 using var reader = cmd.ExecuteReader();
-                if (!reader.Read()) return false;
-                var raw = reader.GetString(0);
+                while (reader.Read()) candidateIds.Add(reader.GetString(0));
+            }
+
+            if (candidateIds.Count == 0) { tx.Rollback(); return true; }
+
+            long nowUtc = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            foreach (var id in candidateIds)
+            {
+                string raw;
+                using (var cmd = conn.CreateCommand())
+                {
+                    cmd.Transaction = tx;
+                    cmd.CommandText = "SELECT ReadMembers FROM ChatMessages WHERE MessageId=@id";
+                    cmd.Parameters.AddWithValue("@id", id);
+                    var val = cmd.ExecuteScalar() as string;
+                    if (val == null) continue;
+                    raw = val;
+                }
+
                 var decoded = UserStore.DecodeDbFieldInternal(raw);
                 List<string> readList;
                 try { readList = System.Text.Json.JsonSerializer.Deserialize<List<string>>(decoded) ?? new List<string>(); } catch { readList = new List<string>(); }
@@ -2604,13 +2830,16 @@ public static class ChatGroupStore
                 {
                     readList.Add(user.UserId);
                     using var upd = conn.CreateCommand();
+                    upd.Transaction = tx;
                     upd.CommandText = "UPDATE ChatMessages SET ReadMembers=@read WHERE MessageId=@id";
                     upd.Parameters.AddWithValue("@read", EncodeDbField(System.Text.Json.JsonSerializer.Serialize(readList)));
-                    upd.Parameters.AddWithValue("@id", messageId);
+                    upd.Parameters.AddWithValue("@id", id);
                     upd.ExecuteNonQuery();
+                    UpsertMessageDynamicUpdate(conn, tx, id, "read", nowUtc);
                 }
             }
 
+            tx.Commit();
             return true;
         }
     }
@@ -2907,13 +3136,20 @@ CREATE TABLE IF NOT EXISTS CloudFiles (
 
                 File.WriteAllBytes(Path.Combine(FileDir, file.FileId), bytes);
 
-                using var update = conn.CreateCommand();
-                update.CommandText = "UPDATE CloudFiles SET FileName=@name,FileType=@type,FileSize=@size,IsUploaded=1 WHERE FileId=@id";
-                update.Parameters.AddWithValue("@name", Encode(string.IsNullOrEmpty(file.FileName) ? string.Empty : file.FileName));
-                update.Parameters.AddWithValue("@type", Encode(string.IsNullOrEmpty(file.FileType) ? string.Empty : file.FileType));
-                update.Parameters.AddWithValue("@size", bytes.Length);
-                update.Parameters.AddWithValue("@id", file.FileId);
-                update.ExecuteNonQuery();
+                using (var tx = conn.BeginTransaction())
+                {
+                    using (var update = conn.CreateCommand())
+                    {
+                        update.Transaction = tx;
+                        update.CommandText = "UPDATE CloudFiles SET FileName=@name,FileType=@type,FileSize=@size,IsUploaded=1 WHERE FileId=@id";
+                        update.Parameters.AddWithValue("@name", Encode(string.IsNullOrEmpty(file.FileName) ? string.Empty : file.FileName));
+                        update.Parameters.AddWithValue("@type", Encode(string.IsNullOrEmpty(file.FileType) ? string.Empty : file.FileType));
+                        update.Parameters.AddWithValue("@size", bytes.Length);
+                        update.Parameters.AddWithValue("@id", file.FileId);
+                        update.ExecuteNonQuery();
+                    }
+                    tx.Commit();
+                }
                 return (true, file.FileId);
             }
         }
@@ -2975,11 +3211,16 @@ CREATE TABLE IF NOT EXISTS CloudFiles (
             lock (_lock)
             {
                 using var conn = OpenConnection();
-                using var update = conn.CreateCommand();
-                update.CommandText = "UPDATE CloudFiles SET FileSize=@size,IsUploaded=1 WHERE FileId=@id";
-                update.Parameters.AddWithValue("@size", written);
-                update.Parameters.AddWithValue("@id", fileId);
-                update.ExecuteNonQuery();
+                using var tx = conn.BeginTransaction();
+                using (var update = conn.CreateCommand())
+                {
+                    update.Transaction = tx;
+                    update.CommandText = "UPDATE CloudFiles SET FileSize=@size,IsUploaded=1 WHERE FileId=@id";
+                    update.Parameters.AddWithValue("@size", written);
+                    update.Parameters.AddWithValue("@id", fileId);
+                    update.ExecuteNonQuery();
+                }
+                tx.Commit();
             }
             return (true, written);
         }

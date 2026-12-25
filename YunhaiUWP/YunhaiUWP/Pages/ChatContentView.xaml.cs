@@ -92,6 +92,19 @@ namespace YunhaiUWP.Pages
             UpdateBottomSpacer();
             // 预热本地文件索引（LocalFileIndex.json），加载列表时即可判断「已下载」状态
             _ = CloudFileService.EnsureIndexLoadedAsync();
+            // 预热本群角色缓存（群主/管理员判断 contextmenu 是否显示他人消息撤回）
+            _ = PreloadGroupRoleAsync();
+        }
+
+        private async Task PreloadGroupRoleAsync()
+        {
+            try
+            {
+                var nav = GetNavPage();
+                if (nav != null && !string.IsNullOrEmpty(thisChatId))
+                    await nav.GetMyRoleInGroupAsync(thisChatId);
+            }
+            catch { }
         }
 
         private List<Class_ChatMessage> GetStagedStore(string chatId)
@@ -664,34 +677,36 @@ namespace YunhaiUWP.Pages
                 var camelCase = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
 
                 var succeededIds = new List<string>();
-                foreach (var msg in unreadMsgs)
+                // 一 group 一读：本群当前待标记已读的消息一次性批量提交，服务端事务原子处理
+                var idsToMark = unreadMsgs.Where(m => !string.IsNullOrEmpty(m.MessageId)).Select(m => m.MessageId).Distinct().ToList();
+                if (idsToMark.Count > 0)
                 {
                     try
                     {
-                        var req = new { UserId = userId, Password = storedPwd, MessageId = msg.MessageId };
+                        var req = new { UserId = userId, Password = storedPwd, ChatGroupId = thisChatId, MessageIdList = idsToMark };
                         var json = JsonSerializer.Serialize(req, camelCase);
                         using var content = new StringContent(json, System.Text.Encoding.UTF8, "application/json");
                         // 不加 ConfigureAwait(false)：保持后续续体在 UI 线程执行（后续要访问 Window.Current / _messages）
                         var resp = await http.PostAsync(url, content);
-                        if (!resp.IsSuccessStatusCode) continue;
-
-                        // 服务端即使写库失败也返回 HTTP 200，需解析 body 确认 Success == true
-                        var respText = await resp.Content.ReadAsStringAsync();
-                        bool success = false;
-                        try
+                        if (resp.IsSuccessStatusCode)
                         {
-                            using var doc = JsonDocument.Parse(respText);
-                            if (doc.RootElement.ValueKind == JsonValueKind.Object &&
-                                (doc.RootElement.TryGetProperty("Success", out var succProp) ||
-                                 doc.RootElement.TryGetProperty("success", out succProp)))
+                            // 服务端即使写库失败也返回 HTTP 200，需解析 body 确认 Success == true
+                            var respText = await resp.Content.ReadAsStringAsync();
+                            bool success = false;
+                            try
                             {
-                                success = succProp.ValueKind == JsonValueKind.True;
+                                using var doc = JsonDocument.Parse(respText);
+                                if (doc.RootElement.ValueKind == JsonValueKind.Object &&
+                                    (doc.RootElement.TryGetProperty("Success", out var succProp) ||
+                                     doc.RootElement.TryGetProperty("success", out succProp)))
+                                {
+                                    success = succProp.ValueKind == JsonValueKind.True;
+                                }
                             }
-                        }
-                        catch { }
+                            catch { }
 
-                        if (success && !string.IsNullOrEmpty(msg.MessageId))
-                            succeededIds.Add(msg.MessageId);
+                            if (success) succeededIds.AddRange(idsToMark);
+                        }
                     }
                     catch { }
                 }
@@ -779,16 +794,16 @@ namespace YunhaiUWP.Pages
             catch (Exception) { return (false, null); }
         }
 
-        private async Task<bool> RecallMessageAsync(string messageId)
+        private async Task<(bool success, string? reason)> RecallMessageAsync(string messageId)
         {
             try
             {
                 var app = Application.Current as App;
-                if (app?.CurrentUserInfo == null) return false;
+                if (app?.CurrentUserInfo == null) return (false, "撤回失败");
 
                 string storedPwd = await GetStoredPasswordAsync();
                 var server = GetServerUrl();
-                if (server == null) return false;
+                if (server == null) return (false, "撤回失败");
 
                 using var http = new HttpClient(_httpHandler, disposeHandler: false);
                 var url = server.TrimEnd('/') + "/api/recallChatMessage";
@@ -796,12 +811,70 @@ namespace YunhaiUWP.Pages
                 var json = JsonSerializer.Serialize(req, new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase });
                 using var content = new StringContent(json, System.Text.Encoding.UTF8, "application/json");
                 var resp = await http.PostAsync(url, content).ConfigureAwait(false);
-                if (!resp.IsSuccessStatusCode) return false;
-                var respText = await resp.Content.ReadAsStringAsync();
+                if (!resp.IsSuccessStatusCode) return (false, "撤回失败");
+                var respText = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
                 using var doc = JsonDocument.Parse(respText);
-                return doc.RootElement.TryGetProperty("Success", out var succ) && succ.GetBoolean();
+                if (doc.RootElement.ValueKind != JsonValueKind.Object) return (false, "撤回失败");
+
+                bool success = (doc.RootElement.TryGetProperty("Success", out var succ) || doc.RootElement.TryGetProperty("success", out succ))
+                               && succ.ValueKind == JsonValueKind.True;
+                string reason = null;
+                if (doc.RootElement.TryGetProperty("Reason", out var rProp) || doc.RootElement.TryGetProperty("reason", out rProp))
+                    if (rProp.ValueKind == JsonValueKind.String) reason = rProp.GetString();
+
+                if (success) return (true, null);
+                return (false, string.IsNullOrWhiteSpace(reason) ? "撤回失败" : reason);
             }
-            catch (Exception) { return false; }
+            catch (Exception) { return (false, "撤回失败"); }
+        }
+
+        private static bool IsAdminRole(string role) =>
+            string.Equals(role, "owner", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(role, "admin", StringComparison.OrdinalIgnoreCase);
+
+        // 右键菜单打开时动态控制「撤回」：本人未撤回消息可见；他人消息仅真群(Group)的群主/管理员可见
+        private async void MenuFlyout_Opening(object sender, object e)
+        {
+            try
+            {
+                if (!(sender is MenuFlyout menu)) return;
+                MenuFlyoutItem recallItem = null;
+                string msgId = null;
+                foreach (var item in menu.Items)
+                {
+                    if (!(item is MenuFlyoutItem mfi)) continue;
+                    if (recallItem == null && string.Equals(mfi.Text, "撤回", StringComparison.Ordinal)) recallItem = mfi;
+                    if (string.IsNullOrEmpty(msgId) && mfi.Tag is string tagStr && !string.IsNullOrEmpty(tagStr)) msgId = tagStr;
+                }
+                if (recallItem == null) return;
+
+                var msg = !string.IsNullOrEmpty(msgId) ? FindMessageById(msgId) : null;
+                if (msg == null || msg.IsSpacer || msg.IsStaged) return; // 暂存项保留原「撤回即移出暂存」行为
+                if (msg.IsRecalled || msg.IsDeleted || msg.MessageStatus == "failed")
+                {
+                    recallItem.Visibility = Visibility.Collapsed;
+                    return;
+                }
+
+                if (string.Equals(msg.FromUserId, _currentUserId, StringComparison.OrdinalIgnoreCase))
+                {
+                    // 本人消息保留入口：超 120s 由服务端返回「已发送超过2分钟」并弹 ContentDialog
+                    recallItem.Visibility = Visibility.Visible;
+                    return;
+                }
+
+                var nav = GetNavPage();
+                bool isGroupChat = nav?.IsGroupTypeChat(thisChatId) ?? false;
+                var cachedRole = nav?.GetCachedMyRole(thisChatId);
+                // 先用缓存同步设置，避免 Opening 后闪烁
+                recallItem.Visibility = (isGroupChat && IsAdminRole(cachedRole)) ? Visibility.Visible : Visibility.Collapsed;
+                if (string.IsNullOrEmpty(cachedRole) && nav != null)
+                {
+                    var role = await nav.GetMyRoleInGroupAsync(thisChatId);
+                    if (isGroupChat && IsAdminRole(role)) recallItem.Visibility = Visibility.Visible;
+                }
+            }
+            catch { }
         }
 
         private static async Task<string> GetStoredPasswordAsync()
@@ -1065,6 +1138,11 @@ namespace YunhaiUWP.Pages
         private async void MenuFlyout_RecallSelf_Click(object sender, RoutedEventArgs e)
         {
             var msgId = (sender as MenuFlyoutItem)?.Tag as string;
+            await HandleRecallMenuClickAsync(msgId);
+        }
+
+        private async Task HandleRecallMenuClickAsync(string msgId)
+        {
             var msg = FindMessageById(msgId);
             if (msg == null || msg.IsSpacer) return;
             if (msg.IsStaged)
@@ -1072,10 +1150,13 @@ namespace YunhaiUWP.Pages
                 RemoveStagedItem(msg);
                 return;
             }
-            var success = await RecallMessageAsync(msg.MessageId);
+            if (msg.IsRecalled || msg.IsDeleted) return;
+
+            var (success, reason) = await RecallMessageAsync(msg.MessageId);
             if (success)
             {
                 msg.MessageStatus = "recalled";
+                msg.MessageContentJson = "";
                 msg.DisplayContent = "";
                 msg.PhotoImage = null;
                 UpdateCachedMessageStatus(msg.MessageId, "recalled");
@@ -1087,7 +1168,7 @@ namespace YunhaiUWP.Pages
                 var dlg = new ContentDialog
                 {
                     Title = "撤回失败",
-                    Content = "已发送超过2分钟",
+                    Content = string.IsNullOrWhiteSpace(reason) ? "撤回失败" : reason,
                     CloseButtonText = "关闭"
                 };
                 await dlg.ShowAsync();
@@ -1198,22 +1279,21 @@ namespace YunhaiUWP.Pages
         {
             var msgId = (sender as MenuFlyoutItem)?.Tag as string;
             var msg = FindMessageById(msgId);
-            if (msg == null || msg.IsSpacer) return;
-            if (msg.IsStaged)
+            if (msg == null || msg.IsSpacer || msg.IsStaged || msg.IsRecalled || msg.IsDeleted) return;
+
+            // 群主/管理员撤回他人消息前二次确认（不设置 accent 样式，默认焦点在取消）
+            var confirmDlg = new ContentDialog
             {
-                RemoveStagedItem(msg);
-                return;
-            }
-            var success = await RecallMessageAsync(msg.MessageId);
-            if (success)
-            {
-                msg.MessageStatus = "recalled";
-                msg.DisplayContent = "";
-                msg.PhotoImage = null;
-                UpdateCachedMessageStatus(msg.MessageId, "recalled");
-                RefreshQuoteDisplays();
-                RefreshMessageTimesAndAvatars();
-            }
+                Title = "撤回消息",
+                Content = "确定撤回？",
+                PrimaryButtonText = "撤回",
+                CloseButtonText = "取消",
+                DefaultButton = ContentDialogButton.Close,
+            };
+            var result = await confirmDlg.ShowAsync();
+            if (result != ContentDialogResult.Primary) return;
+
+            await HandleRecallMenuClickAsync(msgId);
         }
 
         private async void MenuFlyout_Delete_Click(object sender, RoutedEventArgs e)
@@ -1231,12 +1311,13 @@ namespace YunhaiUWP.Pages
             var dlg = new ContentDialog
             {
                 Title = "删除消息",
-                Content = "",
+                Content = "此操作不可撤销",
                 CloseButtonText = "取消",
-                SecondaryButtonText = "删除"
+                PrimaryButtonText = "删除",
+                DefaultButton = ContentDialogButton.Close,
             };
             var result = await dlg.ShowAsync();
-            if (result != ContentDialogResult.Secondary) return;
+            if (result != ContentDialogResult.Primary) return;
 
             _locallyDeletedIds.Add(msg.MessageId ?? "");
             _messages.Remove(msg);

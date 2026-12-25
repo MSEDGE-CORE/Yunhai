@@ -222,12 +222,16 @@ namespace YunhaiUWP.Pages.EditPages
             var dialog = new ContentDialog
             {
                 Title = "解散群聊",
-                Content = "确定要解散此群聊吗？此操作不可撤销。",
+                Content = "此操作不可撤销",
                 PrimaryButtonText = "解散",
                 CloseButtonText = "取消",
-                DefaultButton = ContentDialogButton.Close
+                DefaultButton = ContentDialogButton.Close,
+                
+                
+                
             };
-            dialog.PrimaryButtonStyle = Application.Current.Resources["AccentButtonStyle"] as Style;
+            //dialog.PrimaryButtonStyle = Application.Current.Resources["AccentButtonStyle"] as Style;
+
             var result = await dialog.ShowAsync();
             if (result != ContentDialogResult.Primary) return;
 
