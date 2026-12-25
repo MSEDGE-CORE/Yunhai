@@ -101,14 +101,17 @@ if not exist "%YH_PS1%" (
   exit /b 1
 )
 
-rem ---------- locate Data folder ----------
+rem ---------- locate Data folder (bat sits in main directory, next to YunhaiServer.exe) ----------
 set "BATDIR=%~dp0"
 if "%BATDIR:~-1%"=="\" set "BATDIR=%BATDIR:~0,-1%"
 set "YH_DATA="
-if exist "%BATDIR%\..\YunhaiServer.exe" set "YH_DATA=%BATDIR%"
+rem 1. Output / publish main directory (deploy_update.bat next to YunhaiServer.exe, Data is subfolder)
+if exist "%BATDIR%\YunhaiServer.exe" set "YH_DATA=%BATDIR%\Data"
+rem 2. Source project root directory
 if not defined YH_DATA if exist "%BATDIR%\bin\Debug\net10.0\Data\users.db" set "YH_DATA=%BATDIR%\bin\Debug\net10.0\Data"
 if not defined YH_DATA if exist "%BATDIR%\bin\Debug\net10.0" set "YH_DATA=%BATDIR%\bin\Debug\net10.0\Data"
-if not defined YH_DATA if exist "%BATDIR%\..\bin\Debug\net10.0\Data" set "YH_DATA=%BATDIR%\..\bin\Debug\net10.0\Data"
+rem 3. Backward-compatible fallback: old location inside Data folder
+if not defined YH_DATA if exist "%BATDIR%\..\YunhaiServer.exe" set "YH_DATA=%BATDIR%"
 
 if not defined YH_DATA (
   echo Data folder not found automatically.

@@ -13,6 +13,8 @@ using Windows.ApplicationModel.Activation;
 using Windows.Globalization.Collation;
 using Windows.Storage;
 using Windows.Storage.Streams;
+using Windows.UI;
+using Windows.UI.ViewManagement;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Media;
@@ -444,11 +446,22 @@ namespace YunhaiUWP
         /// Initializes the singleton application object. This is the first line of authored code
         /// executed, and as such is the logical equivalent of main() or WinMain().
         /// </summary>
+        public ApplicationDataContainer LocalSettings = ApplicationData.Current.LocalSettings;
+        /// <summary>应用程序主题：0=跟随系统，1=浅色，2=深色。</summary>
+        public int ThemeSelected = 0;
+        private bool _themeHooked = false;
+
         public App()
         {
             InitializeComponent();
 
             Suspending += OnSuspending;
+
+            ApplicationDataCompositeValue App_Theme = LocalSettings.Values["App_Theme"] as ApplicationDataCompositeValue;
+            if (App_Theme != null && App_Theme["App_Theme"] != null)
+            {
+                ThemeSelected = (int)App_Theme["App_Theme"];
+            }
         }
 
         public Frame RootFrame;
@@ -458,11 +471,11 @@ namespace YunhaiUWP
         {
             // Do not repeat app initialization when the Window already has content,
             // just ensure that the window is active.
-            if (Window.Current.Content is not Frame RootFrame)
+            if (Window.Current.Content is not Frame frame)
             {
                 // Create a Frame to act as the navigation context and navigate to the first page
-                RootFrame = new Frame();
-                RootFrame.NavigationFailed += OnNavigationFailed;
+                frame = new Frame();
+                frame.NavigationFailed += OnNavigationFailed;
 
                 if (e.PreviousExecutionState == ApplicationExecutionState.Terminated)
                 {
@@ -470,8 +483,9 @@ namespace YunhaiUWP
                 }
 
                 // Place the frame in the current Window
-                Window.Current.Content = RootFrame;
+                Window.Current.Content = frame;
             }
+            RootFrame = Window.Current.Content as Frame;
 
             if (e.PrelaunchActivated == false)
             {
@@ -484,6 +498,89 @@ namespace YunhaiUWP
 
                 // Ensure the current window is active
                 Window.Current.Activate();
+
+                GetSettings();
+            }
+        }
+
+        private void GetSettings()
+        {
+            ApplicationDataCompositeValue App_Theme = LocalSettings.Values["App_Theme"] as ApplicationDataCompositeValue;
+            if (App_Theme != null && App_Theme["App_Theme"] != null)
+            {
+                ThemeSelected = (int)App_Theme["App_Theme"];
+            }
+
+            ApplyTheme(ThemeSelected);
+        }
+
+        /// <summary>应用深浅色主题并同步自定义标题栏按钮颜色（参考 Edge18，保留透明按钮背景）。</summary>
+        public void ApplyTheme(int themeSelected)
+        {
+            if (themeSelected < 0 || themeSelected > 2) themeSelected = 0;
+            ThemeSelected = themeSelected;
+
+            FrameworkElement root = (Window.Current.Content as Frame) ?? Window.Current.Content as FrameworkElement;
+            if (root == null) return;
+
+            if (!_themeHooked)
+            {
+                root.ActualThemeChanged += Root_ActualThemeChanged;
+                _themeHooked = true;
+            }
+
+            if (themeSelected == 0)
+            {
+                root.RequestedTheme = ElementTheme.Default;
+            }
+            else if (themeSelected == 1)
+            {
+                root.RequestedTheme = ElementTheme.Light;
+            }
+            else
+            {
+                root.RequestedTheme = ElementTheme.Dark;
+            }
+
+            ApplyTitleBarTheme(root);
+        }
+
+        private void Root_ActualThemeChanged(FrameworkElement sender, object args)
+        {
+            // 跟随系统时，系统深浅色切换后同步标题栏按钮颜色
+            if (ThemeSelected == 0)
+            {
+                ApplyTitleBarTheme(sender);
+            }
+        }
+
+        private void ApplyTitleBarTheme(FrameworkElement root)
+        {
+            ApplicationViewTitleBar TitleBar = ApplicationView.GetForCurrentView().TitleBar;
+            TitleBar.ButtonBackgroundColor = Colors.Transparent;
+            TitleBar.ButtonInactiveBackgroundColor = Colors.Transparent;
+
+            bool isLight = root.ActualTheme != ElementTheme.Dark;
+            if (ThemeSelected == 1) isLight = true;
+            else if (ThemeSelected == 2) isLight = false;
+
+            if (isLight)
+            {
+                TitleBar.ButtonForegroundColor = Colors.Black;
+                TitleBar.ButtonHoverForegroundColor = Colors.Black;
+                TitleBar.ButtonPressedForegroundColor = Colors.Black;
+                TitleBar.ButtonInactiveForegroundColor = Colors.Gray;
+                TitleBar.ButtonHoverBackgroundColor = Colors.White;
+                TitleBar.ButtonPressedBackgroundColor = Colors.LightGray;
+            }
+            else
+            {
+                TitleBar.ButtonForegroundColor = Colors.White;
+                TitleBar.ButtonHoverForegroundColor = Colors.White;
+                TitleBar.ButtonPressedForegroundColor = Colors.White;
+                TitleBar.ButtonInactiveForegroundColor = Colors.DarkGray;
+                TitleBar.ButtonHoverBackgroundColor = Colors.Black;
+                TitleBar.ButtonPressedBackgroundColor = Colors.Gray;
             }
         }
 

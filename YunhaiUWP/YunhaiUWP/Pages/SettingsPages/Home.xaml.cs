@@ -88,5 +88,11 @@ namespace YunhaiUWP.Pages.SettingsPages
             Frame.Navigate(typeof(About), null, new SlideNavigationTransitionInfo() { Effect = SlideNavigationTransitionEffect.FromRight });
 
         }
+
+        private void Button_GoToAppearance_Click(object sender, RoutedEventArgs e)
+        {
+            Frame.Navigate(typeof(Appearance), null, new SlideNavigationTransitionInfo() { Effect = SlideNavigationTransitionEffect.FromRight });
+
+        }
     }
 }

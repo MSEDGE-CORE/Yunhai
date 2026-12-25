@@ -10,7 +10,7 @@
   <Identity
     Name="5cb823fc-cbd4-4234-828b-ef39de1b6dd3"
     Publisher="CN=MSEDGE"
-    Version="1.0.5.0" />
+    Version="1.0.6.0" />
 
   <mp:PhoneIdentity PhoneProductId="5cb823fc-cbd4-4234-828b-ef39de1b6dd3" PhonePublisherId="00000000-0000-0000-0000-000000000000"/>
 
@@ -33,7 +33,7 @@
       Executable="$targetnametoken$.exe"
       EntryPoint="YunhaiUWP.Package.App" uap18:RuntimeBehavior="windowsApp">
       <uap:VisualElements
-        DisplayName="YunhaiUWP.Package"
+        DisplayName="云海"
         Square150x150Logo="Assets\Square150x150Logo.png"
         Square44x44Logo="Assets\Square44x44Logo.png"
         Description="YunhaiUWP.Package"

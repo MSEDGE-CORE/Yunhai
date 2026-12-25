@@ -97,18 +97,18 @@
                                                        IsTextSelectionEnabled="True" Margin="12,8,12,8">
                                                         <TextBlock.ContextFlyout>
                                                             <MenuFlyout>
+                                                                <MenuFlyoutItem Text="复制" Icon="Copy" Click="MenuFlyout_Copy_Click" Tag="{x:Bind MessageId}">
+                                                                </MenuFlyoutItem>
                                                                 <MenuFlyoutItem Text="选择" FontFamily="HarmonyOS Sans SC">
                                                                     <MenuFlyoutItem.Icon>
                                                                         <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE762;"/>
                                                                     </MenuFlyoutItem.Icon>
                                                                 </MenuFlyoutItem>
-                                                                <MenuFlyoutItem Text="复制" Icon="Copy" Click="MenuFlyout_Copy_Click" Tag="{x:Bind MessageId}">
-                                                                </MenuFlyoutItem>
 
                                                                 <MenuFlyoutItem Text="引用" Click="MenuFlyout_Quote_Click" Tag="{x:Bind MessageId}">
 
                                                                     <MenuFlyoutItem.Icon>
-                                                                        <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE72A;" />
+                                                                        <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE97A;" />
                                                                     </MenuFlyoutItem.Icon>
                                                                 </MenuFlyoutItem>
 
@@ -143,18 +143,18 @@
                                                     <Button VerticalAlignment="Stretch" Opacity="0.3" CanDrag="True" Tag="{x:Bind MessageId}" DragStarting="Bubble_DragStarting" HorizontalAlignment="Stretch" Background="Transparent" BorderBrush="Transparent" BorderThickness="0" CornerRadius="8">
                                                         <Button.ContextFlyout>
                                                             <MenuFlyout>
+                                                                <MenuFlyoutItem Text="复制" FontFamily="HarmonyOS Sans SC" Icon="Copy" Click="MenuFlyout_Copy_Click" Tag="{x:Bind MessageId}">
+                                                                </MenuFlyoutItem>
                                                                 <MenuFlyoutItem Text="选择" FontFamily="HarmonyOS Sans SC">
                                                                     <MenuFlyoutItem.Icon>
                                                                         <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE762;"/>
                                                                     </MenuFlyoutItem.Icon>
                                                                 </MenuFlyoutItem>
-                                                                <MenuFlyoutItem Text="复制" FontFamily="HarmonyOS Sans SC" Icon="Copy" Click="MenuFlyout_Copy_Click" Tag="{x:Bind MessageId}">
-                                                                </MenuFlyoutItem>
 
                                                                 <MenuFlyoutItem Text="引用" FontFamily="HarmonyOS Sans SC" Click="MenuFlyout_Quote_Click" Tag="{x:Bind MessageId}">
 
                                                                     <MenuFlyoutItem.Icon>
-                                                                        <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE72A;" />
+                                                                        <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE97A;" />
                                                                     </MenuFlyoutItem.Icon>
                                                                 </MenuFlyoutItem>
 
@@ -243,18 +243,18 @@
                                                                     </MenuFlyoutItem.Icon>
                                                                 </MenuFlyoutItem>
                                                                 <MenuFlyoutSeparator/>
+                                                                <MenuFlyoutItem Text="复制" FontFamily="HarmonyOS Sans SC" Icon="Copy" Click="MenuFlyout_Copy_Click" Tag="{x:Bind MessageId}">
+                                                                </MenuFlyoutItem>
                                                                 <MenuFlyoutItem Text="选择" FontFamily="HarmonyOS Sans SC">
                                                                     <MenuFlyoutItem.Icon>
                                                                         <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE762;"/>
                                                                     </MenuFlyoutItem.Icon>
                                                                 </MenuFlyoutItem>
-                                                                <MenuFlyoutItem Text="复制" FontFamily="HarmonyOS Sans SC" Icon="Copy" Click="MenuFlyout_Copy_Click" Tag="{x:Bind MessageId}">
-                                                                </MenuFlyoutItem>
 
                                                                 <MenuFlyoutItem Text="引用" FontFamily="HarmonyOS Sans SC" Click="MenuFlyout_Quote_Click" Tag="{x:Bind MessageId}">
 
                                                                     <MenuFlyoutItem.Icon>
-                                                                        <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE72A;" />
+                                                                        <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE97A;" />
                                                                     </MenuFlyoutItem.Icon>
                                                                 </MenuFlyoutItem>
 
@@ -283,7 +283,7 @@
         MaxWidth="360"
         Margin="0,0,0,4"
 HorizontalAlignment="Right" Visibility="{x:Bind ShowQuote, Converter={StaticResource BoolToVis}, Mode=OneWay}">
-                                                <Grid CornerRadius="8"  HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="{ThemeResource SmokeFillColorDefaultBrush}" >
+                                        <Grid CornerRadius="8"  HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="{ThemeResource SurfaceStrokeColorFlyoutBrush}" >
                                                     <TextBlock Text="{x:Bind QuoteDisplayText, Mode=OneWay}"
                     FontSize="12" Margin="12,8,12,8"
                     TextWrapping="NoWrap"
@@ -402,18 +402,18 @@ HorizontalAlignment="Right" Visibility="{x:Bind ShowQuote, Converter={StaticReso
 
                                                 <TextBlock.ContextFlyout>
                                                     <MenuFlyout>
+                                                        <MenuFlyoutItem Text="复制" FontFamily="HarmonyOS Sans SC" Icon="Copy" Click="MenuFlyout_Copy_Click" Tag="{x:Bind MessageId}">
+                                                        </MenuFlyoutItem>
                                                         <MenuFlyoutItem Text="选择" FontFamily="HarmonyOS Sans SC">
                                                             <MenuFlyoutItem.Icon>
                                                                 <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE762;"/>
                                                             </MenuFlyoutItem.Icon>
                                                         </MenuFlyoutItem>
-                                                        <MenuFlyoutItem Text="复制" FontFamily="HarmonyOS Sans SC" Icon="Copy" Click="MenuFlyout_Copy_Click" Tag="{x:Bind MessageId}">
-                                                        </MenuFlyoutItem>
 
                                                         <MenuFlyoutItem Text="引用" FontFamily="HarmonyOS Sans SC" Click="MenuFlyout_Quote_Click" Tag="{x:Bind MessageId}">
 
                                                             <MenuFlyoutItem.Icon>
-                                                                <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE72A;" />
+                                                                <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE97A;" />
                                                             </MenuFlyoutItem.Icon>
                                                         </MenuFlyoutItem>
 
@@ -447,21 +447,22 @@ HorizontalAlignment="Right" Visibility="{x:Bind ShowQuote, Converter={StaticReso
                                             <Button VerticalAlignment="Stretch" Opacity="0.3" CanDrag="True" Tag="{x:Bind MessageId}" DragStarting="Bubble_DragStarting" HorizontalAlignment="Stretch" Background="Transparent" BorderBrush="Transparent" BorderThickness="0" CornerRadius="8">
                                                 <Button.ContextFlyout>
                                                     <MenuFlyout>
+                                                        <MenuFlyoutItem Text="复制" Icon="Copy" Click="MenuFlyout_Copy_Click" Tag="{x:Bind MessageId}">
+                                                        </MenuFlyoutItem>
                                                         <MenuFlyoutItem Text="选择" FontFamily="HarmonyOS Sans SC">
                                                             <MenuFlyoutItem.Icon>
                                                                 <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE762;"/>
                                                             </MenuFlyoutItem.Icon>
                                                         </MenuFlyoutItem>
-                                                        <MenuFlyoutItem Text="复制" Icon="Copy" Click="MenuFlyout_Copy_Click" Tag="{x:Bind MessageId}">
-                                                        </MenuFlyoutItem>
 
                                                         <MenuFlyoutItem Text="引用" Click="MenuFlyout_Quote_Click" Tag="{x:Bind MessageId}">
 
                                                             <MenuFlyoutItem.Icon>
-                                                                <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE72A;" />
+                                                                <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE97A;" />
                                                             </MenuFlyoutItem.Icon>
                                                         </MenuFlyoutItem>
 
+                                                        
                                                         <MenuFlyoutItem Text="撤回" Visibility="Collapsed" Click="MenuFlyout_RecallOther_Click" Tag="{x:Bind MessageId}">
 
                                                             <MenuFlyoutItem.Icon>
@@ -543,18 +544,18 @@ HorizontalAlignment="Right" Visibility="{x:Bind ShowQuote, Converter={StaticReso
                                                         <MenuFlyoutSeparator/>
 
 
+                                                        <MenuFlyoutItem Text="复制" FontFamily="HarmonyOS Sans SC" Icon="Copy" Click="MenuFlyout_Copy_Click" Tag="{x:Bind MessageId}">
+                                                        </MenuFlyoutItem>
                                                         <MenuFlyoutItem Text="选择" FontFamily="HarmonyOS Sans SC">
                                                             <MenuFlyoutItem.Icon>
                                                                 <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE762;"/>
                                                             </MenuFlyoutItem.Icon>
                                                         </MenuFlyoutItem>
-                                                        <MenuFlyoutItem Text="复制" FontFamily="HarmonyOS Sans SC" Icon="Copy" Click="MenuFlyout_Copy_Click" Tag="{x:Bind MessageId}">
-                                                        </MenuFlyoutItem>
 
                                                         <MenuFlyoutItem Text="引用" FontFamily="HarmonyOS Sans SC" Click="MenuFlyout_Quote_Click" Tag="{x:Bind MessageId}">
 
                                                             <MenuFlyoutItem.Icon>
-                                                                <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE72A;" />
+                                                                <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE97A;" />
                                                             </MenuFlyoutItem.Icon>
                                                         </MenuFlyoutItem>
 
@@ -583,7 +584,7 @@ HorizontalAlignment="Right" Visibility="{x:Bind ShowQuote, Converter={StaticReso
                                             MaxWidth="360"
                                             Margin="0,0,0,4"
                                     HorizontalAlignment="Left" Visibility="{x:Bind ShowQuote, Converter={StaticResource BoolToVis}, Mode=OneWay}">
-                                        <Grid CornerRadius="8"  HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="{ThemeResource SmokeFillColorDefaultBrush}" >
+                                        <Grid CornerRadius="8"  HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="{ThemeResource SurfaceStrokeColorFlyoutBrush}" >
                                             <TextBlock Text="{x:Bind QuoteDisplayText, Mode=OneWay}"
                                                         FontSize="12" Margin="12,8,12,8"
                                                         TextWrapping="NoWrap"
@@ -654,7 +655,7 @@ HorizontalAlignment="Right" Visibility="{x:Bind ShowQuote, Converter={StaticReso
         CornerRadius="8"
         Margin="4,0,4,4"
 HorizontalAlignment="Left" Visibility="Collapsed">
-                        <StackPanel Orientation="Horizontal" CornerRadius="8"  HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="{ThemeResource SmokeFillColorDefaultBrush}" >
+                        <StackPanel Orientation="Horizontal" CornerRadius="8"  HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="{ThemeResource SurfaceStrokeColorFlyoutBrush}" >
                             <TextBlock x:Name="TextBlock_InputQuoting" Text=""
                     FontSize="12" Margin="12,8,12,8" MaxWidth="240"
                     TextWrapping="NoWrap"
@@ -751,6 +752,14 @@ HorizontalAlignment="Left" Visibility="Collapsed">
                                     <MenuFlyoutItem.Icon>
                                         <FontIcon FontFamily="Segoe Fluent Icons"
                                                   Glyph="&#xE74A;"/>
+                                    </MenuFlyoutItem.Icon>
+                                </MenuFlyoutItem>
+                                <MenuFlyoutItem Text="发送"
+                                                Name="Button_SendMessage2"
+                Click="Button_SendMessage2_Click">
+                                    <MenuFlyoutItem.Icon>
+                                        <FontIcon FontFamily="Segoe Fluent Icons"
+                  Glyph="&#xE724;"/>
                                     </MenuFlyoutItem.Icon>
                                 </MenuFlyoutItem>
                             </MenuFlyout>

@@ -394,7 +394,8 @@ namespace YunhaiUWP
             return await ApplicationData.Current.LocalFolder.CreateFolderAsync(uid, CreationCollisionOption.OpenIfExists);
         }
 
-        private static async Task<StorageFolder> GetDownloadsFolderAsync()
+        /// <summary>获取当前账号的文件 Downloads 目录（LocalFolder/{UserId}/Downloads），不存在则创建。</summary>
+        public static async Task<StorageFolder> GetDownloadsFolderAsync()
         {
             var root = await GetUserRootFolderAsync();
             if (root == null) return null;

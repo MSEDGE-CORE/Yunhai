@@ -9,6 +9,7 @@ using System.Runtime.InteropServices.WindowsRuntime;
 using System.Text.Json;
 using System.Threading.Tasks;
 using Windows.ApplicationModel.DataTransfer;
+using Windows.Graphics.Imaging;
 using Windows.Storage;
 using Windows.Storage.Pickers;
 using Windows.Storage.Streams;
@@ -1668,7 +1669,25 @@ namespace YunhaiUWP.Pages
 
         private void TextBox_InputMessage_KeyDown(object sender, KeyRoutedEventArgs e)
         {
-            
+            if (e.Key == Windows.System.VirtualKey.V)
+            {
+                var ctrlForPaste = Window.Current.CoreWindow.GetKeyState(Windows.System.VirtualKey.Control).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
+                if (ctrlForPaste)
+                {
+                    DataPackageView view = null;
+                    try { view = Clipboard.GetContent(); } catch { }
+                    bool hasFiles = view?.Contains(StandardDataFormats.StorageItems) ?? false;
+                    bool hasBitmap = view?.Contains(StandardDataFormats.Bitmap) ?? false;
+                    // 剪贴板是文件或图片时拦截默认粘贴转去暂存；纯文本不置 Handled，走原生粘贴
+                    if (hasFiles || hasBitmap)
+                    {
+                        e.Handled = true;
+                        _ = PasteClipboardToStagingAsync(view, hasFiles, hasBitmap);
+                        return;
+                    }
+                }
+            }
+
             if (e.Key == Windows.System.VirtualKey.Enter)
             {
                 var ControlDown = Window.Current.CoreWindow.GetKeyState(Windows.System.VirtualKey.Control).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
@@ -1690,6 +1709,84 @@ namespace YunhaiUWP.Pages
                     e.Handled = true;
                     _ = FlushAndSendAsync();
                 }
+            }
+        }
+
+        // Ctrl+V 剪贴板图片/文件暂存：StorageItems 优先，其次 Bitmap；位图落盘为 Downloads 下 PNG 文件后走现有暂存链路
+        private async Task PasteClipboardToStagingAsync(DataPackageView view, bool hasFiles, bool hasBitmap)
+        {
+            try
+            {
+                bool stagedAny = false;
+                if (hasFiles)
+                {
+                    try
+                    {
+                        var items = await view.GetStorageItemsAsync();
+                        foreach (var item in items ?? Array.Empty<IStorageItem>())
+                        {
+                            if (item is StorageFile file)
+                            {
+                                try
+                                {
+                                    var staged = await BuildStagedFileItemAsync(file, IsPhotoFile(file) ? "Photo" : "File");
+                                    if (staged != null) { AddToStagedArea(staged); stagedAny = true; }
+                                }
+                                catch (Exception exFile) { Debug.WriteLine("Paste stage file error: " + exFile); }
+                            }
+                        }
+                    }
+                    catch (Exception exItems) { Debug.WriteLine("Paste GetStorageItems error: " + exItems); }
+                }
+
+                // 剪贴板只有位图，或文件列表里没有可暂存的 StorageFile 时，尝试按位图处理
+                if (hasBitmap && (!hasFiles || !stagedAny))
+                {
+                    try
+                    {
+                        var bitmapRef = await view.GetBitmapAsync();
+                        if (bitmapRef != null)
+                        {
+                            var folder = await CloudFileService.GetDownloadsFolderAsync();
+                            if (folder == null)
+                                folder = await ApplicationData.Current.LocalFolder.CreateFolderAsync("Downloads", CreationCollisionOption.OpenIfExists);
+                            string fileName = $"Pasted_{DateTime.Now:yyyyMMdd_HHmmss}.png";
+                            var file = await folder.CreateFileAsync(fileName, CreationCollisionOption.GenerateUniqueName);
+                            try
+                            {
+                                using (var input = await bitmapRef.OpenReadAsync())
+                                {
+                                    var decoder = await BitmapDecoder.CreateAsync(input);
+                                    using (var softwareBitmap = await decoder.GetSoftwareBitmapAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied))
+                                    using (var output = await file.OpenAsync(FileAccessMode.ReadWrite))
+                                    {
+                                        var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, output);
+                                        encoder.SetSoftwareBitmap(softwareBitmap);
+                                        await encoder.FlushAsync();
+                                    }
+                                }
+
+                                var staged = await BuildStagedFileItemAsync(file, "Photo");
+                                if (staged != null)
+                                {
+                                    AddToStagedArea(staged);
+                                    stagedAny = true;
+                                }
+                            }
+                            catch
+                            {
+                                // 编码或暂存失败时清理刚创建的空文件，避免 Downloads 留下垃圾
+                                try { await file.DeleteAsync(StorageDeleteOption.PermanentDelete); } catch { }
+                                throw;
+                            }
+                        }
+                    }
+                    catch (Exception exBitmap) { Debug.WriteLine("Paste bitmap error: " + exBitmap); }
+                }
+            }
+            finally
+            {
+                TextBox_InputMessage.Focus(FocusState.Programmatic);
             }
         }
 
@@ -1785,6 +1882,11 @@ namespace YunhaiUWP.Pages
         {
             TextBox_InputMessage.Text += "\n";
             TextBox_InputMessage.Select(TextBox_InputMessage.Text.Length, 0);
+        }
+
+        private async void Button_SendMessage2_Click(object sender, RoutedEventArgs e)
+        {
+            await FlushAndSendAsync();
         }
     }
 
