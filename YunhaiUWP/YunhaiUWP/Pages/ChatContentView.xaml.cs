@@ -131,6 +131,26 @@ namespace YunhaiUWP.Pages
             return _messages.Count;
         }
 
+        /// <summary>仅对新 item 做插入定位：正式区 [0, GetNormalInsertIndex()) 内按 MessageSentUtc 稳定升序插入，已有项不动。</summary>
+        private void InsertNormalMessageSorted(Class_ChatMessage msg)
+        {
+            if (msg == null) return;
+            int end = GetNormalInsertIndex();
+            int insertIdx = end;
+            for (int i = 0; i < end; i++)
+            {
+                var cur = _messages[i];
+                if (cur == null || cur.IsSpacer) continue;
+                // 严格大于：同秒消息排在已有同秒消息之后，保持到达先后稳定
+                if (cur.MessageSentUtc > msg.MessageSentUtc)
+                {
+                    insertIdx = i;
+                    break;
+                }
+            }
+            _messages.Insert(insertIdx, msg);
+        }
+
         private int GetSpacerInsertIndex()
         {
             int idx = _messages.IndexOf(_spacerItem);
@@ -165,16 +185,33 @@ namespace YunhaiUWP.Pages
         {
             if (newMsgs == null || newMsgs.Count == 0) return;
 
+            BuildUserNameCache();
+            BuildUserImageCache();
             ApplyNickNamesFromMessages(newMsgs);
+
+            // 先建一次索引，避免全量历史/大批消息逐条 FirstOrDefault 造成 O(N*M)
+            var byId = new Dictionary<string, Class_ChatMessage>(StringComparer.OrdinalIgnoreCase);
+            foreach (var m in _messages)
+            {
+                if (m == null || m.IsStaged || m.IsSpacer || string.IsNullOrEmpty(m.MessageId)) continue;
+                if (!byId.ContainsKey(m.MessageId)) byId[m.MessageId] = m;
+            }
 
             foreach (var msg in newMsgs)
             {
-                if (msg.MessageStatus == "deleted") continue;
+                if (msg == null || msg.MessageStatus == "deleted") continue;
                 if (_locallyDeletedIds.Contains(msg.MessageId ?? "")) continue;
-                var existing = _messages.FirstOrDefault(m => !m.IsStaged && string.Equals(m.MessageId, msg.MessageId, StringComparison.OrdinalIgnoreCase));
+
+                Class_ChatMessage existing = null;
+                if (!string.IsNullOrEmpty(msg.MessageId))
+                    byId.TryGetValue(msg.MessageId, out existing);
+                else
+                    existing = _messages.FirstOrDefault(m => ReferenceEquals(m, msg) || (!m.IsStaged && string.Equals(m.MessageId, msg.MessageId, StringComparison.OrdinalIgnoreCase)));
+
                 if (existing != null && existing.MessageStatus == "deleted") continue;
                 if (existing != null)
                 {
+                    // 已有项只原位更新状态与内容，不改 MessageSentUtc、不移动位置
                     existing.MessageStatus = msg.MessageStatus;
                     existing.ReadMembers = msg.ReadMembers;
                     existing.MessageContentJson = msg.MessageContentJson;
@@ -184,8 +221,11 @@ namespace YunhaiUWP.Pages
                 }
                 else
                 {
+                    msg.IsFailedHint = false;
                     UpdateMessageDisplay(msg);
-                    _messages.Insert(GetNormalInsertIndex(), msg);
+                    InsertNormalMessageSorted(msg);
+                    if (!string.IsNullOrEmpty(msg.MessageId) && !byId.ContainsKey(msg.MessageId))
+                        byId[msg.MessageId] = msg;
                 }
             }
 
@@ -258,6 +298,7 @@ namespace YunhaiUWP.Pages
             {
                 SideView.Attach(SideViewHost);
                 RefreshMessageTimesAndAvatars();
+                UpdateBottomStateFromScroll(FindScrollViewer(ChatContent_ListView), checkRead: false);
                 _ = MarkVisibleMessagesAsReadAsync();
             }
 
@@ -657,7 +698,7 @@ namespace YunhaiUWP.Pages
         private async Task MarkVisibleMessagesAsReadAsync()
         {
             if (_isMarkingRead) return;
-            if (!_isActive || ((FindScrollViewer(ChatContent_ListView) != null && FindScrollViewer(ChatContent_ListView).VerticalOffset <= FindScrollViewer(ChatContent_ListView).ScrollableHeight - 320))) return;
+            if (!_isActive || ((FindScrollViewer(ChatContent_ListView) != null && FindScrollViewer(ChatContent_ListView).VerticalOffset <= FindScrollViewer(ChatContent_ListView).ScrollableHeight - 160))) return;
             var unreadMsgs = _messages.Where(m => IsMessageUnreadForMe(m) && !_readMessageIds.Contains(m.MessageId)).ToList();
             if (unreadMsgs.Count == 0) return;
 
@@ -668,6 +709,7 @@ namespace YunhaiUWP.Pages
             var server = GetServerUrl();
             if (server == null) return;
 
+            bool madeProgress = false;
             _isMarkingRead = true;
             try
             {
@@ -744,10 +786,22 @@ namespace YunhaiUWP.Pages
                     }
                     catch (Exception ex) { Debug.WriteLine("MarkVisibleMessagesAsRead save error: " + ex); }
                 }
+                madeProgress = succeededIds.Count > 0;
             }
             finally
             {
                 _isMarkingRead = false;
+            }
+
+            // 请求期间被 _isMarkingRead 挡住的新未读：仅在确有成功推进时补一轮，避免接口持续失败时死循环
+            if (madeProgress && _isActive)
+            {
+                var sv = FindScrollViewer(ChatContent_ListView);
+                if (sv != null && sv.VerticalOffset > sv.ScrollableHeight - 160 &&
+                    _messages.Any(m => IsMessageUnreadForMe(m) && !_readMessageIds.Contains(m.MessageId)))
+                {
+                    _ = MarkVisibleMessagesAsReadAsync();
+                }
             }
         }
 
@@ -951,8 +1005,8 @@ namespace YunhaiUWP.Pages
         {
             var msgId = (sender as FrameworkElement)?.Tag as string;
             var msg = FindMessageById(msgId);
-            // 暂存消息尚未生成服务端 MessageId，不可作为被引用目标
-            if (msg == null || msg.IsSpacer || msg.IsFailedHint || msg.IsStaged || string.IsNullOrEmpty(msg.MessageId)) return;
+            // 暂存/失败消息尚未在服务端生成有效消息，不可作为被引用目标
+            if (msg == null || msg.IsSpacer || msg.IsFailedHint || msg.IsFailed || msg.IsStaged || string.IsNullOrEmpty(msg.MessageId)) return;
 
             _quoteTargetMessageId = msg.MessageId;
             UpdateInputQuoteBar();
@@ -1253,24 +1307,7 @@ namespace YunhaiUWP.Pages
                 MessageStatus = success ? "sent" : "failed"
             };
             UpdateMessageDisplay(msg);
-            _messages.Insert(GetNormalInsertIndex(), msg);
-            if (!success)
-            {
-                var hint = new Class_ChatMessage
-                {
-                    MessageId = "__failed__" + optimisticId,
-                    MessageSentUtc = optimisticUtc,
-                    FromUserId = _currentUserId,
-                    ToChatGroupId = thisChatId,
-                    MessageType = "Tickle",
-                    MessageContentJson = "",
-                    MessageStatus = "failed",
-                    IsFailedHint = true
-                };
-                var hintIdx = _messages.IndexOf(msg);
-                if (hintIdx >= 0) _messages.Insert(hintIdx + 1, hint);
-                else _messages.Insert(GetNormalInsertIndex(), hint);
-            }
+            InsertNormalMessageSorted(msg);
             RefreshMessageTimesAndAvatars();
             RequestScrollToBottom(smooth: true);
         }
@@ -1466,10 +1503,10 @@ namespace YunhaiUWP.Pages
             var localFile = item.StagedLocalFile;
             item.StagedLocalFile = null;
 
-            // 若该项原本作为暂存项在列表中，先从原位置移除再插入正式区，避免同一引用重复出现在列表里
+            // 若该项原本作为暂存项在列表中，先从原位置移除再按时间插入正式区，避免同一引用重复出现在列表里
             _messages.Remove(item);
             UpdateMessageDisplay(item);
-            _messages.Insert(GetNormalInsertIndex(), item);
+            InsertNormalMessageSorted(item);
             RefreshMessageTimesAndAvatars();
             // 乐观消息插入后只发一次平滑到底请求（与底栏高度变化的请求同帧合并），遵循 _isNearBottom 且不做 Leading 强拉
             RequestScrollToBottom(smooth: true);
@@ -1602,28 +1639,15 @@ namespace YunhaiUWP.Pages
             TextBox_InputMessage.Focus(FocusState.Programmatic);
         }
 
+        /// <summary>失败提示合并到原消息气泡 item：不再插入独立 hint 行，由气泡下方 IsFailed 红字显示「发送失败」。</summary>
         private void AddFailedHint(Class_ChatMessage optimisticMsg)
         {
             if (optimisticMsg == null) return;
+            optimisticMsg.IsFailedHint = false;
             optimisticMsg.MessageStatus = "failed";
-            string hintId = "__failed__" + optimisticMsg.MessageId;
-            if (!_messages.Any(m => m.IsFailedHint && string.Equals(m.MessageId, hintId, StringComparison.OrdinalIgnoreCase)))
-            {
-                var hint = new Class_ChatMessage
-                {
-                    MessageId = hintId,
-                    MessageSentUtc = optimisticMsg.MessageSentUtc,
-                    FromUserId = _currentUserId,
-                    ToChatGroupId = thisChatId,
-                    MessageType = optimisticMsg.MessageType,
-                    MessageContentJson = "",
-                    MessageStatus = "failed",
-                    IsFailedHint = true
-                };
-                var hintIdx = _messages.IndexOf(optimisticMsg);
-                if (hintIdx >= 0) _messages.Insert(hintIdx + 1, hint);
-                else _messages.Insert(GetNormalInsertIndex(), hint);
-            }
+            if (!_messages.Contains(optimisticMsg))
+                InsertNormalMessageSorted(optimisticMsg);
+            UpdateMessageDisplay(optimisticMsg);
             RefreshMessageTimesAndAvatars();
             RequestScrollToBottom(smooth: true);
         }
@@ -1883,9 +1907,18 @@ namespace YunhaiUWP.Pages
 
         private void ScrollViewer_ViewChanged(object sender, ScrollViewerViewChangedEventArgs e)
         {
-            var sv = sender as ScrollViewer;
+            UpdateBottomStateFromScroll(sender as ScrollViewer);
+        }
+
+        /// <summary>统一按离底 160px 阈值维护贴底状态、回底按钮显隐与标已读：&gt;= max-160 贴底（藏按钮并标已读），&lt; max-160 显示按钮。</summary>
+        private void UpdateBottomStateFromScroll(ScrollViewer sv, bool checkRead = true)
+        {
             if (sv == null) return;
             _isNearBottom = sv.VerticalOffset >= sv.ScrollableHeight - 160;
+            if (ToBottomButton != null)
+                ToBottomButton.Visibility = _isNearBottom ? Visibility.Collapsed : Visibility.Visible;
+            if (checkRead && _isNearBottom)
+                _ = MarkVisibleMessagesAsReadAsync();
         }
 
         private static ScrollViewer FindScrollViewer(DependencyObject parent)
@@ -1951,6 +1984,7 @@ namespace YunhaiUWP.Pages
             {
                 scrollViewer.ViewChanged -= ScrollViewer_ViewChanged;
                 scrollViewer.ViewChanged += ScrollViewer_ViewChanged;
+                UpdateBottomStateFromScroll(scrollViewer, checkRead: false);
             }
         }
 
@@ -1968,6 +2002,24 @@ namespace YunhaiUWP.Pages
         private async void Button_SendMessage2_Click(object sender, RoutedEventArgs e)
         {
             await FlushAndSendAsync();
+        }
+
+        private void ToBottomButton_Click(object sender, RoutedEventArgs e)
+        {
+            ToBottomButton.Visibility = Visibility.Collapsed;
+            ScrollToBottomSmooth();
+            _ = MarkReadAfterBottomClickAsync();
+        }
+
+        private async Task MarkReadAfterBottomClickAsync()
+        {
+            try
+            {
+                // 平滑回底过程中 ViewChanged 会自动藏按钮并标已读；这里兜底一次动画结束后的位置同步与标已读
+                await Task.Delay(600);
+                UpdateBottomStateFromScroll(FindScrollViewer(ChatContent_ListView));
+            }
+            catch { }
         }
     }
 

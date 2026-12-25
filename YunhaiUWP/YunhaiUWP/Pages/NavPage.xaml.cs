@@ -2125,6 +2125,24 @@ namespace YunhaiUWP.Pages
                     RebuildChatListPreviewFromCache(groupId);
                     chatItem.UnreadMsgCount = ComputeUnreadCountFromCache(groupId, app.CurrentUserInfo?.UserId ?? "");
                     SortChatListByRecentUtc(app.ChatList);
+
+                    // 把合并后的缓存快照推给已打开的会话页面：走 OnNewMessagesReceived 去重并按位插入，不再靠重进 Clear 重建
+                    // 过滤 deleted 墓碑与本机已删 ID，防止纯客户端删除的消息被服务端历史复活
+                    if (app.BkgChatList != null && snapshot.Count > 0)
+                    {
+                        var toPush = snapshot
+                            .Where(m => m != null && !string.IsNullOrEmpty(m.MessageId) && m.MessageStatus != "deleted" && !IsMessageLocallyDeleted(groupId, m.MessageId))
+                            .ToList();
+                        if (toPush.Count > 0)
+                        {
+                            foreach (var bkg in app.BkgChatList)
+                            {
+                                var chatView = bkg.frame?.Content as ChatContentView;
+                                if (chatView == null || bkg.ChatId != groupId || chatView.thisChatId != groupId) continue;
+                                chatView.OnNewMessagesReceived(toPush);
+                            }
+                        }
+                    }
                 });
 
                 if (!string.IsNullOrEmpty(userId))
@@ -3182,10 +3200,22 @@ namespace YunhaiUWP.Pages
                             ContentContainer.Children.Add(OnBkgChatItem.frame);
                         }
                         var existingChatView = OnBkgChatItem.frame.Content as ChatContentView;
-                        if (existingChatView != null && _cachedMessagesPerGroup.ContainsKey(str))
-                            existingChatView.LoadInitialMessages(_cachedMessagesPerGroup[str]);
-                        else if (existingChatView != null)
-                            existingChatView.RefreshChatContent();
+                        if (existingChatView != null)
+                        {
+                            // 重进不重建 list（不 Clear）：保留上传中气泡、失败气泡、滚动位置；把缓存快照增量合并补齐并刷新显示
+                            List<Class_ChatMessage> cachedSnapshot;
+                            lock (_cachedMessagesPerGroup)
+                            {
+                                cachedSnapshot = _cachedMessagesPerGroup.TryGetValue(str, out var c) && c != null
+                                    ? c.Where(m => m != null && !string.IsNullOrEmpty(m.MessageId) && m.MessageStatus != "deleted" && !IsMessageLocallyDeleted(str, m.MessageId)).ToList()
+                                    : new List<Class_ChatMessage>();
+                            }
+                            if (cachedSnapshot.Count > 0)
+                                existingChatView.OnNewMessagesReceived(cachedSnapshot);
+                            else
+                                existingChatView.RefreshChatContent();
+                            existingChatView.RefreshHeader();
+                        }
                         existingChatView?.SetActive(true);
                         //Trace.WriteLine((ContentContainer.Children.Count(), (Application.Current as App).BkgChatList.Count()));
 

@@ -65,14 +65,7 @@
                         <!-- Spacer: 底部常驻项，用于抬高底部内容 -->
                         <Grid Height="{x:Bind SpacerHeight, Mode=OneWay}" Visibility="{x:Bind IsSpacer, Converter={StaticResource BoolToVis}, Mode=OneWay}" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" />
 
-                        <TextBlock Text="发送失败"
-                                   FontSize="12"
-                                   Foreground="{ThemeResource SystemFillColorCriticalBrush}"
-                                   HorizontalAlignment="Right"
-                                   Margin="0,0,52,10"
-                                   FontFamily="HarmonyOS Sans SC"
-                                   Visibility="{x:Bind IsFailedHint, Converter={StaticResource BoolToVis}, Mode=OneWay}"/>
-                       
+                        
                                 <!-- 右侧 此用户 /-->
                                 <StackPanel HorizontalAlignment="Stretch"
                                     Visibility="{x:Bind ShowSelfBubble, Converter={StaticResource BoolToVis}, Mode=OneWay}"
@@ -333,6 +326,13 @@ HorizontalAlignment="Right" Visibility="{x:Bind ShowQuote, Converter={StaticReso
                                             </Grid>
                                         </StackPanel>
                                     </Grid>
+                                    <TextBlock Text="发送失败"
+                                               FontSize="12"
+                                               Foreground="{ThemeResource SystemFillColorCriticalBrush}"
+                                               HorizontalAlignment="Right"
+                                               Margin="0,0,52,0"
+                                               FontFamily="HarmonyOS Sans SC"
+                                               Visibility="{x:Bind IsFailed, Converter={StaticResource BoolToVis}, Mode=OneWay}"/>
                                     <TextBlock Text="{x:Bind DisplayTime, Mode=OneWay}"
                                         FontSize="12"
                                         Opacity="0.5"
@@ -340,7 +340,9 @@ HorizontalAlignment="Right" Visibility="{x:Bind ShowQuote, Converter={StaticReso
                                         Margin="0,0,52,10"
                                         FontFamily="HarmonyOS Sans SC"
                                         Visibility="{x:Bind ShowTime, Converter={StaticResource BoolToVis}, Mode=OneWay}" />
-                                </StackPanel>
+                           
+
+                        </StackPanel>
 
                                 <!-- 左侧 对方 /-->
                         <StackPanel HorizontalAlignment="Stretch"
@@ -792,6 +794,21 @@ HorizontalAlignment="Left" Visibility="Collapsed">
                   Margin="4,0,4,6">
                 <CommandBar DefaultLabelPosition="Collapsed"
                             IsOpen="False">
+                    <AppBarButton Name="ToBottomButton"
+              Visibility="Collapsed"
+              Click="ToBottomButton_Click"
+              Width="44"
+              LabelPosition="Collapsed"
+              Background="Transparent"
+              BorderBrush="Transparent"
+              HorizontalAlignment="Right">
+                        <FontIcon FontFamily="Segoe Fluent Icons"
+              Glyph="&#xE74B;"
+              FontSize="20"
+              Margin="0,0,0,0"
+              HorizontalAlignment="Center"
+              VerticalAlignment="Center"/>
+                    </AppBarButton>
                     <AppBarButton Name="MoreButton"
                                   Visibility="Visible"
                                   Click="MoreButton_Click"
