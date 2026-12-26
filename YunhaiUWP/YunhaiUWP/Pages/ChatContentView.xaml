@@ -9,7 +9,7 @@
     mc:Ignorable="d"
     xmlns:muxc="using:Microsoft.UI.Xaml.Controls"
     xmlns:fs="using:YunhaiUWP.FluentSheet"
-    SizeChanged="Page_SizeChanged">
+    SizeChanged="Page_SizeChanged" >
 
     <Page.Resources>
         <pages:BoolToVisibilityConverter x:Key="BoolToVis"/>
@@ -487,10 +487,16 @@ HorizontalAlignment="Right" Visibility="{x:Bind ShowQuote, Converter={StaticReso
                                         <Grid VerticalAlignment="Stretch" HorizontalAlignment="Stretch" Visibility="{x:Bind IsFileType, Converter={StaticResource BoolToVis}, Mode=OneWay}" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
                                             <Grid Margin="16,16,16,16">
 
-                                                <StackPanel Orientation="Vertical" Margin="0,0,48,0" MaxWidth="180">
+                                                <StackPanel Orientation="Vertical" VerticalAlignment="Top" Margin="0,0,0,0" MaxWidth="220">
                                                     <TextBlock FontFamily="HarmonyOS Sans SC" Text="{x:Bind FileName, Mode=OneWay}" FontSize="16" TextTrimming="CharacterEllipsis"/>
                                                     <Grid Height="4"/>
-                                                    <TextBlock FontFamily="HarmonyOS Sans SC" Text="{x:Bind FileSizeText, Mode=OneWay}" FontSize="12" Opacity="0.5"/>
+                                                    <StackPanel Orientation="Horizontal"  MaxWidth="220">
+                                                        <TextBlock FontFamily="HarmonyOS Sans SC" Text="{x:Bind FileTypeText, Mode=OneWay}"  MaxWidth="110" FontSize="12" Opacity="0.5"/>
+                                                        <Grid Height="4" Width="8"/>
+                                                        <TextBlock FontFamily="HarmonyOS Sans SC" Text="{x:Bind FileSizeText, Mode=OneWay}"  MaxWidth="110" FontSize="12" Opacity="0.5"/>
+
+                                                    </StackPanel>
+
                                                 </StackPanel>
                                                 <ProgressBar Minimum="0" Maximum="100" VerticalAlignment="Bottom" Value="{x:Bind TransferProgress, Mode=OneWay}" Visibility="{x:Bind IsBusy, Converter={StaticResource BoolToVis}, Mode=OneWay}" Margin="-4,0,-4,-6"  Height="4"/>
 

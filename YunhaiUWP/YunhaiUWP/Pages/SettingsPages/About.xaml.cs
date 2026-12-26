@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices.WindowsRuntime;
@@ -180,7 +181,7 @@ namespace YunhaiUWP.Pages.SettingsPages
 
             if (state == UpdateService.UpdateState.Idle)
             {
-                if (stateChanged) HideUpdateLogStory.Begin();
+                if (stateChanged && HideUpdateLogStory.GetCurrentState() != ClockState.Active) HideUpdateLogStory.Begin();
 
                 // 已检查且确认无更新时给出提示；未检查时保持空
                 if (status.Result != null && !status.Result.NewVerAvailable)
@@ -206,7 +207,7 @@ namespace YunhaiUWP.Pages.SettingsPages
             }
             else if (state == UpdateService.UpdateState.Found)
             {
-                if (stateChanged) ShowUpdateLogStory.Begin();
+                if (stateChanged && ShowUpdateLogStory.GetCurrentState() != ClockState.Active) ShowUpdateLogStory.Begin();
                 TextFoundNewVer.Text = "发现新版本：" + (status.Result?.DisplayVersion ?? string.Empty);
                 BuildUpdateLogs(status.Result);
 
@@ -224,7 +225,7 @@ namespace YunhaiUWP.Pages.SettingsPages
             }
             else if (state == UpdateService.UpdateState.Downloading)
             {
-                if (stateChanged) ShowUpdateLogStory.Begin();
+                if (stateChanged && ShowUpdateLogStory.GetCurrentState() != ClockState.Active) ShowUpdateLogStory.Begin();
                 TextFoundNewVer.Text = "发现新版本：" + (status.Result?.DisplayVersion ?? string.Empty);
                 BuildUpdateLogs(status.Result);
 
@@ -240,7 +241,7 @@ namespace YunhaiUWP.Pages.SettingsPages
             }
             else if (state == UpdateService.UpdateState.Downloaded)
             {
-                if (stateChanged) ShowUpdateLogStory.Begin();
+                if (stateChanged && ShowUpdateLogStory.GetCurrentState() != ClockState.Active) ShowUpdateLogStory.Begin();
                 TextFoundNewVer.Text = "发现新版本：" + (status.Result?.DisplayVersion ?? string.Empty);
                 BuildUpdateLogs(status.Result);
 

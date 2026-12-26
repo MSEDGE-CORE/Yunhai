@@ -217,6 +217,7 @@ namespace YunhaiUWP.Pages
                     existing.MessageContentJson = msg.MessageContentJson;
                     existing.MessageType = msg.MessageType;
                     existing.MessageQuoteMessageId = msg.MessageQuoteMessageId ?? existing.MessageQuoteMessageId;
+                    existing.FromUserNickName = msg.FromUserNickName ?? existing.FromUserNickName;
                     UpdateMessageDisplay(existing);
                 }
                 else
@@ -322,34 +323,92 @@ namespace YunhaiUWP.Pages
                         _userNameCache[c.ContactId] = !string.IsNullOrEmpty(c.RemarkForContact) ? c.RemarkForContact : (c.ContactName ?? c.ContactId);
                 }
             }
-            foreach (var msg in _messages)
-            {
-                if (msg == null || string.IsNullOrEmpty(msg.FromUserId) || msg.IsSpacer || msg.IsFailedHint) continue;
-                if (!string.IsNullOrEmpty(msg.FromUserNickName) && _userNameCache.ContainsKey(msg.FromUserId))
-                {
-                    var existing = _userNameCache[msg.FromUserId];
-                    if (string.IsNullOrEmpty(existing) || existing == msg.FromUserId)
-                        _userNameCache[msg.FromUserId] = msg.FromUserNickName;
-                }
-            }
+            ApplyNickNamesFromMessages(_messages.ToList());
+        }
+
+        private bool HasContactRemark(string userId)
+        {
+            if (string.IsNullOrEmpty(userId)) return false;
+            var app = Application.Current as App;
+            var contact = app?.ContactInfoList?.FirstOrDefault(c => string.Equals(c.ContactId, userId, StringComparison.OrdinalIgnoreCase));
+            return contact != null && !string.IsNullOrEmpty(contact.RemarkForContact);
+        }
+
+        private bool IsNonFriendUser(string userId)
+        {
+            if (string.IsNullOrEmpty(userId)) return false;
+            if (string.Equals(userId, _currentUserId, StringComparison.OrdinalIgnoreCase)) return false;
+            var app = Application.Current as App;
+            return !(app?.ContactInfoList?.Any(c => string.Equals(c.ContactId, userId, StringComparison.OrdinalIgnoreCase)) ?? false);
         }
 
         internal void ApplyNickNamesFromMessages(List<Class_ChatMessage> msgs)
         {
+            if (msgs == null) return;
+            // 优先级：备注（最高，不覆盖）→ 群昵称 → 共享缓存的用户名 → UserId 兜底
             foreach (var msg in msgs)
             {
-                if (msg == null || string.IsNullOrEmpty(msg.FromUserId) || string.IsNullOrEmpty(msg.FromUserNickName)) continue;
-                if (!_userNameCache.ContainsKey(msg.FromUserId) || string.IsNullOrEmpty(_userNameCache[msg.FromUserId]) || _userNameCache[msg.FromUserId] == msg.FromUserId)
-                    _userNameCache[msg.FromUserId] = msg.FromUserNickName;
-                var hasRemark = false;
-                var app = Application.Current as App;
-                if (app?.ContactInfoList != null)
+                if (msg == null || msg.IsSpacer || msg.IsStaged || string.IsNullOrEmpty(msg.FromUserId)) continue;
+                if (string.Equals(msg.FromUserId, _currentUserId, StringComparison.OrdinalIgnoreCase)) continue;
+                if (HasContactRemark(msg.FromUserId)) continue;
+
+                if (!string.IsNullOrEmpty(msg.FromUserNickName))
                 {
-                    var contact = app.ContactInfoList.FirstOrDefault(c => c.ContactId == msg.FromUserId);
-                    hasRemark = contact != null && !string.IsNullOrEmpty(contact.RemarkForContact);
-                }
-                if (!hasRemark)
                     _userNameCache[msg.FromUserId] = msg.FromUserNickName;
+                }
+                else if (IsNonFriendUser(msg.FromUserId))
+                {
+                    if (NavPage.TryGetCachedUserName(msg.FromUserId, out var cachedUserName))
+                        _userNameCache[msg.FromUserId] = cachedUserName;
+                    else if (!_userNameCache.ContainsKey(msg.FromUserId) || string.IsNullOrEmpty(_userNameCache[msg.FromUserId]))
+                        _userNameCache[msg.FromUserId] = msg.FromUserId;
+                }
+            }
+
+            EnsureNonFriendUserNamesFetched(msgs);
+        }
+
+        private void EnsureNonFriendUserNamesFetched(IEnumerable<Class_ChatMessage> msgs)
+        {
+            var pendingIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var msg in msgs ?? Enumerable.Empty<Class_ChatMessage>())
+            {
+                if (msg == null || msg.IsSpacer || msg.IsStaged || string.IsNullOrEmpty(msg.FromUserId)) continue;
+                if (!IsNonFriendUser(msg.FromUserId)) continue;
+                if (!string.IsNullOrEmpty(msg.FromUserNickName)) continue;
+                if (!NavPage.TryGetCachedUserName(msg.FromUserId, out _)) pendingIds.Add(msg.FromUserId);
+            }
+
+            foreach (var uid in pendingIds)
+            {
+                _ = NavPage.RequestUserNameAsync(uid, OnNonFriendUserNameResolved);
+            }
+        }
+
+        // 由 NavPage 在 UI Dispatcher 上回调：仅在该非好友无备注且无群昵称时写入用户名，并刷新气泡 SenderName 与引用条
+        private void OnNonFriendUserNameResolved(string userId, string userName)
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(userId) || string.IsNullOrEmpty(userName)) return;
+                if (!IsNonFriendUser(userId)) return;
+
+                var hasNick = _messages.Any(m => !m.IsSpacer && !m.IsStaged
+                    && string.Equals(m.FromUserId, userId, StringComparison.OrdinalIgnoreCase)
+                    && !string.IsNullOrEmpty(m.FromUserNickName));
+                if (!hasNick)
+                    _userNameCache[userId] = userName;
+
+                foreach (var m in _messages)
+                {
+                    if (m.IsSpacer || m.IsStaged || !string.Equals(m.FromUserId, userId, StringComparison.OrdinalIgnoreCase)) continue;
+                    m.SenderName = GetSenderName(userId);
+                }
+                RefreshQuoteDisplays();
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("OnNonFriendUserNameResolved error: " + ex);
             }
         }
 

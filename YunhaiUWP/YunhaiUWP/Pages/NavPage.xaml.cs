@@ -620,6 +620,8 @@ namespace YunhaiUWP.Pages
                         senderName = !string.IsNullOrEmpty(contact.RemarkForContact) ? contact.RemarkForContact : (!string.IsNullOrEmpty(fromUserNickName) ? fromUserNickName : (contact.ContactName ?? fromUserId));
                     else if (!string.IsNullOrEmpty(fromUserNickName))
                         senderName = fromUserNickName;
+                    else if (TryGetCachedUserName(fromUserId, out var cachedUserName))
+                        senderName = cachedUserName;
                     else
                         senderName = fromUserId;
                 }
@@ -729,6 +731,98 @@ namespace YunhaiUWP.Pages
             }
             catch { return ""; }
         }
+        // 跨会话与聊天页共享的非好友用户名缓存（userId -> UserName），配合去重请求避免重复拉取
+        private static readonly object _userNameCacheLock = new object();
+        private static readonly Dictionary<string, string> _nonFriendUserNameCache = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        private static readonly HashSet<string> _userNameFetchingIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        private static readonly Dictionary<string, long> _userNameFetchFailedTicks = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+
+        internal static bool TryGetCachedUserName(string userId, out string userName)
+        {
+            userName = null;
+            if (string.IsNullOrEmpty(userId)) return false;
+            lock (_userNameCacheLock)
+            {
+                if (_nonFriendUserNameCache.TryGetValue(userId, out var cached) && !string.IsNullOrEmpty(cached))
+                {
+                    userName = cached;
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// 去重拉取用户 UserName：命中缓存立即在 UI 线程回调；未命中则合并并发请求，失败设 60s 冷却防止轮询刷请求。
+        /// onResolved 始终通过 UI Dispatcher 回调。
+        /// </summary>
+        internal static async Task RequestUserNameAsync(string userId, Action<string, string> onResolved = null)
+        {
+            if (string.IsNullOrEmpty(userId)) return;
+            // 调用方在 UI 线程时先捕获其 Dispatcher；不能在 await 后用 ConfigureAwait(false) 的线程取 CoreWindow
+            Windows.UI.Core.CoreDispatcher dispatcher = null;
+            try
+            {
+                dispatcher = Window.Current?.Dispatcher
+                    ?? Windows.ApplicationModel.Core.CoreApplication.MainView?.CoreWindow?.Dispatcher;
+            }
+            catch { }
+
+            lock (_userNameCacheLock)
+            {
+                if (_nonFriendUserNameCache.TryGetValue(userId, out var cached) && !string.IsNullOrEmpty(cached))
+                {
+                    // 已缓存无需重复请求；调用方仅在缓存未命中时调用，这里直接返回
+                    return;
+                }
+                if (_userNameFetchingIds.Contains(userId)) return;
+                if (_userNameFetchFailedTicks.TryGetValue(userId, out var failTicks)
+                    && DateTime.UtcNow.Ticks - failTicks < TimeSpan.FromSeconds(60).Ticks) return;
+                _userNameFetchingIds.Add(userId);
+            }
+
+            string resolvedName = null;
+            try
+            {
+                var json = await FetchUserInfoAsync(targetUserId: userId).ConfigureAwait(false);
+                if (!string.IsNullOrEmpty(json))
+                {
+                    using var doc = System.Text.Json.JsonDocument.Parse(json);
+                    var root = doc.RootElement;
+                    if (root.ValueKind == System.Text.Json.JsonValueKind.Object
+                        && root.TryGetProperty("UserName", out var nameProp)
+                        && nameProp.ValueKind == System.Text.Json.JsonValueKind.String)
+                    {
+                        resolvedName = nameProp.GetString();
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("RequestUserNameAsync error: " + ex);
+            }
+
+            lock (_userNameCacheLock)
+            {
+                _userNameFetchingIds.Remove(userId);
+                if (!string.IsNullOrEmpty(resolvedName))
+                {
+                    _nonFriendUserNameCache[userId] = resolvedName;
+                    _userNameFetchFailedTicks.Remove(userId);
+                }
+                else
+                {
+                    _userNameFetchFailedTicks[userId] = DateTime.UtcNow.Ticks;
+                    return;
+                }
+            }
+
+            if (onResolved != null && dispatcher != null)
+            {
+                await dispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Normal, () => onResolved(userId, resolvedName));
+            }
+        }
+
         internal static async Task<string> FetchUserInfoAsync(string targetUserId = null, string targetKeyName = null, string targetEmail = null, string targetQRCodeId = null)
         {
             try
@@ -1616,7 +1710,9 @@ namespace YunhaiUWP.Pages
                     var currentUserId = app?.CurrentUserInfo?.UserId ?? "";
                     foreach (var g in groups)
                     {
-                        if (g.ChatGroupType != "Contact" || g.GroupMembers == null) continue;
+                        bool isPersonalForSelf = contactUserId == currentUserId
+                            && string.Equals(g.ChatGroupType, "Personal", StringComparison.OrdinalIgnoreCase);
+                        if ((g.ChatGroupType != "Contact" && !isPersonalForSelf) || g.GroupMembers == null) continue;
                         _cachedGroupInfo[g.ChatGroupId] = (g.ChatGroupName ?? g.ChatGroupId, g.ChatGroupType, g.GroupMembers);
                         if (g.GroupMembers.Contains(currentUserId) && g.GroupMembers.Contains(contactUserId))
                             found = g.ChatGroupId;
@@ -1681,7 +1777,7 @@ namespace YunhaiUWP.Pages
             this.InitializeComponent();
             this.NavigationCacheMode = NavigationCacheMode.Disabled;
 
-            NavDynamicsTab.IsChecked = false;
+            NavSearchTab.IsChecked = false;
             NavContactsTab.IsChecked = false;
             NavChatTab.IsChecked = true;
 
@@ -2195,6 +2291,23 @@ namespace YunhaiUWP.Pages
                 app.CurrentUserInfo?.UserId, app.ContactInfoList, app.CurrentUserInfo?.UserName,
                 _cachedMyNickName, chatGroupId, visible.FromUserNickName);
             chatItem.RecentTime = FormatChatTime(visible.MessageSentUtc);
+
+            // 非好友且无群昵称：若用户名尚未缓存则拉取一次，拿到后刷新该会话预览
+            string previewGroupType = gInfo.Item2 ?? string.Empty;
+            string previewFromId = visible.FromUserId;
+            if (previewGroupType == "Group"
+                && string.IsNullOrEmpty(visible.FromUserNickName)
+                && !string.IsNullOrEmpty(previewFromId)
+                && !string.Equals(previewFromId, app.CurrentUserInfo?.UserId, StringComparison.OrdinalIgnoreCase)
+                && !(app.ContactInfoList?.Any(c => string.Equals(c.ContactId, previewFromId, StringComparison.OrdinalIgnoreCase)) ?? false)
+                && !TryGetCachedUserName(previewFromId, out _))
+            {
+                RequestUserNameAsync(previewFromId, (uid, name) =>
+                {
+                    // 重新从缓存计算最新预览；若最新消息发送者已变，Rebuild 也会自然采用新预览的名字
+                    RebuildChatListPreviewFromCache(chatGroupId);
+                });
+            }
         }
 
         /// <summary>
@@ -2968,32 +3081,44 @@ namespace YunhaiUWP.Pages
             catch { }
         }
 
+        private double NavMainListParallaxX = 0;
+
+        private bool _isContentHideAnimating;
+        private Frame _contentHideFrame;
+        private Storyboard _activeContentHideStoryboard;
+        private int _contentHideSeq;
+
+        private bool _isContentShowAnimating;
+        private Storyboard _activeContentShowStoryboard;
+        private int _contentShowSeq;
+
         private void RefreshNavMainListGridVisibility()
         {
-
             if (ActualWidth >= 700)
             {
                 NavMainListGrid.Visibility = Visibility.Visible;
             }
             else if (ActualWidth > 0)
             {
-                if (ContentContainer.Children.Count() == 0)
+                if (ContentContainer.Children.Count() == 0 || _isContentHideAnimating || _isContentShowAnimating)
                 {
-                    //ContentBkg.Visibility = Visibility.Collapsed;
+                    // 窄屏 Show/Hide 动画期间列表保持显示，Show 播完后才 Collapse
                     NavMainListGrid.Visibility = Visibility.Visible;
                 }
                 else
                 {
-                    //ContentBkg.Visibility = Visibility.Collapsed;
                     NavMainListGrid.Visibility = Visibility.Collapsed;
                 }
             }
 
-            if (ContentContainer.Children.Count() == 0)
+            if (ContentContainer.Children.Count() == 0 || _isContentHideAnimating)
             {
                 Content_Back.Visibility = Visibility.Collapsed;
-                ChatList_ListView.SelectedIndex = -1;
-                ContactList_ListView.SelectedIndex = -1;
+                if (ContentContainer.Children.Count() == 0)
+                {
+                    ChatList_ListView.SelectedIndex = -1;
+                    ContactList_ListView.SelectedIndex = -1;
+                }
             }
             else
             {
@@ -3001,10 +3126,258 @@ namespace YunhaiUWP.Pages
             }
         }
 
+        // 窄屏打开内容页：内容页右滑入场的同时，底层 NavMainListGrid 视差左移到 -100，动画结束后再 Collapse 列表
+        private void StartContentShowAnimation()
+        {
+            _activeContentShowStoryboard?.Stop();
+            _activeContentShowStoryboard = null;
+            ShowContentStory.Stop();
+
+            _isContentShowAnimating = true;
+            ContentOutline.Opacity = 1;
+            ContentTranslate.X = ActualWidth > 0 ? ActualWidth : ContentContainer.ActualWidth;
+            NavMainListGrid.Visibility = Visibility.Visible;
+            NavMainListGrid.Opacity = 1;
+            NavMainListGridTranslate.X = 0;
+            ContentTranslate.X = ContentTranslate.X * 0.2;
+
+            var storyboard = new Storyboard();
+
+            var animX = new DoubleAnimation
+            {
+                From = ContentTranslate.X,
+                To = 0,
+                Duration = new Duration(TimeSpan.FromSeconds(0.5)),
+                EasingFunction = new PowerEase { EasingMode = EasingMode.EaseOut, Power = 8 },
+                EnableDependentAnimation = true
+            };
+            Storyboard.SetTarget(animX, ContentTranslate);
+            Storyboard.SetTargetProperty(animX, "X");
+            storyboard.Children.Add(animX);
+
+            var animListX = new DoubleAnimation
+            {
+                From = 0,
+                To = NavMainListParallaxX,
+                Duration = new Duration(TimeSpan.FromSeconds(0.5)),
+                EasingFunction = new PowerEase { EasingMode = EasingMode.EaseOut, Power = 8 },
+                EnableDependentAnimation = true
+            };
+            Storyboard.SetTarget(animListX, NavMainListGridTranslate);
+            Storyboard.SetTargetProperty(animListX, "X");
+            storyboard.Children.Add(animListX);
+
+            var animO = new DoubleAnimation
+            {
+                From = 0,
+                To = 1,
+                Duration = new Duration(TimeSpan.FromSeconds(0.0)),
+                BeginTime = TimeSpan.FromSeconds(0.0),
+                EasingFunction = new PowerEase { EasingMode = EasingMode.EaseOut, Power = 8 },
+                EnableDependentAnimation = true
+            };
+            Storyboard.SetTarget(animO, ContentOutline);
+            Storyboard.SetTargetProperty(animO, "Opacity");
+            storyboard.Children.Add(animO);
+
+            var animListO = new DoubleAnimation
+            {
+                From = 1,
+                To = 0,
+                Duration = new Duration(TimeSpan.FromSeconds(0.0)),
+                BeginTime = TimeSpan.FromSeconds(0.0),
+                EasingFunction = new PowerEase { EasingMode = EasingMode.EaseOut, Power = 8 },
+                EnableDependentAnimation = true
+            };
+            Storyboard.SetTarget(animListO, NavMainListGrid);
+            Storyboard.SetTargetProperty(animListO, "Opacity");
+            storyboard.Children.Add(animListO);
+
+            int seq = ++_contentShowSeq;
+            storyboard.Completed += (s, e) =>
+            {
+                if (seq != _contentShowSeq) return; // 已被返回/布局变更取消
+                FinishContentShowAnimation();
+            };
+
+            _activeContentShowStoryboard = storyboard;
+            storyboard.Begin();
+        }
+
+        private void FinishContentShowAnimation()
+        {
+            _isContentShowAnimating = false;
+            _activeContentShowStoryboard?.Stop();
+            _activeContentShowStoryboard = null;
+
+            ContentTranslate.X = 0;
+            ContentOutline.Opacity = 1;
+            // 列表即将 Collapse，停在视差偏移位置供下次 Hide 从这里滑回 0
+            NavMainListGridTranslate.X = NavMainListParallaxX;
+            NavMainListGrid.Opacity = 1;
+            RefreshNavMainListGridVisibility();
+        }
+
+        private void CancelContentShowAnimation()
+        {
+            _contentShowSeq++;
+            _activeContentShowStoryboard?.Stop();
+            _activeContentShowStoryboard = null;
+            _isContentShowAnimating = false;
+
+            ContentTranslate.X = 0;
+            ContentOutline.Opacity = 1;
+            NavMainListGridTranslate.X = 0;
+            NavMainListGrid.Opacity = 1;
+        }
+
+        // 窄屏返回：先播完右滑退场动画（同时底层列表从视差位置滑回 0）再把页面移出 ContentContainer
+        private void StartContentHideAnimation(Frame frameToClose)
+        {
+            // 在 Stop 前读取当前（含动画中）的实际位移，若刚从右侧滑入一半就返回也能平滑衔接
+            double currentX = ContentTranslate.X;
+            double currentListX = NavMainListGrid.Visibility == Visibility.Visible ? NavMainListGridTranslate.X : NavMainListParallaxX;
+
+            _contentShowSeq++;
+            _activeContentShowStoryboard?.Stop();
+            _activeContentShowStoryboard = null;
+            _isContentShowAnimating = false;
+
+            _activeContentHideStoryboard?.Stop();
+            _activeContentHideStoryboard = null;
+            ShowContentStory.Stop();
+
+            _isContentHideAnimating = true;
+            _contentHideFrame = frameToClose;
+            (frameToClose?.Content as ChatContentView)?.SetActive(false);
+            ContentOutline.Opacity = 1;
+            NavMainListGrid.Opacity = 0;
+
+            RefreshNavMainListGridVisibility();
+
+            // 用代码直接对 transform 实例设置 DoubleAnimation 目标（显式 From/To），
+            // 避免 Storyboard.TargetName 解析不到变换对象以及单关键帧无起始值导致不生效
+            double targetX = ActualWidth > 0 ? ActualWidth : ContentContainer.ActualWidth;
+            targetX = targetX * 0.2;
+            var storyboard = new Storyboard();
+
+            var animX = new DoubleAnimation
+            {
+                From = currentX,
+                To = targetX,
+                Duration = new Duration(TimeSpan.FromSeconds(0.5)),
+                EasingFunction = new PowerEase { EasingMode = EasingMode.EaseOut, Power = 8 },
+                EnableDependentAnimation = true
+            };
+            Storyboard.SetTarget(animX, ContentTranslate);
+            Storyboard.SetTargetProperty(animX, "X");
+            storyboard.Children.Add(animX);
+
+            var animO = new DoubleAnimation
+            {
+                From = 1,
+                To = 0,
+                Duration = new Duration(TimeSpan.FromSeconds(0.0)),
+                EasingFunction = new PowerEase { EasingMode = EasingMode.EaseOut, Power = 8 },
+                EnableDependentAnimation = true
+            };
+            Storyboard.SetTarget(animO, ContentOutline);
+            Storyboard.SetTargetProperty(animO, "Opacity");
+            storyboard.Children.Add(animO);
+
+            var animListX = new DoubleAnimation
+            {
+                From = currentListX,
+                To = 0,
+                Duration = new Duration(TimeSpan.FromSeconds(0.5)),
+                EasingFunction = new PowerEase { EasingMode = EasingMode.EaseOut, Power = 8 },
+                EnableDependentAnimation = true
+            };
+            Storyboard.SetTarget(animListX, NavMainListGridTranslate);
+            Storyboard.SetTargetProperty(animListX, "X");
+            storyboard.Children.Add(animListX);
+
+            var animListO = new DoubleAnimation
+            {
+                From = 0,
+                To = 1,
+                Duration = new Duration(TimeSpan.FromSeconds(0.0)),
+                EasingFunction = new PowerEase { EasingMode = EasingMode.EaseOut, Power = 8 },
+                EnableDependentAnimation = true
+            };
+            Storyboard.SetTarget(animListO, NavMainListGrid);
+            Storyboard.SetTargetProperty(animListO, "Opacity");
+            storyboard.Children.Add(animListO);
+
+            int seq = ++_contentHideSeq;
+            storyboard.Completed += (s, e) =>
+            {
+                if (seq != _contentHideSeq) return; // 已被新导航或尺寸变化取消接管
+                FinishContentHideAnimation(frameToClose);
+            };
+
+            _activeContentHideStoryboard = storyboard;
+            storyboard.Begin();
+        }
+
+        private void FinishContentHideAnimation(Frame frameToClose)
+        {
+            _isContentHideAnimating = false;
+            _contentHideFrame = null;
+
+            (frameToClose?.Content as ChatContentView)?.SetActive(false);
+            if (frameToClose != null && ContentContainer.Children.Contains(frameToClose))
+            {
+                ContentContainer.Children.Remove(frameToClose);
+            }
+
+            // 必须先 Stop 释放 HoldEnd 动画占用，复位 X=0 才会生效，否则 ContentOutline 会停在屏幕外右侧
+            _activeContentHideStoryboard?.Stop();
+            _activeContentHideStoryboard = null;
+            ShowContentStory.Stop();
+            ContentTranslate.X = 0;
+            ContentOutline.Opacity = 1;
+            NavMainListGridTranslate.X = 0;
+            NavMainListGrid.Opacity = 1;
+            RefreshNavMainListGridVisibility();
+        }
+
+        // 退场动画未完成时被新导航/布局变更打断：停止动画、立即收掉旧页并复位位移，避免新旧页叠在同一 ContentOutline 上被一起滑走
+        private void CancelContentHideAnimation(bool removeFrame)
+        {
+            if (!_isContentHideAnimating) return;
+
+            _contentHideSeq++;
+            _activeContentHideStoryboard?.Stop();
+            _activeContentHideStoryboard = null;
+
+            var frame = _contentHideFrame;
+            _isContentHideAnimating = false;
+            _contentHideFrame = null;
+
+            if (removeFrame && frame != null)
+            {
+                (frame.Content as ChatContentView)?.SetActive(false);
+                if (ContentContainer.Children.Contains(frame))
+                {
+                    ContentContainer.Children.Remove(frame);
+                }
+            }
+
+            ContentTranslate.X = 0;
+            ContentOutline.Opacity = 1;
+            NavMainListGridTranslate.X = 0;
+            NavMainListGrid.Opacity = 1;
+        }
+
         private void Page_SizeChanged(object sender, SizeChangedEventArgs e)
         {
             if (ActualWidth >= 700) // Wide Split
             {
+                // 窗口拉宽进入分栏时取消未播完的窄屏 Show/Hide 动画，保留当前页面并复位位移
+                CancelContentHideAnimation(removeFrame: false);
+                CancelContentShowAnimation();
+
                 NavMainListGrid.Width = 350;
 
                 NavigationButtons.HorizontalAlignment = HorizontalAlignment.Center;
@@ -3036,14 +3409,20 @@ namespace YunhaiUWP.Pages
 
                 ContentOutline.Margin = new Thickness(0, 0, 0, 0);
             }
+            NavMainListParallaxX = -0.2 * ActualWidth;
 
             RefreshNavMainListGridVisibility();
         }
 
-        private void NavDynamicsTab_Click(object sender, RoutedEventArgs e)
+        private void NavSearchTab_Click(object sender, RoutedEventArgs e)
         {
-            //
-            NavDynamicsTab.IsChecked = false;
+            
+            ChatListView.Visibility = Visibility.Collapsed;
+            ContactListView.Visibility = Visibility.Collapsed;
+            SearchView.Visibility = Visibility.Visible;
+            NavSearchTab.IsChecked = true;
+            NavContactsTab.IsChecked = false;
+            NavChatTab.IsChecked = false;
         }
 
         private void NavContactsTab_Click(object sender, RoutedEventArgs e)
@@ -3051,7 +3430,8 @@ namespace YunhaiUWP.Pages
             RefreshContactGroups();
             ChatListView.Visibility = Visibility.Collapsed;
             ContactListView.Visibility = Visibility.Visible;
-            NavDynamicsTab.IsChecked = false;
+            SearchView.Visibility = Visibility.Collapsed;
+            NavSearchTab.IsChecked = false;
             NavContactsTab.IsChecked = true;
             NavChatTab.IsChecked = false;
 
@@ -3061,14 +3441,10 @@ namespace YunhaiUWP.Pages
         {
             ChatListView.Visibility = Visibility.Visible;
             ContactListView.Visibility = Visibility.Collapsed;
-            NavDynamicsTab.IsChecked = false;
+            SearchView.Visibility = Visibility.Collapsed;
+            NavSearchTab.IsChecked = false;
             NavContactsTab.IsChecked = false;
             NavChatTab.IsChecked = true;
-        }
-
-        private void Search_ChatList_Click(object sender, RoutedEventArgs e)
-        {
-
         }
 
         private void More_ChatList_Click(object sender, RoutedEventArgs e)
@@ -3083,11 +3459,7 @@ namespace YunhaiUWP.Pages
 
         private async void Menu_MyAccount_Click(object sender, RoutedEventArgs e)
         {
-            RefreshNavMainListGridVisibility();
-            /*if (NavMyDetailFrame.Content == null || NavMyDetailFrame.Content.GetType() != typeof(ContactDetailView))
-                NavMyDetailFrame.Navigate(typeof(ContactDetailView), null, new SuppressNavigationTransitionInfo());
-            (NavMyDetailFrame.Content as ContactDetailView).LoadContact((Application.Current as App).CurrentUserInfo.UserId);*/
-            ContentContainerNavigator(typeof(ContactDetailView), (Application.Current as App).CurrentUserInfo.UserId);
+            await ShowSheetAsync(typeof(ContactDetailView), (Application.Current as App).CurrentUserInfo.UserId);
         }
 
         private async void Menu_NewChat_Click(object sender, RoutedEventArgs e)
@@ -3095,10 +3467,6 @@ namespace YunhaiUWP.Pages
             await ShowSheetAsync(typeof(NewContactPages.CreateNewChatGroup));
         }
 
-        private void Menu_ScanQRCode_Click(object sender, RoutedEventArgs e)
-        {
-
-        }
 
         private async void Menu_Settings_Click(object sender, RoutedEventArgs e)
         {
@@ -3118,12 +3486,16 @@ namespace YunhaiUWP.Pages
 
         public void ClearContentContainer()
         {
+            CancelContentHideAnimation(removeFrame: true);
+            CancelContentShowAnimation();
             while (ContentContainer.Children.Count > 0)
             {
                 var frame = ContentContainer.Children[0] as Frame;
                 (frame?.Content as ChatContentView)?.SetActive(false);
                 ContentContainer.Children.RemoveAt(0);
             }
+            ContentTranslate.X = 0;
+            ContentOutline.Opacity = 1;
         }
 
         public void ContentContainerNavigator(Type PageType = null, String str = "")
@@ -3133,6 +3505,10 @@ namespace YunhaiUWP.Pages
             {
                 return;
             }
+
+            // 窄屏退场动画进行中点击新页面：先停掉退场、移除正在滑出的旧页并复位位移，
+            // 后续按“空容器打开新页”重新播 ShowContentStory，避免旧页残留或把新页一起滑走
+            CancelContentHideAnimation(removeFrame: true);
 
             // 当前显示的已是目标会话时直接返回，避免重复 Clear 重建消息列表和连续滚动导致闪烁
             if (PageType == typeof(ChatContentView) &&
@@ -3152,9 +3528,7 @@ namespace YunhaiUWP.Pages
 
             if (ContentContainer.Children.Count == 0 && ActualWidth < 700)
             {
-                ContentOutline.Opacity = 1;
-                ContentTranslate.X = ContentContainer.ActualWidth / 1.0;
-                ShowContentStory.Begin();
+                StartContentShowAnimation();
             }
 
             while (ContentContainer.Children.Count > 0 && PageType != typeof(ChatContentView))
@@ -3285,6 +3659,11 @@ namespace YunhaiUWP.Pages
 
         }
 
+        private void Button_Search_Click(object sender, RoutedEventArgs e)
+        {
+
+        }
+
         private void ChatList_ListView_Loaded(object sender, RoutedEventArgs e)
         {
             // ListView 完成加载后再校准一次，确保首屏绑定到最新计算的相对时间。
@@ -3294,6 +3673,9 @@ namespace YunhaiUWP.Pages
 
         private void Content_Back_Click(object sender, RoutedEventArgs e)
         {
+            // 退场动画播放期间忽略重复返回点击
+            if (_isContentHideAnimating) return;
+
             if (ContentContainer.Children.Count() != 0)
             {
                 var currentContent = (ContentContainer.Children[0] as Frame);
@@ -3306,12 +3688,26 @@ namespace YunhaiUWP.Pages
                     // 返回 1 才关闭聊天页；返回 0 表示已由内部（如 SideView）消费本次返回
                     if (chatView.TryGoBack() == 1)
                     {
-                        chatView.SetActive(false);
-                        ContentContainer.Children.RemoveAt(0);
+                        if (ActualWidth < 700)
+                        {
+                            StartContentHideAnimation(currentContent);
+                            return;
+                        }
+                        else
+                        {
+                            chatView.SetActive(false);
+                            ContentContainer.Children.RemoveAt(0);
+                        }
                     }
                 }
                 else
                 {
+                    if (ActualWidth < 700)
+                    {
+                        StartContentHideAnimation(currentContent);
+                        return;
+                    }
+
                     (currentContent.Content as ChatContentView)?.SetActive(false);
                     ContentContainer.Children.RemoveAt(0);
                     currentContent = null;
@@ -3363,6 +3759,7 @@ namespace YunhaiUWP.Pages
 
             Menu2_MyAccount.Text = (Application.Current as App).CurrentUserInfo.UserName;
             Menu_MyAccount.Text = (Application.Current as App).CurrentUserInfo.UserName;
+            Menu3_MyAccount.Text = (Application.Current as App).CurrentUserInfo.UserName;
             Page_SizeChanged(null, null);
 
         }

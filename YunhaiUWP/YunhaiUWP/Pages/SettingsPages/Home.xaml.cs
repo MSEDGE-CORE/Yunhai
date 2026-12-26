@@ -61,26 +61,8 @@ namespace YunhaiUWP.Pages.SettingsPages
 
         private void Button_ToMyDetail_Click(object sender, RoutedEventArgs e)
         {
-            var nav = FindParentOfType<Pages.NavPage>(this);
-            if (nav != null)
-            {
-                nav.ContentContainerNavigator(typeof(ContactDetailView), (Application.Current as App).CurrentUserInfo.UserId);
-
-                nav.CloseSheet();
-            }
-            else
-            {
-                // 作为回退，尝试通过 MainPage 找到 NavPage
-                var rootFrame = Window.Current?.Content as Frame;
-                var mainPage = rootFrame?.Content as MainPage;
-                var nav2 = mainPage?.FindName("NavPage") as Pages.NavPage;
-                if (nav2 != null)
-                {
-                    nav2.ContentContainerNavigator(typeof(ContactDetailView), (Application.Current as App).CurrentUserInfo.UserId);
-                    nav2.CloseSheet();
-                }
-
-            }
+            Frame.Navigate(typeof(ContactDetailView), (Application.Current as App).CurrentUserInfo.UserId,
+                new SlideNavigationTransitionInfo() { Effect = SlideNavigationTransitionEffect.FromRight });
         }
 
         private void Button_GoToAbout_Click(object sender, RoutedEventArgs e)

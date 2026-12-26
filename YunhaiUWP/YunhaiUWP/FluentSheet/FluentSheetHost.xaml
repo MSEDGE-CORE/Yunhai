@@ -73,8 +73,8 @@
                                 
                                 <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE10A;" HorizontalAlignment="Center" VerticalAlignment="Top" />
                                 <AppBarButton.Flyout>
-                                    <MenuBarItemFlyout x:Name="SheetCloseButtonFlyoutLeft" Placement="BottomEdgeAlignedLeft">
-                                        <MenuFlyoutItem Text="关闭" FontFamily="HarmonyOS Sans SC" Click="SheetCloseConfirmMenuItem_Click">
+                                    <MenuBarItemFlyout x:Name="SheetCloseButtonFlyoutLeft" Placement="BottomEdgeAlignedLeft" Opened="SheetCloseButtonFlyoutLeft_Opened">
+                                        <MenuFlyoutItem x:Name="SheetCloseConfirmMenuItem" Text="关闭" FontFamily="HarmonyOS Sans SC" Click="SheetCloseConfirmMenuItem_Click">
                                             <MenuFlyoutItem.Icon>
                                                 <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE711;" />
                                             </MenuFlyoutItem.Icon>
@@ -104,7 +104,7 @@
                 </Grid>
             </Grid>
             <Grid x:Name="GridForSheetGestureBackArea" HorizontalAlignment="Stretch" VerticalAlignment="Top" Margin="0,0,0,0" Background="Transparent" ManipulationStarted="SheetCommandBar_ManipulationStarted" ManipulationDelta="SheetCommandBar_ManipulationDelta" ManipulationCompleted="SheetCommandBar_ManipulationCompleted" ManipulationMode="TranslateY" />
-            <Grid x:Name="GridForSheetGestureBackAreaOnSheetTitle" HorizontalAlignment="Stretch" VerticalAlignment="Top" Margin="0,0,0,0" Background="Transparent" ManipulationStarted="SheetCommandBar_ManipulationStarted" ManipulationDelta="SheetCommandBar_ManipulationDelta" ManipulationCompleted="SheetCommandBar_ManipulationCompleted" ManipulationMode="TranslateY" />
+            <Grid x:Name="GridForSheetGestureBackAreaOnSheetTitle"  HorizontalAlignment="Stretch" VerticalAlignment="Top" Margin="0,0,0,0" Background="Transparent" ManipulationStarted="SheetCommandBar_ManipulationStarted" ManipulationDelta="SheetCommandBar_ManipulationDelta" ManipulationCompleted="SheetCommandBar_ManipulationCompleted" ManipulationMode="TranslateY" />
         </Grid>
     </Grid>
 </UserControl>

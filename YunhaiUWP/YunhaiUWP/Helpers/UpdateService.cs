@@ -244,7 +244,7 @@ namespace YunhaiUWP
                     Platform = Platform,
                     VerMajor = (int)cur.Major,
                     VerMinor = (int)cur.Minor,
-                    VerBuild = (int)cur.Build,
+                    VerBuild = (int)(cur.Build),
                     VerRevision = (int)cur.Revision
                 };
 

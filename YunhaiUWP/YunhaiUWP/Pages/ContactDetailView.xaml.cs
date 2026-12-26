@@ -195,7 +195,7 @@ namespace YunhaiUWP.Pages
                 EditButtonForCurrentUser.Visibility = Visibility.Visible;
                 MoreButtonForAllUsers.Visibility = Visibility.Collapsed;
 
-                Button_GoToChat.Visibility = Visibility.Collapsed;
+                Button_GoToChat.Visibility = Visibility.Visible;
                 Button_GoToAddContact.Visibility = Visibility.Collapsed;
             }
             else if (IsContact())

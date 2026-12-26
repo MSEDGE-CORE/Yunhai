@@ -263,6 +263,13 @@ namespace YunhaiUWP.Pages.EditPages
             var mainFrame = mainPage?.FindName("MainFrame") as Frame;
             return mainFrame?.Content as NavPage;
         }
+        
+        private async void Button_GoToSearchChatHistory_Click(object sender, RoutedEventArgs e)
+        {
+            if (string.IsNullOrEmpty(_chatGroupId)) return;
+            await Sheet.ShowSheetAsync(typeof(SearchChatHistoryView), _chatGroupId);
+            
+        }
 
         private async void Button_GoToContactDetail_Click(object sender, RoutedEventArgs e)
         {

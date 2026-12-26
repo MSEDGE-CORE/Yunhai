@@ -74,7 +74,7 @@
                     <Grid Height="64" Margin="18,0,18,0">
                         <TextBlock Text="查找聊天内容" FontFamily="HarmonyOS Sans SC" HorizontalAlignment="Left" VerticalAlignment="Center"/>
                     </Grid>
-                    <controls:SettingsCard BorderBrush="Transparent" Background="Transparent" IsClickEnabled="True" VerticalAlignment="Stretch" VerticalContentAlignment="Stretch" HorizontalAlignment="Stretch" />
+                    <controls:SettingsCard BorderBrush="Transparent" Background="Transparent" IsClickEnabled="True" VerticalAlignment="Stretch" VerticalContentAlignment="Stretch" HorizontalAlignment="Stretch" Click="Button_GoToSearchChatHistory_Click" />
 
                 </Grid>
 

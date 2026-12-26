@@ -273,6 +273,16 @@ namespace YunhaiUWP.FluentSheet
             SheetCloseButtonFlyoutLeft.ShowAt(SheetCloseButtonLeft);
         }
 
+        private void SheetCloseButtonFlyoutLeft_Opened(object sender, object e)
+        {
+            // 等弹窗自身完成初始焦点定位后再聚焦「关闭」项，避免被默认焦点逻辑覆盖
+            _ = Dispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Low, () =>
+            {
+                if (SheetCloseButtonFlyoutLeft.IsOpen)
+                    SheetCloseConfirmMenuItem.Focus(FocusState.Keyboard);
+            });
+        }
+
         private async Task RequestCloseOrShowConfirmAsync(CloseRequestOrigin origin)
         {
             if (Sheet.ConfirmBeforeClose && origin != CloseRequestOrigin.LeftFlyoutConfirm)
@@ -324,6 +334,7 @@ namespace YunhaiUWP.FluentSheet
                 GridForSheet.Margin = new Thickness(0, Math.Min(ActualHeight * 0.1, 60), 0, 0);
             }
 
+            UpdateGestureBackArea();
             UpdateGestureBackArea();
         }
 
@@ -418,12 +429,12 @@ namespace YunhaiUWP.FluentSheet
             }
             else if (deltaY > 0 && Sheet.ConfirmBeforeClose)
             {
-                var scale = ActualWidth >= 700 ? ActualHeight * 0.1 : ActualHeight * 0.01;
+                var scale = ActualWidth >= 700 ? ActualHeight * 0.1 : ActualHeight * 0.1;
                 GridForSheetTranslate.Y = scale * (-1 / (Math.Abs(deltaY) / scale + 1) + 1);
             }
             else if (deltaY < 0)
             {
-                var scale = ActualWidth >= 700 ? ActualHeight * 0.1 : ActualHeight * 0.01;
+                var scale = ActualWidth >= 700 ? ActualHeight * 0.1 : ActualHeight * 0.1;
                 GridForSheetTranslate.Y = -(scale * (-1 / (Math.Abs(deltaY) / scale + 1) + 1));
             }
         }
