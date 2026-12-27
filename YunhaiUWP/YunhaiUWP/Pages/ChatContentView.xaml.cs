@@ -1891,6 +1891,12 @@ namespace YunhaiUWP.Pages
                 string action = (sender as MenuFlyoutItem)?.Text;
                 var msgId = (sender as FrameworkElement)?.Tag as string;
                 msg = _messages.FirstOrDefault(m => string.Equals(m.MessageId, msgId, StringComparison.OrdinalIgnoreCase));
+                // 图片消息的 FileEntries 可能为空，另存为内部直接从 MessageContentJson 解析
+                if (action == "另存为")
+                {
+                    await FileSaveAsHelper.SaveAsync(msg);
+                    return;
+                }
                 if (msg == null || msg.FileEntries == null || msg.FileEntries.Count == 0) return;
                 var entry = msg.FileEntries[0];
                 if (string.IsNullOrEmpty(entry.FileId)) return;

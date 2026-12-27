@@ -482,5 +482,6 @@
             </Grid>
 
         <fs:FluentSheetHost x:Name="SheetHost" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"/>
+        <navpage:PhotoPreview/>
     </Grid>
 </Page>

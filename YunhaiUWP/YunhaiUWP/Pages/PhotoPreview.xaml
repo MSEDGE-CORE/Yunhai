@@ -1,0 +1,46 @@
+﻿<Page
+    x:Class="YunhaiUWP.Pages.PhotoPreview"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:YunhaiUWP.Pages"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    
+    xmlns:muxc="using:Microsoft.UI.Xaml.Controls"
+    xmlns:controls="using:CommunityToolkit.WinUI.Controls"
+    xmlns:ui="using:CommunityToolkit.WinUI">
+
+    <Grid>
+        <!--放置图片-->
+        <Grid/>
+        <Grid HorizontalAlignment="Center" VerticalAlignment="Bottom" Background="{ThemeResource SystemControlAltHighAcrylicElementBrush}" CornerRadius="8" Margin="0,0,0,16">
+            <CommandBar  IsOpen="False" DefaultLabelPosition="Collapsed" VerticalAlignment="Bottom" Margin="0,0,-2,0">
+
+                <AppBarButton Name="Button_Copy" Width="44" Label="复制">
+                    <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE8C8;" />
+                </AppBarButton>
+                <AppBarButton Name="Button_SaveAs" Width="44" Label="另存为">
+                    <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE792;" />
+                </AppBarButton>
+                <AppBarButton Name="Button_More" Width="44" Label="更多">
+                    <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE712;" />
+                    <AppBarButton.Flyout>
+                        <MenuFlyout Placement="TopEdgeAlignedRight" >
+                            <MenuFlyoutItem FontFamily="HarmonyOS Sans SC" Text="在新窗口中打开"  Name="MenuButton_OpenInNewWindow">
+                                <MenuFlyoutItem.Icon>
+                                    <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE8A7;" />
+                                </MenuFlyoutItem.Icon>
+                            </MenuFlyoutItem>
+                            <MenuFlyoutItem FontFamily="HarmonyOS Sans SC" Text="切换至深色背景/切换至浅色背景（需要后端维护）"  Name="MenuButton_SwitchLightDarkTheme">
+                                <MenuFlyoutItem.Icon>
+                                    <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE13C;" />
+                                </MenuFlyoutItem.Icon>
+                            </MenuFlyoutItem>
+                        </MenuFlyout>
+                    </AppBarButton.Flyout>
+                </AppBarButton>
+            </CommandBar>
+        </Grid>
+
+    </Grid>
+</Page>
