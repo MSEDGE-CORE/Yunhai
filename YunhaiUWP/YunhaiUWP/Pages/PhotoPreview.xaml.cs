@@ -53,12 +53,44 @@ namespace YunhaiUWP.Pages
         public bool IsLoading { get; set; }
     }
 
+    /// <summary>FlipView 第 0、1 项占位：1x1 全透明 PNG，图片项从索引 2 开始，占位项不可翻到。</summary>
+    internal static class PhotoPlaceholderImage
+    {
+        private const string Transparent1x1PngBase64 =
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nGNgAAIAAAUAAXpeqz8AAAAASUVORK5CYII=";
+
+        public static BitmapImage Create()
+        {
+            var bitmap = new BitmapImage();
+            try
+            {
+                byte[] bytes = Convert.FromBase64String(Transparent1x1PngBase64);
+                _ = LoadAsync(bitmap, bytes);
+            }
+            catch { }
+            return bitmap;
+        }
+
+        private static async Task LoadAsync(BitmapImage bitmap, byte[] bytes)
+        {
+            try
+            {
+                var stream = new InMemoryRandomAccessStream();
+                await stream.WriteAsync(bytes.AsBuffer());
+                stream.Seek(0);
+                await bitmap.SetSourceAsync(stream);
+            }
+            catch { }
+        }
+    }
+
     /// <summary>
     /// 照片预览层：放在 NavPage 最上层，支持当前会话内图片翻页、缩放拖动、
     /// 单次切换背景色以及和聊天气泡之间的 ConnectedAnimation。
     /// </summary>
     public sealed partial class PhotoPreview : Page
     {
+        private const int FirstPhotoIndex = 2;
         private const string EnterAnimationKeyBase = "ChatToPhotoPreview";
         private const string ExitAnimationKeyBase = "PhotoPreviewToChat";
         // 首次解码大图或按需下载图片常超过 600ms，放宽到约 3s，避免无谓放弃进入衔接
@@ -90,7 +122,7 @@ namespace YunhaiUWP.Pages
         public bool IsOpen => _isOpen;
 
         private PhotoPreviewItem? CurrentItem =>
-            _currentIndex >= 0 && _currentIndex < _items.Count ? _items[_currentIndex] : null;
+            _currentIndex >= FirstPhotoIndex && _currentIndex < _items.Count ? _items[_currentIndex] : null;
 
         // ------------------------------------------------------------------
         // Open / close
@@ -145,6 +177,10 @@ namespace YunhaiUWP.Pages
             try
             {
                 _items.Clear();
+                for (int p = 0; p < FirstPhotoIndex; p++)
+                {
+                    _items.Add(new PhotoPreviewItem { Source = PhotoPlaceholderImage.Create() });
+                }
                 for (int i = 0; i < messages.Count; i++)
                 {
                     var msg = messages[i];
@@ -164,20 +200,21 @@ namespace YunhaiUWP.Pages
 
             Log($"OpenCore enter: total={messages.Count}, items={_items.Count}, startIndex={startIndex}, explicitSource={(explicitSourceElement != null)}");
 
-            if (_items.Count == 0)
+            if (_items.Count <= FirstPhotoIndex)
             {
+                _items.Clear();
                 _ownerView = null;
                 _externalTargetResolver = null;
                 return;
             }
 
-            startIndex = Math.Clamp(startIndex, 0, _items.Count - 1);
-            _currentIndex = startIndex;
+            startIndex = Math.Clamp(startIndex, 0, _items.Count - FirstPhotoIndex - 1);
+            _currentIndex = startIndex + FirstPhotoIndex;
             UpdateNavigationButtons();
 
             // 进入动画必须在预览层显示之前从源元素取源并准备快照。
             ConnectedAnimation? animation = null;
-            var startItem = _items[startIndex];
+            var startItem = _items[_currentIndex];
             UIElement? source = explicitSourceElement
                 ?? (owner != null && !string.IsNullOrEmpty(startItem.MessageId) ? owner.FindPhotoBubbleImage(startItem.MessageId) : null);
 
@@ -226,14 +263,14 @@ namespace YunhaiUWP.Pages
             _isSyncingSelection = true;
             try
             {
-                PhotoFlipView.SelectedIndex = startIndex;
+                PhotoFlipView.SelectedIndex = _currentIndex;
             }
             finally
             {
                 _isSyncingSelection = false;
             }
             PhotoPreviewRoot.UpdateLayout();
-            if (animation == null && FindPhotoViewForIndex(startIndex) is { } initialView)
+            if (animation == null && FindPhotoViewForIndex(_currentIndex) is { } initialView)
             {
                 initialView.RefreshPhoto();
                 PhotoPreviewRoot.UpdateLayout();
@@ -242,11 +279,11 @@ namespace YunhaiUWP.Pages
             FocusPreview();
 
             _ = EnsureItemLoadedAsync(startItem);
-            PreloadNeighbors(startIndex);
+            PreloadNeighbors(_currentIndex);
 
             if (animation != null)
             {
-                var view = await WaitForPhotoViewAsync(startIndex, generation);
+                var view = await WaitForPhotoViewAsync(_currentIndex, generation);
                 if (view == null || generation != _openGeneration || !_isOpen)
                 {
                     Log($"OpenCore enter aborted after wait: viewNull={view == null}, genMatch={generation == _openGeneration}, isOpen={_isOpen}, msgId={startItem.MessageId}");
@@ -301,6 +338,10 @@ namespace YunhaiUWP.Pages
             try
             {
                 _items.Clear();
+                for (int p = 0; p < FirstPhotoIndex; p++)
+                {
+                    _items.Add(new PhotoPreviewItem { Source = PhotoPlaceholderImage.Create() });
+                }
                 _items.Add(new PhotoPreviewItem
                 {
                     Source = source,
@@ -312,7 +353,7 @@ namespace YunhaiUWP.Pages
                 _isSyncingSelection = false;
             }
 
-            _currentIndex = 0;
+            _currentIndex = FirstPhotoIndex;
             ResetBackgroundOverride();
             _isOpen = true;
             SetSystemBackButtonVisibility(true);
@@ -334,7 +375,7 @@ namespace YunhaiUWP.Pages
             _isSyncingSelection = true;
             try
             {
-                PhotoFlipView.SelectedIndex = 0;
+                PhotoFlipView.SelectedIndex = FirstPhotoIndex;
             }
             finally
             {
@@ -342,7 +383,7 @@ namespace YunhaiUWP.Pages
             }
             PhotoPreviewRoot.UpdateLayout();
 
-            if (FindPhotoViewForIndex(0) is { } initialView)
+            if (FindPhotoViewForIndex(FirstPhotoIndex) is { } initialView)
             {
                 initialView.RefreshPhoto();
                 PhotoPreviewRoot.UpdateLayout();
@@ -352,7 +393,7 @@ namespace YunhaiUWP.Pages
 
             if (animation != null)
             {
-                var view = await WaitForPhotoViewAsync(0, generation);
+                var view = await WaitForPhotoViewAsync(FirstPhotoIndex, generation);
                 if (view == null || generation != _openGeneration || !_isOpen)
                 {
                     return;
@@ -620,7 +661,7 @@ namespace YunhaiUWP.Pages
 
         private static void Log(string message)
         {
-            Trace.WriteLine("[PhotoPreview] " + message);
+            // Trace.WriteLine("[PhotoPreview] " + message);
         }
 
         private static ConnectedAnimation? PrepareAnimation(string key, UIElement source)
@@ -690,7 +731,7 @@ namespace YunhaiUWP.Pages
 
         private PhotoView? FindPhotoViewForIndex(int index)
         {
-            if (index < 0 || index >= _items.Count) return null;
+            if (index < FirstPhotoIndex || index >= _items.Count) return null;
             return PhotoFlipView.ContainerFromIndex(index) is DependencyObject container
                 ? FindDescendant<PhotoView>(container)
                 : null;
@@ -746,7 +787,7 @@ namespace YunhaiUWP.Pages
             }
             catch (Exception ex)
             {
-                Debug.WriteLine("PhotoPreview.EnsureItemLoadedAsync error: " + ex);
+                // Debug.WriteLine("PhotoPreview.EnsureItemLoadedAsync error: " + ex);
             }
             finally
             {
@@ -756,11 +797,11 @@ namespace YunhaiUWP.Pages
 
         private void PreloadNeighbors(int index)
         {
-            if (index > 0 && index - 1 < _items.Count)
+            if (index > FirstPhotoIndex && index - 1 < _items.Count)
             {
                 _ = EnsureItemLoadedAsync(_items[index - 1]);
             }
-            if (index >= 0 && index + 1 < _items.Count)
+            if (index >= FirstPhotoIndex && index + 1 < _items.Count)
             {
                 _ = EnsureItemLoadedAsync(_items[index + 1]);
             }
@@ -782,7 +823,21 @@ namespace YunhaiUWP.Pages
             if (!_isOpen || _isSyncingSelection) return;
 
             int index = PhotoFlipView.SelectedIndex;
-            if (index < 0 || index >= _items.Count) return;
+            if (index < FirstPhotoIndex)
+            {
+                // 第 0、1 项是透明占位，禁止翻到；任何原生翻页/选中都弹回当前有效图片。
+                _isSyncingSelection = true;
+                try
+                {
+                    PhotoFlipView.SelectedIndex = _currentIndex >= FirstPhotoIndex ? _currentIndex : FirstPhotoIndex;
+                }
+                finally
+                {
+                    _isSyncingSelection = false;
+                }
+                return;
+            }
+            if (index >= _items.Count) return;
 
             _currentIndex = index;
             UpdateNavigationButtons();
@@ -793,7 +848,7 @@ namespace YunhaiUWP.Pages
 
         private void SelectIndex(int index)
         {
-            if (!_isOpen || index < 0 || index >= _items.Count) return;
+            if (!_isOpen || index < FirstPhotoIndex || index >= _items.Count) return;
             if (index == _currentIndex && PhotoFlipView.SelectedIndex == index) return;
 
             _currentIndex = index;
@@ -809,7 +864,7 @@ namespace YunhaiUWP.Pages
 
         private void GoPrevious()
         {
-            if (_currentIndex > 0)
+            if (_currentIndex > FirstPhotoIndex)
             {
                 SelectIndex(_currentIndex - 1);
             }
@@ -817,7 +872,7 @@ namespace YunhaiUWP.Pages
 
         private void GoNext()
         {
-            if (_currentIndex >= 0 && _currentIndex < _items.Count - 1)
+            if (_currentIndex >= FirstPhotoIndex && _currentIndex < _items.Count - 1)
             {
                 SelectIndex(_currentIndex + 1);
             }
@@ -826,8 +881,8 @@ namespace YunhaiUWP.Pages
         private void PhotoView_SwipeAvailabilityRequested(object sender, PhotoSwipeQueryEventArgs e)
         {
             e.CanSwipe = e.Direction > 0
-                ? _currentIndex >= 0 && _currentIndex < _items.Count - 1
-                : _currentIndex > 0;
+                ? _currentIndex >= FirstPhotoIndex && _currentIndex < _items.Count - 1
+                : _currentIndex > FirstPhotoIndex;
         }
 
         private void PhotoView_SwipeRequested(object sender, PhotoSwipeEventArgs e)
@@ -940,7 +995,7 @@ namespace YunhaiUWP.Pages
                     GoNext();
                     return true;
                 case VirtualKey.Home:
-                    SelectIndex(0);
+                    SelectIndex(FirstPhotoIndex);
                     return true;
                 case VirtualKey.End:
                     SelectIndex(_items.Count - 1);
@@ -1082,11 +1137,11 @@ namespace YunhaiUWP.Pages
 
         private async void MenuButton_OpenInNewWindow_Click(object sender, RoutedEventArgs e)
         {
-            if (_items.Count == 0) return;
+            if (_items.Count <= FirstPhotoIndex) return;
 
             var args = new PhotoWindowLaunchArgs();
             int startSeedIndex = 0;
-            for (int i = 0; i < _items.Count; i++)
+            for (int i = FirstPhotoIndex; i < _items.Count; i++)
             {
                 var item = _items[i];
                 var msg = item.Message;
@@ -1207,7 +1262,7 @@ namespace YunhaiUWP.Pages
             }
             catch (Exception ex)
             {
-                Debug.WriteLine("PhotoPreview.CopySingleImageToClipboardAsync error: " + ex);
+                // Debug.WriteLine("PhotoPreview.CopySingleImageToClipboardAsync error: " + ex);
             }
         }
 
@@ -1252,7 +1307,7 @@ namespace YunhaiUWP.Pages
             }
             catch (Exception ex)
             {
-                Debug.WriteLine("PhotoPreview.CopyMessageToClipboardAsync error: " + ex);
+                // Debug.WriteLine("PhotoPreview.CopyMessageToClipboardAsync error: " + ex);
             }
         }
 
@@ -1277,8 +1332,8 @@ namespace YunhaiUWP.Pages
         private void UpdateNavigationButtons()
         {
             if (Button_Left == null || Button_Right == null) return;
-            Button_Left.IsEnabled = _isOpen && _currentIndex > 0;
-            Button_Right.IsEnabled = _isOpen && _currentIndex >= 0 && _currentIndex < _items.Count - 1;
+            Button_Left.IsEnabled = _isOpen && _currentIndex > FirstPhotoIndex;
+            Button_Right.IsEnabled = _isOpen && _currentIndex >= FirstPhotoIndex && _currentIndex < _items.Count - 1;
         }
 
         private void UpdateToolbarActions()

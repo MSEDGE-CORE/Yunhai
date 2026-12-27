@@ -139,13 +139,17 @@ namespace YunhaiUWP.Pages
             }
         }
 
+        private const int FirstPhotoIndex = 2;
+
         private readonly ObservableCollection<PhotoWindowItem> _items = new ObservableCollection<PhotoWindowItem>();
-        private int _startIndex;
+        private int _startIndex = FirstPhotoIndex;
+        private int _currentIndex = FirstPhotoIndex;
         private bool _argsApplied;
+        private bool _isSyncingSelection;
 
         private PhotoWindowItem? CurrentItem =>
-            PhotoFlipView.SelectedIndex >= 0 && PhotoFlipView.SelectedIndex < _items.Count
-                ? _items[PhotoFlipView.SelectedIndex]
+            _currentIndex >= FirstPhotoIndex && _currentIndex < _items.Count
+                ? _items[_currentIndex]
                 : null;
 
         private bool IsDarkBackgroundNow
@@ -177,11 +181,16 @@ namespace YunhaiUWP.Pages
             if (_argsApplied || args == null || args.Items.Count == 0) return;
             _argsApplied = true;
 
+            for (int p = 0; p < FirstPhotoIndex; p++)
+            {
+                _items.Add(new PhotoWindowItem { Source = PhotoPlaceholderImage.Create() });
+            }
             foreach (var seed in args.Items)
             {
                 _items.Add(new PhotoWindowItem { Seed = seed });
             }
-            _startIndex = Math.Clamp(args.StartIndex, 0, _items.Count - 1);
+            _startIndex = Math.Clamp(args.StartIndex, 0, args.Items.Count - 1) + FirstPhotoIndex;
+            _currentIndex = _startIndex;
         }
 
         private void SetupTitleBar()
@@ -309,10 +318,19 @@ namespace YunhaiUWP.Pages
             PhotoFlipView.LayoutUpdated += PhotoFlipView_LayoutUpdated;
 
             // FlipView 在 Loaded 后设置选中项，确保容器真正生成并显示照片。
-            if (_items.Count > 0)
+            if (_items.Count > FirstPhotoIndex)
             {
-                int index = Math.Clamp(_startIndex, 0, _items.Count - 1);
-                PhotoFlipView.SelectedIndex = index;
+                int index = Math.Clamp(_startIndex, FirstPhotoIndex, _items.Count - 1);
+                _currentIndex = index;
+                _isSyncingSelection = true;
+                try
+                {
+                    PhotoFlipView.SelectedIndex = index;
+                }
+                finally
+                {
+                    _isSyncingSelection = false;
+                }
                 PhotoFlipView.UpdateLayout();
                 _ = EnsureItemLoadedAsync(_items[index]);
                 PreloadNeighbors(index);
@@ -373,7 +391,7 @@ namespace YunhaiUWP.Pages
 
         private void RefreshVisiblePhotoView(int index)
         {
-            if (index < 0 || index >= _items.Count) return;
+            if (index < FirstPhotoIndex || index >= _items.Count) return;
             if (PhotoFlipView.ContainerFromIndex(index) is DependencyObject container)
             {
                 var view = FindDescendant<PhotoView>(container);
@@ -425,17 +443,17 @@ namespace YunhaiUWP.Pages
                     break;
                 case VirtualKey.Left:
                 case VirtualKey.PageUp:
-                    if (PhotoFlipView.SelectedIndex > 0)
+                    if (_currentIndex > FirstPhotoIndex)
                     {
-                        PhotoFlipView.SelectedIndex--;
+                        SelectIndex(_currentIndex - 1);
                         args.Handled = true;
                     }
                     break;
                 case VirtualKey.Right:
                 case VirtualKey.PageDown:
-                    if (PhotoFlipView.SelectedIndex >= 0 && PhotoFlipView.SelectedIndex < _items.Count - 1)
+                    if (_currentIndex >= FirstPhotoIndex && _currentIndex < _items.Count - 1)
                     {
-                        PhotoFlipView.SelectedIndex++;
+                        SelectIndex(_currentIndex + 1);
                         args.Handled = true;
                     }
                     break;
@@ -444,29 +462,46 @@ namespace YunhaiUWP.Pages
 
         private void PhotoFlipView_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
-            int index = PhotoFlipView.SelectedIndex;
-            UpdateToolbarActions();
-            if (index < 0 || index >= _items.Count) return;
+            if (_isSyncingSelection) return;
 
+            int index = PhotoFlipView.SelectedIndex;
+            if (index < FirstPhotoIndex)
+            {
+                // 第 0、1 项是透明占位，不可翻到；弹回最后一张有效图片。
+                _isSyncingSelection = true;
+                try
+                {
+                    PhotoFlipView.SelectedIndex = _currentIndex >= FirstPhotoIndex ? _currentIndex : FirstPhotoIndex;
+                }
+                finally
+                {
+                    _isSyncingSelection = false;
+                }
+                return;
+            }
+            if (index >= _items.Count) return;
+
+            _currentIndex = index;
+            UpdateToolbarActions();
             _ = EnsureItemLoadedAsync(_items[index]);
             PreloadNeighbors(index);
         }
 
         private void PhotoView_SwipeAvailabilityRequested(object sender, PhotoSwipeQueryEventArgs e)
         {
-            int index = PhotoFlipView.SelectedIndex;
+            int index = _currentIndex;
             e.CanSwipe = e.Direction > 0
-                ? index >= 0 && index < _items.Count - 1
-                : index > 0;
+                ? index >= FirstPhotoIndex && index < _items.Count - 1
+                : index > FirstPhotoIndex;
         }
 
         private void PhotoView_SwipeRequested(object sender, PhotoSwipeEventArgs e)
         {
-            int index = PhotoFlipView.SelectedIndex;
+            int index = _currentIndex;
             int target = e.Direction > 0 ? index + 1 : index - 1;
-            if (target >= 0 && target < _items.Count)
+            if (target >= FirstPhotoIndex && target < _items.Count)
             {
-                PhotoFlipView.SelectedIndex = target;
+                SelectIndex(target);
                 e.Accepted = true;
             }
             else
@@ -581,11 +616,11 @@ namespace YunhaiUWP.Pages
 
         private void PreloadNeighbors(int index)
         {
-            if (index > 0 && index - 1 < _items.Count)
+            if (index > FirstPhotoIndex && index - 1 < _items.Count)
             {
                 _ = EnsureItemLoadedAsync(_items[index - 1]);
             }
-            if (index >= 0 && index + 1 < _items.Count)
+            if (index >= FirstPhotoIndex && index + 1 < _items.Count)
             {
                 _ = EnsureItemLoadedAsync(_items[index + 1]);
             }
@@ -597,9 +632,9 @@ namespace YunhaiUWP.Pages
 
         private void UpdateToolbarActions()
         {
-            int index = PhotoFlipView.SelectedIndex;
-            if (Button_Left != null) Button_Left.IsEnabled = _items.Count > 1 && index > 0;
-            if (Button_Right != null) Button_Right.IsEnabled = _items.Count > 1 && index >= 0 && index < _items.Count - 1;
+            int index = _currentIndex;
+            if (Button_Left != null) Button_Left.IsEnabled = _items.Count > FirstPhotoIndex + 1 && index > FirstPhotoIndex;
+            if (Button_Right != null) Button_Right.IsEnabled = _items.Count > FirstPhotoIndex + 1 && index >= FirstPhotoIndex && index < _items.Count - 1;
 
             var seed = CurrentItem?.Seed;
             bool canAct = seed != null
@@ -620,8 +655,17 @@ namespace YunhaiUWP.Pages
 
         private void SelectIndex(int index)
         {
-            if (index < 0 || index >= _items.Count) return;
-            PhotoFlipView.SelectedIndex = index;
+            if (index < FirstPhotoIndex || index >= _items.Count) return;
+            _currentIndex = index;
+            _isSyncingSelection = true;
+            try
+            {
+                PhotoFlipView.SelectedIndex = index;
+            }
+            finally
+            {
+                _isSyncingSelection = false;
+            }
             UpdateToolbarActions();
             _ = EnsureItemLoadedAsync(_items[index]);
             PreloadNeighbors(index);
@@ -630,17 +674,17 @@ namespace YunhaiUWP.Pages
 
         private void GoPrevious()
         {
-            if (PhotoFlipView.SelectedIndex > 0)
+            if (_currentIndex > FirstPhotoIndex)
             {
-                SelectIndex(PhotoFlipView.SelectedIndex - 1);
+                SelectIndex(_currentIndex - 1);
             }
         }
 
         private void GoNext()
         {
-            if (PhotoFlipView.SelectedIndex >= 0 && PhotoFlipView.SelectedIndex < _items.Count - 1)
+            if (_currentIndex >= FirstPhotoIndex && _currentIndex < _items.Count - 1)
             {
-                SelectIndex(PhotoFlipView.SelectedIndex + 1);
+                SelectIndex(_currentIndex + 1);
             }
         }
 

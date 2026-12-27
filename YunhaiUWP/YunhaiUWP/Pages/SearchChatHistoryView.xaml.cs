@@ -812,14 +812,14 @@ namespace YunhaiUWP.Pages
                 var nav = GetNavPage();
                 if (nav == null)
                 {
-                    Trace.WriteLine("[PhotoPreview] [SearchGrid] nav is null");
+                    // Trace.WriteLine("[PhotoPreview] [SearchGrid] nav is null");
                     return;
                 }
 
                 int startIndex = _allPhotoItems.FindIndex(p => p != null && string.Equals(p.MessageId, clickedItem.MessageId, StringComparison.OrdinalIgnoreCase));
                 if (startIndex < 0)
                 {
-                    Trace.WriteLine("[PhotoPreview] [SearchGrid] clicked item not found in _allPhotoItems");
+                    // Trace.WriteLine("[PhotoPreview] [SearchGrid] clicked item not found in _allPhotoItems");
                     return;
                 }
 
@@ -828,7 +828,7 @@ namespace YunhaiUWP.Pages
 
                 var container = GridView_Photos.ContainerFromItem(clickedItem) as DependencyObject;
                 Image sourceImage = container != null ? FindFirstVisibleImage(container) : null;
-                Trace.WriteLine($"[PhotoPreview] [SearchGrid] click msgId={clickedItem.MessageId}, startIndex={startIndex}, total={photos.Count}, sourceFound={sourceImage != null}, sourceSize={sourceImage?.ActualWidth ?? 0:F0}x{sourceImage?.ActualHeight ?? 0:F0}");
+                // Trace.WriteLine($"[PhotoPreview] [SearchGrid] click msgId={clickedItem.MessageId}, startIndex={startIndex}, total={photos.Count}, sourceFound={sourceImage != null}, sourceSize={sourceImage?.ActualWidth ?? 0:F0}x{sourceImage?.ActualHeight ?? 0:F0}");
 
                 await nav.ShowPhotoPreviewAsync(sourceImage, photos, startIndex, ResolvePhotoGridImageAsync);
             }
@@ -845,7 +845,7 @@ namespace YunhaiUWP.Pages
             var item = _allPhotoItems.FirstOrDefault(p => p != null && string.Equals(p.MessageId, messageId, StringComparison.OrdinalIgnoreCase));
             if (item == null || Grid_PhotosPanel.Visibility != Visibility.Visible)
             {
-                Trace.WriteLine($"[PhotoPreview] ResolvePhotoGridImage abort: itemNull={item == null}, panelVis={Grid_PhotosPanel.Visibility}, id={messageId}");
+                // Trace.WriteLine($"[PhotoPreview] ResolvePhotoGridImage abort: itemNull={item == null}, panelVis={Grid_PhotosPanel.Visibility}, id={messageId}");
                 return null;
             }
 
@@ -856,7 +856,7 @@ namespace YunhaiUWP.Pages
                     await ChatContentView.LoadPhotoImageAsync(item.MessageInternal);
                     item.NotifyPhotoImageChanged();
                 }
-                catch (Exception ex) { Trace.WriteLine("[PhotoPreview] ResolvePhotoGridImage load error: " + ex.Message); }
+                catch (Exception ex) { /* Trace.WriteLine("[PhotoPreview] ResolvePhotoGridImage load error: " + ex.Message); */ }
             }
 
             var sv = FindDescendant<ScrollViewer>(GridView_Photos);
@@ -940,7 +940,7 @@ namespace YunhaiUWP.Pages
                 await Task.Delay(40);
             }
 
-            Trace.WriteLine($"[PhotoPreview] ResolvePhotoGridImage timeout id={messageId}, hasSv={sv != null}, iy={lastIy:F1}, ih={lastIh:F1}, svy={lastSvy:F1}, svh={lastSvh:F1}");
+            // Trace.WriteLine($"[PhotoPreview] ResolvePhotoGridImage timeout id={messageId}, hasSv={sv != null}, iy={lastIy:F1}, ih={lastIh:F1}, svy={lastSvy:F1}, svh={lastSvh:F1}");
             return null;
         }
 

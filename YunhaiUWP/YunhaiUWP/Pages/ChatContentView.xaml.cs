@@ -1102,12 +1102,12 @@ namespace YunhaiUWP.Pages
             var msg = FindMessageById(messageId);
             if (msg == null)
             {
-                Trace.WriteLine($"[PhotoPreview] [PhotoBubble] FindPhotoBubbleImage: message not in _messages, id={messageId}");
+                // Trace.WriteLine($"[PhotoPreview] [PhotoBubble] FindPhotoBubbleImage: message not in _messages, id={messageId}");
                 return null;
             }
             if (!IsElementVisibleChain(ChatContent_ListView))
             {
-                Trace.WriteLine($"[PhotoPreview] [PhotoBubble] FindPhotoBubbleImage: ChatContent_ListView not visible, id={messageId}");
+                // Trace.WriteLine($"[PhotoPreview] [PhotoBubble] FindPhotoBubbleImage: ChatContent_ListView not visible, id={messageId}");
                 return null;
             }
 
@@ -1115,14 +1115,14 @@ namespace YunhaiUWP.Pages
             var container = ChatContent_ListView.ContainerFromItem(msg) as DependencyObject;
             if (container == null)
             {
-                Trace.WriteLine($"[PhotoPreview] [PhotoBubble] FindPhotoBubbleImage: container null, id={messageId}");
+                // Trace.WriteLine($"[PhotoPreview] [PhotoBubble] FindPhotoBubbleImage: container null, id={messageId}");
                 return null;
             }
 
             var image = FindPhotoImageInTree(container, msg);
-            Debug.WriteLine(image != null
-                ? $"[PhotoBubble] FindPhotoBubbleImage ok id={messageId}, size={image.ActualWidth:F1}x{image.ActualHeight:F1}, hasSource={image.Source != null}"
-                : $"[PhotoBubble] FindPhotoImageInTree returned null for visible container, id={messageId}");
+            // Debug.WriteLine(image != null
+            //     ? $"[PhotoBubble] FindPhotoBubbleImage ok id={messageId}, size={image.ActualWidth:F1}x{image.ActualHeight:F1}, hasSource={image.Source != null}"
+            //     : $"[PhotoBubble] FindPhotoImageInTree returned null for visible container, id={messageId}");
             return image;
         }
 
@@ -1135,30 +1135,30 @@ namespace YunhaiUWP.Pages
             var msg = FindMessageById(messageId);
             if (msg == null)
             {
-                Trace.WriteLine($"[PhotoPreview] [PhotoBubble] EnsureVisible: message not in _messages, id={messageId}");
+                // Trace.WriteLine($"[PhotoPreview] [PhotoBubble] EnsureVisible: message not in _messages, id={messageId}");
                 return null;
             }
 
             if (msg.PhotoImage == null)
             {
-                try { await LoadPhotoImageAsync(msg); } catch (Exception ex) { Trace.WriteLine("[PhotoPreview] [PhotoBubble] LoadPhotoImageAsync ex: " + ex.Message); }
+                try { await LoadPhotoImageAsync(msg); } catch (Exception ex) { /* Trace.WriteLine("[PhotoPreview] [PhotoBubble] LoadPhotoImageAsync ex: " + ex.Message); */ }
             }
             if (msg.PhotoImage == null)
             {
-                Trace.WriteLine($"[PhotoPreview] [PhotoBubble] EnsureVisible: PhotoImage still null, id={messageId}");
+                // Trace.WriteLine($"[PhotoPreview] [PhotoBubble] EnsureVisible: PhotoImage still null, id={messageId}");
                 return null;
             }
 
             if (!IsElementVisibleChain(ChatContent_ListView))
             {
-                Trace.WriteLine($"[PhotoPreview] [PhotoBubble] EnsureVisible: ChatContent_ListView not visible (owner detached/hidden?), id={messageId}");
+                // Trace.WriteLine($"[PhotoPreview] [PhotoBubble] EnsureVisible: ChatContent_ListView not visible (owner detached/hidden?), id={messageId}");
                 return null;
             }
 
             var sv = FindScrollViewer(ChatContent_ListView);
             if (sv == null || sv.ActualHeight < 10)
             {
-                Trace.WriteLine($"[PhotoPreview] [PhotoBubble] EnsureVisible: ScrollViewer invalid, id={messageId}, svHeight={sv?.ActualHeight ?? 0}");
+                // Trace.WriteLine($"[PhotoPreview] [PhotoBubble] EnsureVisible: ScrollViewer invalid, id={messageId}, svHeight={sv?.ActualHeight ?? 0}");
                 return null;
             }
 
@@ -1192,7 +1192,7 @@ namespace YunhaiUWP.Pages
                                 && Math.Abs(lastTopLeft.Value.Y - iy) < 0.5
                                 && !scrolledThisRound)
                             {
-                                Trace.WriteLine($"[PhotoPreview] [PhotoBubble] EnsureVisible ok attempt={attempt}, pos=({ix:F1},{iy:F1}), size={iw:F1}x{ih:F1}, id={messageId}");
+                                // Trace.WriteLine($"[PhotoPreview] [PhotoBubble] EnsureVisible ok attempt={attempt}, pos=({ix:F1},{iy:F1}), size={iw:F1}x{ih:F1}, id={messageId}");
                                 return image;
                             }
                             lastTopLeft = new Windows.Foundation.Point(ix, iy);
@@ -1219,7 +1219,7 @@ namespace YunhaiUWP.Pages
                 }
                 await Task.Delay(30);
             }
-            Trace.WriteLine($"[PhotoPreview] [PhotoBubble] EnsureVisible timed out after retries, id={messageId}");
+            // Trace.WriteLine($"[PhotoPreview] [PhotoBubble] EnsureVisible timed out after retries, id={messageId}");
             return null;
         }
 
