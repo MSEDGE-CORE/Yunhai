@@ -1096,71 +1096,172 @@ namespace YunhaiUWP.Pages
             _ = nav.ShowPhotoPreviewAsync(this, photos, startIndex);
         }
 
-        /// <summary>查找某条图片消息在当前气泡中的 Image 元素（用于进入预览的 ConnectedAnimation 源）。</summary>
+        /// <summary>查找某条图片消息在当前气泡中的可见 Image 元素（用于进入预览的 ConnectedAnimation 源）。</summary>
         internal Image FindPhotoBubbleImage(string messageId)
         {
             var msg = FindMessageById(messageId);
-            if (msg == null) return null;
+            if (msg == null)
+            {
+                Trace.WriteLine($"[PhotoPreview] [PhotoBubble] FindPhotoBubbleImage: message not in _messages, id={messageId}");
+                return null;
+            }
+            if (!IsElementVisibleChain(ChatContent_ListView))
+            {
+                Trace.WriteLine($"[PhotoPreview] [PhotoBubble] FindPhotoBubbleImage: ChatContent_ListView not visible, id={messageId}");
+                return null;
+            }
+
+            ChatContent_ListView.UpdateLayout();
             var container = ChatContent_ListView.ContainerFromItem(msg) as DependencyObject;
-            if (container == null) return null;
-            return FindPhotoImageInTree(container, msg);
+            if (container == null)
+            {
+                Trace.WriteLine($"[PhotoPreview] [PhotoBubble] FindPhotoBubbleImage: container null, id={messageId}");
+                return null;
+            }
+
+            var image = FindPhotoImageInTree(container, msg);
+            Debug.WriteLine(image != null
+                ? $"[PhotoBubble] FindPhotoBubbleImage ok id={messageId}, size={image.ActualWidth:F1}x{image.ActualHeight:F1}, hasSource={image.Source != null}"
+                : $"[PhotoBubble] FindPhotoImageInTree returned null for visible container, id={messageId}");
+            return image;
         }
 
         /// <summary>
-        /// 返回预览时把对应图片气泡滚入可视区域，并返回可用的 Image 目标；不可见时返回 null 以跳过动画。
+        /// 返回预览时把对应图片气泡滚入可视区域（完整落入视口且位置稳定后再返回），
+        /// 并返回可用的可见 Image 目标；不可见时返回 null 以跳过动画。
         /// </summary>
         internal async Task<Image> EnsurePhotoBubbleImageVisibleAsync(string messageId)
         {
             var msg = FindMessageById(messageId);
-            if (msg == null) return null;
-
-            if (msg.PhotoImage == null && msg.StagedLocalFile == null)
+            if (msg == null)
             {
-                try { await LoadPhotoImageAsync(msg); } catch { }
+                Trace.WriteLine($"[PhotoPreview] [PhotoBubble] EnsureVisible: message not in _messages, id={messageId}");
+                return null;
             }
-            if (msg.PhotoImage == null) return null;
+
+            if (msg.PhotoImage == null)
+            {
+                try { await LoadPhotoImageAsync(msg); } catch (Exception ex) { Trace.WriteLine("[PhotoPreview] [PhotoBubble] LoadPhotoImageAsync ex: " + ex.Message); }
+            }
+            if (msg.PhotoImage == null)
+            {
+                Trace.WriteLine($"[PhotoPreview] [PhotoBubble] EnsureVisible: PhotoImage still null, id={messageId}");
+                return null;
+            }
+
+            if (!IsElementVisibleChain(ChatContent_ListView))
+            {
+                Trace.WriteLine($"[PhotoPreview] [PhotoBubble] EnsureVisible: ChatContent_ListView not visible (owner detached/hidden?), id={messageId}");
+                return null;
+            }
 
             var sv = FindScrollViewer(ChatContent_ListView);
-            if (sv == null) return null;
+            if (sv == null || sv.ActualHeight < 10)
+            {
+                Trace.WriteLine($"[PhotoPreview] [PhotoBubble] EnsureVisible: ScrollViewer invalid, id={messageId}, svHeight={sv?.ActualHeight ?? 0}");
+                return null;
+            }
 
-            for (int attempt = 0; attempt < 16; attempt++)
+            Windows.Foundation.Point? lastTopLeft = null;
+            bool scrolledThisRound = false;
+            for (int attempt = 0; attempt < 36; attempt++)
             {
                 var container = ChatContent_ListView.ContainerFromItem(msg) as ListViewItem;
                 if (container == null)
                 {
-                    ChatContent_ListView.ScrollIntoView(msg, ScrollIntoViewAlignment.Default);
+                    ChatContent_ListView.ScrollIntoView(msg, ScrollIntoViewAlignment.Leading);
                     ChatContent_ListView.UpdateLayout();
+                    lastTopLeft = null;
+                    scrolledThisRound = true;
                 }
                 else
                 {
                     var image = FindPhotoImageInTree(container, msg);
-                    if (image != null && image.ActualWidth > 1 && image.ActualHeight > 1)
+                    if (image != null && image.Source != null && image.ActualWidth > 2 && image.ActualHeight > 2
+                        && TryGetBoundsInWindow(image, out var ix, out var iy, out var iw, out var ih)
+                        && TryGetBoundsInWindow(sv, out var svx, out var svy, out var svw, out var svh))
                     {
-                        var pos = image.TransformToVisual(sv).TransformPoint(new Windows.Foundation.Point(0, 0));
-                        bool visible = pos.Y + image.ActualHeight > 0 && pos.Y < sv.ViewportHeight;
-                        if (visible) return image;
+                        // 必须完整落在 ListView 的 ScrollViewer 可视范围内，避免部分遮挡导致衔接矩形错误
+                        bool fullyVisible = ix >= svx - 1 && iy >= svy + 1
+                            && ix + iw <= svx + svw + 1 && iy + ih <= svy + svh - 1;
 
-                        ChatContent_ListView.ScrollIntoView(msg, ScrollIntoViewAlignment.Default);
-                        ChatContent_ListView.UpdateLayout();
+                        if (fullyVisible)
+                        {
+                            if (lastTopLeft.HasValue
+                                && Math.Abs(lastTopLeft.Value.X - ix) < 0.5
+                                && Math.Abs(lastTopLeft.Value.Y - iy) < 0.5
+                                && !scrolledThisRound)
+                            {
+                                Trace.WriteLine($"[PhotoPreview] [PhotoBubble] EnsureVisible ok attempt={attempt}, pos=({ix:F1},{iy:F1}), size={iw:F1}x{ih:F1}, id={messageId}");
+                                return image;
+                            }
+                            lastTopLeft = new Windows.Foundation.Point(ix, iy);
+                            if (!scrolledThisRound)
+                            {
+                                // 等一帧确认不是惯性滚动中间帧
+                                await Task.Delay(25);
+                                continue;
+                            }
+                            scrolledThisRound = false;
+                        }
+                        else
+                        {
+                            lastTopLeft = null;
+                            ChatContent_ListView.ScrollIntoView(msg, ScrollIntoViewAlignment.Leading);
+                            ChatContent_ListView.UpdateLayout();
+                            scrolledThisRound = true;
+                        }
+                    }
+                    else
+                    {
+                        lastTopLeft = null;
                     }
                 }
-                await Task.Delay(20);
+                await Task.Delay(30);
             }
+            Trace.WriteLine($"[PhotoPreview] [PhotoBubble] EnsureVisible timed out after retries, id={messageId}");
             return null;
+        }
+
+        private static bool TryGetBoundsInWindow(FrameworkElement element, out double x, out double y, out double w, out double h)
+        {
+            x = y = w = h = 0;
+            if (element == null || Window.Current?.Content == null) return false;
+            try
+            {
+                var p = element.TransformToVisual(Window.Current.Content).TransformPoint(new Windows.Foundation.Point(0, 0));
+                x = p.X; y = p.Y; w = element.ActualWidth; h = element.ActualHeight;
+                return true;
+            }
+            catch { return false; }
+        }
+
+        private static bool IsElementVisibleChain(DependencyObject element)
+        {
+            for (var cur = element; cur != null; cur = VisualTreeHelper.GetParent(cur))
+            {
+                if (cur is FrameworkElement fe && fe.Visibility != Visibility.Visible) return false;
+            }
+            return true;
         }
 
         private static Image FindPhotoImageInTree(DependencyObject root, Class_ChatMessage msg)
         {
             if (root == null || msg == null) return null;
+            // UWP 中 Visibility.Collapsed 的元素仍在 VisualTree 中（另一个左右气泡分支），
+            // 不跳过会拿到隐藏分支里 MessageId 相同但屏幕外/尺寸为 0 的 Image，导致 PrepareToAnimate 失效或错位。
+            if (root is FrameworkElement feCheck && feCheck.Visibility != Visibility.Visible) return null;
 
-            if (root is FrameworkElement fe && fe.Tag is string tag
+            if (root is FrameworkElement fe && fe is not Button && fe.Tag is string tag
                 && string.Equals(tag, msg.MessageId, StringComparison.OrdinalIgnoreCase))
             {
                 var taggedImage = FindFirstDescendantImage(fe);
-                if (taggedImage != null) return taggedImage;
+                if (taggedImage != null && taggedImage.Source != null && IsElementVisibleChain(taggedImage))
+                    return taggedImage;
             }
 
-            if (root is Image image && msg.PhotoImage != null && ReferenceEquals(image.Source, msg.PhotoImage))
+            if (root is Image image && msg.PhotoImage != null && ReferenceEquals(image.Source, msg.PhotoImage)
+                && IsElementVisibleChain(image))
             {
                 return image;
             }
@@ -1177,6 +1278,7 @@ namespace YunhaiUWP.Pages
         private static Image FindFirstDescendantImage(DependencyObject root)
         {
             if (root == null) return null;
+            if (root is FrameworkElement fe && fe.Visibility != Visibility.Visible) return null;
             if (root is Image image) return image;
             int count = VisualTreeHelper.GetChildrenCount(root);
             for (int i = 0; i < count; i++)

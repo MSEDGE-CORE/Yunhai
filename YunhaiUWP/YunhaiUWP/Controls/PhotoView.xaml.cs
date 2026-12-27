@@ -294,6 +294,7 @@ namespace YunhaiUWP.Controls
         /// </summary>
         public void RefreshPhoto()
         {
+            PhotoImage.Margin = new Thickness(0);
             ApplySource(Source);
             ApplyBaseLayout();
             UpdateTransforms();
@@ -488,6 +489,7 @@ namespace YunhaiUWP.Controls
 
         public void ResetView()
         {
+            PhotoImage.Margin = new Thickness(0);
             SnapSwipeBackImmediately();
             _suppressZoomLink = true;
             try
@@ -505,6 +507,36 @@ namespace YunhaiUWP.Controls
             SetOffsetsInternal(0, 0, 1.0);
             UpdateTransforms();
             ZoomChanged?.Invoke(this, EventArgs.Empty);
+        }
+
+        /// <summary>
+        /// 在 ConnectedAnimation 转场前复位缩放、平移、旋转和下拉位移：
+        /// UWP ConnectedAnimation 按布局矩形计算起止位置、忽略 RenderTransform，
+        /// 若带着手势变换去启动会导致目标位置与画面不一致（衔接错位）。
+        /// </summary>
+        public void ResetForTransition()
+        {
+            ImageRotation = 0;
+            ResetView();
+            ApplyBaseLayout();
+        }
+
+        /// <summary>
+        /// 下滑达到阈值松手关闭时调用：保持当前下拉后的 Y 位置，不闪回 Y=0。
+        /// 先把当前 RenderTransform 的纵向位移读出来复位，再以 Margin(Top=+dy, Bottom=-dy) 写回布局位置
+        /// （不改变 ActualHeight/ActualWidth，画面原地不动），从而忽略 RenderTransform 的
+        /// ConnectedAnimation 也能从松手位置直接起跳。
+        /// </summary>
+        public void ResetForDismissTransition()
+        {
+            double keepY = PhotoTranslate != null ? PhotoTranslate.Y : 0;
+            ImageRotation = 0;
+            ResetView();
+            ApplyBaseLayout();
+            PhotoImage.Margin = Math.Abs(keepY) > 0.01
+                ? new Thickness(0, keepY, 0, -keepY)
+                : new Thickness(0);
+            PhotoImage.UpdateLayout();
         }
 
         public void SetZoomAt(Point viewportPoint, double targetZoom)

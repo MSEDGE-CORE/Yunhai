@@ -1,5 +1,7 @@
 using System;
+using System.Diagnostics;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using Windows.Security.Cryptography;
 using Windows.Security.Cryptography.DataProtection;
@@ -15,10 +17,29 @@ internal static class DpapiStorage
     {
         if (file == null) throw new ArgumentNullException(nameof(file));
 
+        var folder = await file.GetParentAsync();
+        await WriteAtomicAsync(folder, file.Name, text);
+    }
+
+    /// <summary>先写临时文件再重命名替换，避免 ReplaceExisting 截断期间读端拿到空文件或半截数据。</summary>
+    private static async Task WriteAtomicAsync(StorageFolder folder, string fileName, string text)
+    {
         var input = CryptographicBuffer.ConvertStringToBinary(text ?? string.Empty, BinaryStringEncoding.Utf8);
         var provider = new DataProtectionProvider(ProtectionDescriptor);
         var protectedBuffer = await provider.ProtectAsync(input);
-        await FileIO.WriteBufferAsync(file, protectedBuffer);
+
+        var tempName = fileName + ".tmp." + Guid.NewGuid().ToString("N");
+        var temp = await folder.CreateFileAsync(tempName, CreationCollisionOption.GenerateUniqueName);
+        try
+        {
+            await FileIO.WriteBufferAsync(temp, protectedBuffer);
+            await temp.MoveAsync(folder, fileName, NameCollisionOption.ReplaceExisting);
+        }
+        catch
+        {
+            try { await temp.DeleteAsync(StorageDeleteOption.PermanentDelete); } catch { }
+            throw;
+        }
     }
 
     public static async Task<string> ReadTextAsync(StorageFile file)
@@ -26,9 +47,26 @@ internal static class DpapiStorage
         if (file == null) throw new ArgumentNullException(nameof(file));
 
         var protectedBuffer = await FileIO.ReadBufferAsync(file);
-        var provider = new DataProtectionProvider();
-        var input = await provider.UnprotectAsync(protectedBuffer);
-        return CryptographicBuffer.ConvertBinaryToString(BinaryStringEncoding.Utf8, input);
+        if (protectedBuffer == null || protectedBuffer.Length == 0)
+        {
+            throw new InvalidDataException($"DPAPI 文件为空或截断: {file.Name}");
+        }
+
+        try
+        {
+            var provider = new DataProtectionProvider();
+            var input = await provider.UnprotectAsync(protectedBuffer);
+            if (input == null || input.Length == 0)
+            {
+                throw new InvalidDataException($"DPAPI 解密结果为空: {file.Name}");
+            }
+            return CryptographicBuffer.ConvertBinaryToString(BinaryStringEncoding.Utf8, input);
+        }
+        catch (Exception ex) when (ex is ArgumentException or COMException or InvalidDataException)
+        {
+            // 空/截断/非本机本用户加密的文件，UnprotectAsync 会抛 ArgumentOutOfRangeException 或 COMException。
+            throw new InvalidDataException($"DPAPI 数据损坏或不可解密: {file.Name}", ex);
+        }
     }
 
     public static async Task<string> ReadTextWithMigrationAsync(
@@ -43,11 +81,30 @@ internal static class DpapiStorage
         }
         catch (FileNotFoundException)
         {
+            // 尝试旧版明文文件迁移
+        }
+        catch (Exception ex) when (ex is ArgumentException or COMException or InvalidDataException)
+        {
+            Debug.WriteLine($"ReadTextWithMigrationAsync 加密文件损坏 [{encryptedFileName}]: {ex.Message}");
+        }
+
+        try
+        {
             var legacyFile = await folder.GetFileAsync(legacyFileName);
             var text = await FileIO.ReadTextAsync(legacyFile);
-            var encryptedFile = await folder.CreateFileAsync(encryptedFileName, CreationCollisionOption.ReplaceExisting);
-            await WriteTextAsync(encryptedFile, text);
+            await WriteAtomicAsync(folder, encryptedFileName, text);
             return text;
+        }
+        catch (FileNotFoundException)
+        {
+            // 既无可用加密数据也无旧版明文：删除损坏的 .dpapi，避免每次启动重复报错，下次保存时重建。
+            try
+            {
+                var broken = await folder.GetFileAsync(encryptedFileName);
+                await broken.DeleteAsync(StorageDeleteOption.PermanentDelete);
+            }
+            catch (FileNotFoundException) { }
+            return null;
         }
     }
 
@@ -60,6 +117,11 @@ internal static class DpapiStorage
         }
         catch (FileNotFoundException)
         {
+            return null;
+        }
+        catch (Exception ex) when (ex is ArgumentException or COMException or InvalidDataException)
+        {
+            Debug.WriteLine($"TryReadTextAsync 数据损坏 [{fileName}]: {ex.Message}");
             return null;
         }
     }

@@ -112,7 +112,7 @@
 
         <Grid Name="Grid_PhotosPanel" Visibility="Collapsed">
             <Grid Margin="0" Padding="0" Background="Transparent">
-                <GridView Padding="8,60,8,0" HorizontalAlignment="Center" ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Hidden" VerticalAlignment="Stretch" Name="GridView_Photos"  IsItemClickEnabled="True" SelectionMode="Single" >
+                <GridView Padding="8,60,8,0" HorizontalAlignment="Center" ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Hidden" VerticalAlignment="Stretch" Name="GridView_Photos"  IsItemClickEnabled="True" ItemClick="GridView_Photos_ItemClick" SelectionMode="Single" >
                     <GridView.ItemContainerTransitions>
                         <TransitionCollection>
                             <RepositionThemeTransition IsStaggeringEnabled="False"/>
@@ -142,7 +142,11 @@
 
         <Grid Name="Grid_FilesPanel" Visibility="Collapsed">
             <ListView Padding="0,56,0,4" Name="FilesPanel_ListView" ScrollViewer.VerticalScrollBarVisibility="Hidden" Margin="0,0,0,0" SelectionMode="Single" IsItemClickEnabled="True" ItemClick="Search_ListView_ItemClick" ItemTemplate="{StaticResource ChatBubbleTemplate}" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" ScrollViewer.CanContentRenderOutsideBounds="True">
-                
+                <ListView.ItemContainerTransitions>
+                    <TransitionCollection>
+                        <RepositionThemeTransition IsStaggeringEnabled="False"/>
+                    </TransitionCollection>
+                </ListView.ItemContainerTransitions>
             </ListView>
             <TextBlock x:Name="TextBlock_NoFiles" Text="无文件" FontFamily="HarmonyOS Sans SC" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="4,66,4,4" Visibility="Collapsed"/>
         </Grid>

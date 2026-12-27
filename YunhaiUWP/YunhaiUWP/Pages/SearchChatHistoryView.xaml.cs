@@ -795,13 +795,193 @@ namespace YunhaiUWP.Pages
 
         private void GridView_Photos_ItemClick(object sender, ItemClickEventArgs e)
         {
-            string messageId = (e.ClickedItem as PhotoGridItem)?.MessageId
-                ?? (e.ClickedItem as Class_ChatMessage)?.MessageId;
-            if (!string.IsNullOrEmpty(messageId))
+            if (e.ClickedItem is PhotoGridItem item)
             {
-                _ = JumpToMessageAsync(messageId);
+                _ = OpenPhotoPreviewFromGridAsync(item);
             }
             _ = Dispatcher.RunAsync(CoreDispatcherPriority.Low, () => GridView_Photos.SelectedIndex = -1);
+        }
+
+        // 图片 Tab 单击：按默认预览方式打开（主窗口走 PhotoPreview + ConnectedAnimation，新窗口/系统同理）；
+        // 右键菜单“定位到此消息”仍保留原 JumpToMessageAsync 跳转逻辑。
+        private async Task OpenPhotoPreviewFromGridAsync(PhotoGridItem clickedItem)
+        {
+            try
+            {
+                if (clickedItem == null || string.IsNullOrEmpty(clickedItem.MessageId)) return;
+                var nav = GetNavPage();
+                if (nav == null)
+                {
+                    Trace.WriteLine("[PhotoPreview] [SearchGrid] nav is null");
+                    return;
+                }
+
+                int startIndex = _allPhotoItems.FindIndex(p => p != null && string.Equals(p.MessageId, clickedItem.MessageId, StringComparison.OrdinalIgnoreCase));
+                if (startIndex < 0)
+                {
+                    Trace.WriteLine("[PhotoPreview] [SearchGrid] clicked item not found in _allPhotoItems");
+                    return;
+                }
+
+                var photos = _allPhotoItems.Where(p => p?.MessageInternal != null).Select(p => p.MessageInternal).ToList();
+                if (startIndex >= photos.Count) startIndex = 0;
+
+                var container = GridView_Photos.ContainerFromItem(clickedItem) as DependencyObject;
+                Image sourceImage = container != null ? FindFirstVisibleImage(container) : null;
+                Trace.WriteLine($"[PhotoPreview] [SearchGrid] click msgId={clickedItem.MessageId}, startIndex={startIndex}, total={photos.Count}, sourceFound={sourceImage != null}, sourceSize={sourceImage?.ActualWidth ?? 0:F0}x{sourceImage?.ActualHeight ?? 0:F0}");
+
+                await nav.ShowPhotoPreviewAsync(sourceImage, photos, startIndex, ResolvePhotoGridImageAsync);
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("OpenPhotoPreviewFromGridAsync error: " + ex);
+            }
+        }
+
+        // 返回动画目标：把对应图片格子滚到完整可见且位置稳定后，返回它的 Image；不可达时返回 null 安全跳过动画
+        private async Task<Image> ResolvePhotoGridImageAsync(string messageId)
+        {
+            if (string.IsNullOrEmpty(messageId)) return null;
+            var item = _allPhotoItems.FirstOrDefault(p => p != null && string.Equals(p.MessageId, messageId, StringComparison.OrdinalIgnoreCase));
+            if (item == null || Grid_PhotosPanel.Visibility != Visibility.Visible)
+            {
+                Trace.WriteLine($"[PhotoPreview] ResolvePhotoGridImage abort: itemNull={item == null}, panelVis={Grid_PhotosPanel.Visibility}, id={messageId}");
+                return null;
+            }
+
+            if (item.PhotoImage == null && item.MessageInternal != null)
+            {
+                try
+                {
+                    await ChatContentView.LoadPhotoImageAsync(item.MessageInternal);
+                    item.NotifyPhotoImageChanged();
+                }
+                catch (Exception ex) { Trace.WriteLine("[PhotoPreview] ResolvePhotoGridImage load error: " + ex.Message); }
+            }
+
+            var sv = FindDescendant<ScrollViewer>(GridView_Photos);
+            Windows.Foundation.Point? lastPos = null;
+            double lastIy = 0, lastIh = 0, lastSvy = 0, lastSvh = 0;
+
+            for (int attempt = 0; attempt < 40; attempt++)
+            {
+                GridView_Photos.UpdateLayout();
+                var container = GridView_Photos.ContainerFromItem(item) as DependencyObject;
+                var image = container != null ? FindFirstVisibleImage(container) : null;
+
+                double svx = 0, svy = 0;
+                bool hasSvBounds = sv != null && sv.ActualHeight > 10
+                    && TryGetWindowPoint(sv, out svx, out svy);
+
+                if (image != null && image.Source != null && image.ActualWidth > 2 && image.ActualHeight > 2
+                    && TryGetWindowPoint(image, out double ix, out double iy))
+                {
+                    double iw = image.ActualWidth, ih = image.ActualHeight;
+                    lastIy = iy; lastIh = ih; lastSvy = hasSvBounds ? svy : 0; lastSvh = hasSvBounds ? sv.ActualHeight : 0;
+
+                    // ScrollViewer 顶边 svy 本身已在顶部栏下方（如 svy=60），GridView 原生 Padding 60 正好让首行落在 svy+60；
+                    // 可见区判断按 ScrollViewer 自身视口上下边界即可，不要重复叠加 64px 顶栏偏移（否则首行永远差几像素不达标）。
+                    double topBound = hasSvBounds ? svy + 2 : 0;
+                    double bottomBound = hasSvBounds ? svy + sv.ActualHeight - 2 : double.MaxValue;
+                    bool fullyVisible = !hasSvBounds || (iy >= topBound - 1 && iy + ih <= bottomBound + 1);
+
+                    if (fullyVisible)
+                    {
+                        if (lastPos.HasValue && Math.Abs(lastPos.Value.X - ix) < 0.5 && Math.Abs(lastPos.Value.Y - iy) < 0.5)
+                            return image;
+
+                        lastPos = new Windows.Foundation.Point(ix, iy);
+                        await Task.Delay(40);
+                        continue;
+                    }
+
+                    lastPos = null;
+                    // 关键修复：不再每 30ms 反复 ScrollIntoView（既会被判定“已可见”而不动，也会不断重启平滑滚动动画）。
+                    // 直接对内部 ScrollViewer 做无动画 ChangeView，把格子精确移到 [72, ViewportHeight-10] 的清晰区。
+                    if (hasSvBounds)
+                    {
+                        double relY = iy - svy;
+                        double viewportH = sv.ViewportHeight > 10 ? sv.ViewportHeight : sv.ActualHeight;
+                        double minTopRel = 4;
+                        double delta = 0;
+                        if (relY < minTopRel)
+                            delta = relY - minTopRel;
+                        else if (relY + ih > viewportH - 8)
+                            delta = (relY + ih) - (viewportH - 8);
+
+                        if (Math.Abs(delta) > 0.5)
+                        {
+                            double newOffset = Math.Max(0, Math.Min(sv.ScrollableHeight, sv.VerticalOffset + delta));
+                            if (Math.Abs(newOffset - sv.VerticalOffset) > 0.1)
+                            {
+                                sv.ChangeView(null, newOffset, null, true);
+                            }
+                            else
+                            {
+                                // 已到滚动极限（如首行处 VerticalOffset=0），不再重复发无效 ChangeView，下一帧确认位置稳定后返回
+                                lastPos = new Windows.Foundation.Point(ix, iy);
+                            }
+                        }
+                    }
+                    else
+                    {
+                        GridView_Photos.ScrollIntoView(item, ScrollIntoViewAlignment.Leading);
+                    }
+                }
+                else
+                {
+                    lastPos = null;
+                    if (container == null)
+                    {
+                        // 虚拟化容器尚未实例化时才用 ScrollIntoView 把它拉出来
+                        GridView_Photos.ScrollIntoView(item);
+                    }
+                }
+                await Task.Delay(40);
+            }
+
+            Trace.WriteLine($"[PhotoPreview] ResolvePhotoGridImage timeout id={messageId}, hasSv={sv != null}, iy={lastIy:F1}, ih={lastIh:F1}, svy={lastSvy:F1}, svh={lastSvh:F1}");
+            return null;
+        }
+
+        private static Image FindFirstVisibleImage(DependencyObject root)
+        {
+            if (root == null) return null;
+            if (root is FrameworkElement fe && fe.Visibility != Visibility.Visible) return null;
+            if (root is Image image) return image;
+            int count = VisualTreeHelper.GetChildrenCount(root);
+            for (int i = 0; i < count; i++)
+            {
+                var found = FindFirstVisibleImage(VisualTreeHelper.GetChild(root, i));
+                if (found != null) return found;
+            }
+            return null;
+        }
+
+        private static T FindDescendant<T>(DependencyObject root) where T : DependencyObject
+        {
+            if (root == null) return null;
+            if (root is T match) return match;
+            int count = VisualTreeHelper.GetChildrenCount(root);
+            for (int i = 0; i < count; i++)
+            {
+                var found = FindDescendant<T>(VisualTreeHelper.GetChild(root, i));
+                if (found != null) return found;
+            }
+            return null;
+        }
+
+        private static bool TryGetWindowPoint(FrameworkElement element, out double x, out double y)
+        {
+            x = y = 0;
+            if (element == null || Window.Current?.Content == null) return false;
+            try
+            {
+                var p = element.TransformToVisual(Window.Current.Content).TransformPoint(new Windows.Foundation.Point(0, 0));
+                x = p.X; y = p.Y;
+                return true;
+            }
+            catch { return false; }
         }
 
         private void PhotoMenu_Locate_Click(object sender, RoutedEventArgs e)

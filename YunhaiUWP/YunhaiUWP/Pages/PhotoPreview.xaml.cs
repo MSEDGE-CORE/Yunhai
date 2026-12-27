@@ -59,14 +59,18 @@ namespace YunhaiUWP.Pages
     /// </summary>
     public sealed partial class PhotoPreview : Page
     {
-        private const string EnterAnimationKey = "ChatToPhotoPreview";
-        private const string ExitAnimationKey = "PhotoPreviewToChat";
-        private const int WaitTargetAttempts = 30;
+        private const string EnterAnimationKeyBase = "ChatToPhotoPreview";
+        private const string ExitAnimationKeyBase = "PhotoPreviewToChat";
+        // 首次解码大图或按需下载图片常超过 600ms，放宽到约 3s，避免无谓放弃进入衔接
+        private const int WaitTargetAttempts = 150;
         private const int WaitTargetDelayMs = 20;
 
         private readonly ObservableCollection<PhotoPreviewItem> _items = new ObservableCollection<PhotoPreviewItem>();
         private ChatContentView? _ownerView;
+        private Func<string, Task<Image>>? _externalTargetResolver;
         private FrameworkElement? _singleImageAnimationSource;
+        private int _animSeq;
+        private Task? _enterAnimationCompletedTask;
         private int _currentIndex = -1;
         private int _openGeneration;
         private bool _isOpen;
@@ -92,14 +96,37 @@ namespace YunhaiUWP.Pages
         // Open / close
         // ------------------------------------------------------------------
 
-        public async Task OpenAsync(ChatContentView owner, IReadOnlyList<Class_ChatMessage> messages, int startIndex)
+        public Task OpenAsync(ChatContentView owner, IReadOnlyList<Class_ChatMessage> messages, int startIndex)
         {
-            if (owner == null || messages == null || messages.Count == 0) return;
+            if (owner == null || messages == null || messages.Count == 0) return Task.CompletedTask;
+            return OpenCoreAsync(messages, startIndex, owner, null, null);
+        }
+
+        /// <summary>
+        /// 供非聊天气泡来源（如“查找聊天内容”图片 Tab 的格子 Image）打开预览：
+        /// 主窗口模式下进入/返回都使用该来源与 targetResolver 做 ConnectedAnimation。
+        /// </summary>
+        public Task OpenFromElementAsync(FrameworkElement sourceElement, IReadOnlyList<Class_ChatMessage> messages, int startIndex, Func<string, Task<Image>> targetResolver)
+        {
+            if (sourceElement == null || messages == null || messages.Count == 0) return Task.CompletedTask;
+            return OpenCoreAsync(messages, startIndex, null, sourceElement, targetResolver);
+        }
+
+        private async Task OpenCoreAsync(IReadOnlyList<Class_ChatMessage> messages, int startIndex, ChatContentView? owner, FrameworkElement? explicitSourceElement, Func<string, Task<Image>>? targetResolver)
+        {
+            if (messages == null || messages.Count == 0) return;
             if (startIndex < 0 || startIndex >= messages.Count) startIndex = 0;
 
-            // 返回动画还在播放时忽略/等待，避免和进入动画同时操作同一个气泡 Image。
+            // 返回动画还在播放时等待，但设上限防止旧版 CloseAsync 中断后把这里永久卡死。
+            int waitCloseTicks = 0;
             while (_isClosing)
             {
+                if (++waitCloseTicks > 90)
+                {
+                    Log("OpenCore: _isClosing stuck >1.4s, force reset");
+                    _isClosing = false;
+                    break;
+                }
                 await Task.Delay(16);
             }
 
@@ -110,6 +137,7 @@ namespace YunhaiUWP.Pages
 
             int generation = ++_openGeneration;
             _ownerView = owner;
+            _externalTargetResolver = targetResolver;
             _singleImageAnimationSource = null;
             _isClosing = false;
 
@@ -134,9 +162,12 @@ namespace YunhaiUWP.Pages
                 _isSyncingSelection = false;
             }
 
+            Log($"OpenCore enter: total={messages.Count}, items={_items.Count}, startIndex={startIndex}, explicitSource={(explicitSourceElement != null)}");
+
             if (_items.Count == 0)
             {
                 _ownerView = null;
+                _externalTargetResolver = null;
                 return;
             }
 
@@ -144,20 +175,33 @@ namespace YunhaiUWP.Pages
             _currentIndex = startIndex;
             UpdateNavigationButtons();
 
-            // 进入动画必须在预览层显示之前从聊天气泡取源元素并准备快照。
+            // 进入动画必须在预览层显示之前从源元素取源并准备快照。
             ConnectedAnimation? animation = null;
             var startItem = _items[startIndex];
-            if (!string.IsNullOrEmpty(startItem.MessageId))
+            UIElement? source = explicitSourceElement
+                ?? (owner != null && !string.IsNullOrEmpty(startItem.MessageId) ? owner.FindPhotoBubbleImage(startItem.MessageId) : null);
+
+            if (source != null)
             {
-                var source = owner.FindPhotoBubbleImage(startItem.MessageId);
-                if (source != null)
+                if (IsUsableAnimationElement(source, out string sourceDiag))
                 {
-                    animation = PrepareAnimation(EnterAnimationKey, source);
+                    // 每次用唯一 key：未启动的动画若占用固定 key 残留，会导致后续同 key Prepare 失败
+                    string enterKey = $"{EnterAnimationKeyBase}_{++_animSeq}";
+                    animation = PrepareAnimation(enterKey, source);
+                    Log($"OpenCore prepare enter key={enterKey}, prepared={animation != null}, source={sourceDiag}");
                     if (animation != null)
                     {
                         animation.Configuration = new BasicConnectedAnimationConfiguration();
                     }
                 }
+                else
+                {
+                    Log($"OpenCore enter skipped: source not usable ({sourceDiag}), msgId={startItem.MessageId}");
+                }
+            }
+            else
+            {
+                Log($"OpenCore enter skipped: source element null, msgId={startItem.MessageId}, itemSourceNull={startItem.Source == null}");
             }
 
             ResetBackgroundOverride();
@@ -205,9 +249,17 @@ namespace YunhaiUWP.Pages
                 var view = await WaitForPhotoViewAsync(startIndex, generation);
                 if (view == null || generation != _openGeneration || !_isOpen)
                 {
+                    Log($"OpenCore enter aborted after wait: viewNull={view == null}, genMatch={generation == _openGeneration}, isOpen={_isOpen}, msgId={startItem.MessageId}");
                     return;
                 }
-                StartAnimation(animation, view.ConnectedTarget);
+                bool started = StartAnimation(animation, view.ConnectedTarget);
+                TrackEnterAnimation(animation, started);
+                Log($"OpenCore enter TryStart={started}, target={(view.ConnectedTarget is FrameworkElement tw ? tw.ActualWidth.ToString("F1") + "x" + tw.ActualHeight.ToString("F1") : "?")}, msgId={startItem.MessageId}");
+                if (!started)
+                {
+                    // 动画没起来时兜底刷新一次目标图，避免源/目标状态残留
+                    view.RefreshPhoto();
+                }
             }
         }
 
@@ -228,14 +280,17 @@ namespace YunhaiUWP.Pages
 
             int generation = ++_openGeneration;
             _ownerView = null;
+            _externalTargetResolver = null;
             _singleImageAnimationSource = animationSource;
             _isClosing = false;
 
             // 进入动画必须在预览层显示之前从源元素（如头像 Image）准备快照。
             ConnectedAnimation? animation = null;
-            if (animationSource != null)
+            if (animationSource != null && IsUsableAnimationElement(animationSource, out string singleSrcDiag))
             {
-                animation = PrepareAnimation(EnterAnimationKey, animationSource);
+                string enterKey = $"{EnterAnimationKeyBase}_{++_animSeq}";
+                animation = PrepareAnimation(enterKey, animationSource);
+                Log($"OpenSingleImage prepare enter key={enterKey}, prepared={animation != null}");
                 if (animation != null)
                 {
                     animation.Configuration = new BasicConnectedAnimationConfiguration();
@@ -302,7 +357,7 @@ namespace YunhaiUWP.Pages
                 {
                     return;
                 }
-                StartAnimation(animation, view.ConnectedTarget);
+                TrackEnterAnimation(animation, StartAnimation(animation, view.ConnectedTarget));
             }
 
             if (generation != _openGeneration || !_isOpen)
@@ -311,114 +366,228 @@ namespace YunhaiUWP.Pages
             }
         }
 
-        public async Task CloseAsync(bool animated = true)
+        private void TrackEnterAnimation(ConnectedAnimation animation, bool started)
+        {
+            if (!started)
+            {
+                _enterAnimationCompletedTask = null;
+                return;
+            }
+            var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            animation.Completed += (_, _) => tcs.TrySetResult(true);
+            _enterAnimationCompletedTask = tcs.Task;
+        }
+
+        public async Task CloseAsync(bool animated = true, bool preserveSwipeY = false)
         {
             if (!_isOpen || _isClosing) return;
             _isClosing = true;
 
             int generation = ++_openGeneration;
-            var item = CurrentItem;
-            var owner = _ownerView;
-            var singleAnimationSource = _singleImageAnimationSource;
-            _singleImageAnimationSource = null;
-
-            ConnectedAnimation? animation = null;
-            if (animated && item != null && (owner != null || singleAnimationSource != null))
-            {
-                var view = FindPhotoViewForIndex(_currentIndex);
-                if (view != null && view.IsImageReady)
-                {
-                    animation = PrepareAnimation(ExitAnimationKey, view.ConnectedTarget);
-                    if (animation != null)
-                    {
-                        animation.Configuration = new DirectConnectedAnimationConfiguration();
-                    }
-                }
-            }
-
-            _isOpen = false;
-            SetSystemBackButtonVisibility(false);
-            UpdateNavigationButtons();
-            // 延迟折叠舞台，等待返回 ConnectedAnimation 启动后再隐藏；generation 校验避免延迟期间重新打开被误折叠。
-            _ = CollapsePhotoStageAfterDelayAsync(generation);
-            Grid_PhotoBackground.Opacity = 0;
-
-            Task toolbarSlideTask = Task.CompletedTask;
-            if (animated)
-            {
-                toolbarSlideTask = PlayToolbarSlideOutAsync();
-            }
-            else
-            {
-                StopToolbarSlide();
-                PhotoToolbarTranslate.Y = 0;
-            }
-
-            // 返回 ConnectedAnimation 与工具栏滑出同时开始。
-            if (animation != null && item != null)
-            {
-                if (owner != null)
-                {
-                    var target = await owner.EnsurePhotoBubbleImageVisibleAsync(item.MessageId);
-                    if (generation != _openGeneration)
-                    {
-                        return;
-                    }
-                    if (target != null)
-                    {
-                        StartAnimation(animation, target);
-                    }
-                }
-                else if (singleAnimationSource != null)
-                {
-                    StartAnimation(animation, singleAnimationSource);
-                }
-            }
-
-            if (animated)
-            {
-                await toolbarSlideTask;
-                if (generation != _openGeneration)
-                {
-                    return;
-                }
-            }
-
-            PhotoPreviewRoot.Visibility = Visibility.Collapsed;
-
-            if (generation != _openGeneration)
-            {
-                return;
-            }
-
-            _isSyncingSelection = true;
             try
             {
-                PhotoFlipView.SelectedIndex = -1;
+                var item = CurrentItem;
+                var owner = _ownerView;
+                var externalResolver = _externalTargetResolver;
+                var singleAnimationSource = _singleImageAnimationSource;
+                _singleImageAnimationSource = null;
+                var enterTask = _enterAnimationCompletedTask;
+                _enterAnimationCompletedTask = null;
+
+                ConnectedAnimation? animation = null;
+                Task<Image?>? targetTask = null;
+                PhotoView? exitView = null;
+                string exitKey = string.Empty;
+
+                if (animated && item != null && (owner != null || externalResolver != null || singleAnimationSource != null))
+                {
+                    // 目标定位（含滚入可视区域）先并行开始，动画一拿到目标就立刻启动
+                    if (externalResolver != null)
+                        targetTask = ResolveExternalTargetSafelyAsync(externalResolver, item.MessageId);
+                    else if (owner != null)
+                        targetTask = ResolveOwnerTargetSafelyAsync(owner, item.MessageId);
+
+                    var view = FindPhotoViewForIndex(_currentIndex);
+                    Log($"CloseAsync exit check: msgId={item.MessageId}, viewNull={view == null}, ready={view?.IsImageReady ?? false}, preserveSwipeY={preserveSwipeY}, hasOwner={owner != null}, hasExternal={externalResolver != null}");
+                    if (view != null && view.IsImageReady)
+                    {
+                        // 进入动画尚未播完就关闭时，同一目标上的退出动画 TryStart 会直接返回 false；先等它收尾（上限 500ms）
+                        if (enterTask != null && !enterTask.IsCompleted)
+                        {
+                            Log("CloseAsync waiting pending enter animation before exit...");
+                            await Task.WhenAny(enterTask, Task.Delay(500));
+                            if (generation != _openGeneration)
+                            {
+                                Log("CloseAsync aborted after waiting enter: generation changed");
+                                return;
+                            }
+                        }
+
+                        // 下滑返回保持松手 Y（把纵向位移转入布局 Margin）；普通返回清掉缩放/旋转/下拉位移
+                        if (preserveSwipeY)
+                            view.ResetForDismissTransition();
+                        else
+                            view.ResetForTransition();
+                        PhotoFlipView.UpdateLayout();
+                        if (view.IsImageReady)
+                        {
+                            exitView = view;
+                            exitKey = $"{ExitAnimationKeyBase}_{++_animSeq}";
+                            animation = PrepareAnimation(exitKey, view.ConnectedTarget);
+                            if (animation != null)
+                            {
+                                animation.Configuration = new DirectConnectedAnimationConfiguration();
+                            }
+                            Log($"CloseAsync prepare exit key={exitKey}, prepared={animation != null}");
+                        }
+                    }
+                }
+                else if (animated && item != null)
+                {
+                    Log($"CloseAsync exit skipped: no target provider for msgId={item.MessageId}");
+                }
+
+                _isOpen = false;
+                SetSystemBackButtonVisibility(false);
+                UpdateNavigationButtons();
+
+                // 重要：不再在 100ms 后折叠 Grid_PhotoStage。原逻辑会在返回动画尚未结束时折叠掉目标 Image，
+                // 直接把衔接动画截断/弄丢；改为等整个返回过程结束统一折叠舞台。
+                Grid_PhotoBackground.Opacity = 0;
+
+                Task toolbarSlideTask = Task.CompletedTask;
+                if (animated)
+                {
+                    toolbarSlideTask = PlayToolbarSlideOutAsync();
+                }
+                else
+                {
+                    StopToolbarSlide();
+                    PhotoToolbarTranslate.Y = 0;
+                    Grid_PhotoStage.Visibility = Visibility.Collapsed;
+                }
+
+                if (animation != null && item != null)
+                {
+                    if (targetTask != null)
+                    {
+                        var target = await targetTask;
+                        if (generation != _openGeneration)
+                        {
+                            Log("CloseAsync aborted before StartAnimation: generation changed");
+                            return;
+                        }
+                        string targetDiag = "target is null";
+                        if (target != null && IsUsableAnimationElement(target, out targetDiag))
+                        {
+                            bool started = StartAnimation(animation, target);
+                            Log($"CloseAsync exit TryStart={started}, target={targetDiag}, msgId={item.MessageId}");
+                            if (!started && exitView != null)
+                            {
+                                // 偶发第一次 TryStart 被进行中的动画/状态抢占，稍候换唯一 key 重试一次
+                                await Task.Delay(80);
+                                if (generation != _openGeneration) return;
+                                exitKey = $"{ExitAnimationKeyBase}_{++_animSeq}";
+                                var retryAnimation = PrepareAnimation(exitKey, exitView.ConnectedTarget);
+                                if (retryAnimation != null)
+                                {
+                                    retryAnimation.Configuration = new DirectConnectedAnimationConfiguration();
+                                    bool retryStarted = StartAnimation(retryAnimation, target);
+                                    Log($"CloseAsync exit retry TryStart={retryStarted}, key={exitKey}, msgId={item.MessageId}");
+                                }
+                            }
+                        }
+                        else
+                        {
+                            Log($"CloseAsync exit target unusable ({(target == null ? "null" : targetDiag)}), msgId={item.MessageId}");
+                        }
+                    }
+                    else if (singleAnimationSource != null)
+                    {
+                        bool started = StartAnimation(animation, singleAnimationSource);
+                        Log($"CloseAsync exit singleSource TryStart={started}");
+                    }
+                }
+
+                if (animated)
+                {
+                    await toolbarSlideTask;
+                    if (generation != _openGeneration)
+                    {
+                        Log("CloseAsync aborted after toolbar slide: generation changed");
+                        return;
+                    }
+                }
+
+                PhotoPreviewRoot.Visibility = Visibility.Collapsed;
+                Grid_PhotoStage.Visibility = Visibility.Collapsed;
+
+                _isSyncingSelection = true;
+                try
+                {
+                    PhotoFlipView.SelectedIndex = -1;
+                }
+                finally
+                {
+                    _isSyncingSelection = false;
+                }
+
+                if (FindDescendant<ScrollViewer>(PhotoFlipView) is { } scrollViewer)
+                {
+                    scrollViewer.ChangeView(0, null, null, true);
+                }
+
+                ResetBackgroundOverride();
+                _items.Clear();
+                _currentIndex = -1;
+                _ownerView = null;
+                _externalTargetResolver = null;
+                UpdateToolbarActions();
+            }
+            catch (Exception ex)
+            {
+                Log("CloseAsync exception: " + ex);
             }
             finally
             {
-                _isSyncingSelection = false;
+                // 无论中途是否被 generation 抢占/异常返回，都必须释放 _isClosing，否则下次 OpenAsync 会死等。
+                _isClosing = false;
             }
-
-            if (FindDescendant<ScrollViewer>(PhotoFlipView) is { } scrollViewer)
-            {
-                scrollViewer.ChangeView(0, null, null, true);
-            }
-
-            ResetBackgroundOverride();
-            _items.Clear();
-            _currentIndex = -1;
-            _ownerView = null;
-            _isClosing = false;
-            UpdateToolbarActions();
         }
 
-        private async Task CollapsePhotoStageAfterDelayAsync(int generation)
+        private static async Task<Image?> ResolveExternalTargetSafelyAsync(Func<string, Task<Image>> resolver, string messageId)
         {
-            await Task.Delay(100);
-            if (generation != _openGeneration) return;
-            Grid_PhotoStage.Visibility = Visibility.Collapsed;
+            try { return await resolver(messageId); }
+            catch (Exception ex) { Log("ResolveExternalTarget error: " + ex); return null; }
+        }
+
+        private static async Task<Image?> ResolveOwnerTargetSafelyAsync(ChatContentView owner, string messageId)
+        {
+            try { return await owner.EnsurePhotoBubbleImageVisibleAsync(messageId); }
+            catch (Exception ex) { Log("EnsurePhotoBubbleImageVisibleAsync error: " + ex); return null; }
+        }
+
+        private static bool IsUsableAnimationElement(UIElement element, out string diag)
+        {
+            if (element is not FrameworkElement fe)
+            {
+                diag = "not FrameworkElement";
+                return false;
+            }
+            for (var cur = (DependencyObject)fe; cur != null; cur = VisualTreeHelper.GetParent(cur))
+            {
+                if (cur is FrameworkElement cfe && cfe.Visibility != Visibility.Visible)
+                {
+                    diag = $"ancestor Visibility={cfe.Visibility}";
+                    return false;
+                }
+            }
+            double w = fe.ActualWidth, h = fe.ActualHeight;
+            string srcInfo = element is Image img ? (img.Source != null ? "src=ok" : "src=null") : "notImage";
+            diag = $"size={w:F1}x{h:F1}, {srcInfo}";
+            if (w < 2 || h < 2) return false;
+            if (element is Image img2 && img2.Source == null) return false;
+            return true;
         }
 
         private static void SetSystemBackButtonVisibility(bool visible)
@@ -449,16 +618,23 @@ namespace YunhaiUWP.Pages
         // Connected animation helpers
         // ------------------------------------------------------------------
 
+        private static void Log(string message)
+        {
+            Trace.WriteLine("[PhotoPreview] " + message);
+        }
+
         private static ConnectedAnimation? PrepareAnimation(string key, UIElement source)
         {
             try
             {
                 var service = ConnectedAnimationService.GetForCurrentView();
-                return service?.PrepareToAnimate(key, source);
+                var anim = service?.PrepareToAnimate(key, source);
+                if (anim == null) Log($"PrepareToAnimate returned null: key={key}");
+                return anim;
             }
             catch (Exception ex)
             {
-                Debug.WriteLine("PhotoPreview.PrepareAnimation error: " + ex);
+                Log($"PrepareAnimation error key={key}: {ex}");
                 return null;
             }
         }
@@ -471,7 +647,7 @@ namespace YunhaiUWP.Pages
             }
             catch (Exception ex)
             {
-                Debug.WriteLine("PhotoPreview.StartAnimation error: " + ex);
+                Log("StartAnimation error: " + ex);
                 return false;
             }
         }
@@ -688,7 +864,7 @@ namespace YunhaiUWP.Pages
             }
 
             e.Accepted = true;
-            _ = CloseAsync(animated: true);
+            _ = CloseAsync(animated: true, preserveSwipeY: true);
         }
 
         private void PhotoView_SingleTapped(object sender, EventArgs e)

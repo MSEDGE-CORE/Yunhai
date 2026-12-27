@@ -4,6 +4,7 @@ using Windows.System;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Input;
+using Windows.UI.Xaml.Media;
 using Windows.UI.Xaml.Media.Animation;
 using Windows.UI.Xaml.Navigation;
 
@@ -48,6 +49,9 @@ namespace YunhaiUWP.FluentSheet
             switch (args.VirtualKey)
             {
                 case VirtualKey.Escape:
+                    // 图片预览层盖在 Sheet 上方时，Esc 交给 NavPage 关闭预览，不能顺手关掉底下的 Sheet。
+                    // 本处理器在 VisualTree 构造时先订阅，若不拦截 args.Handled 会抢在 NavPage 之前关掉 Sheet。
+                    if (IsPhotoPreviewOpenAboveSheet()) return;
                     if (Sheet.ConfirmBeforeClose)
                     {
                         // shouldConfirm 时主动弹出左侧关闭按钮的「关闭」MenuFlyout。
@@ -69,6 +73,16 @@ namespace YunhaiUWP.FluentSheet
                     }
                     break;
             }
+        }
+
+        private bool IsPhotoPreviewOpenAboveSheet()
+        {
+            for (var cur = (Windows.UI.Xaml.DependencyObject)this; cur != null; cur = VisualTreeHelper.GetParent(cur))
+            {
+                if (cur is YunhaiUWP.Pages.NavPage nav)
+                    return nav.IsPhotoPreviewOpen;
+            }
+            return false;
         }
 
         private void SheetToolBar_SizeChanged(object sender, SizeChangedEventArgs e)

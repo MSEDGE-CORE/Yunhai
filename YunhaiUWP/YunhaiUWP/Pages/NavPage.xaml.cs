@@ -107,6 +107,38 @@ namespace YunhaiUWP.Pages
                 await PhotoPreviewLayer.OpenAsync(owner, messages, startIndex);
         }
 
+        /// <summary>
+        /// 供非聊天气泡入口（如“查找聊天内容-图片”Tab）打开预览：
+        /// 仍按设置走 主窗口(PhotoPreview，含 ConnectedAnimation) / 新窗口(PhotoWindow) / 系统打开。
+        /// </summary>
+        public async Task ShowPhotoPreviewAsync(
+            FrameworkElement animationSource,
+            IReadOnlyList<Class_ChatMessage> messages,
+            int startIndex,
+            Func<string, Task<Windows.UI.Xaml.Controls.Image>> resolveTargetImageAsync = null)
+        {
+            if (messages == null || messages.Count == 0) return;
+
+            int mode = GeneralSettings.DefaultOpenPhoto;
+            if (mode == 1) // 新窗口
+            {
+                var args = await PhotoLaunchHelper.BuildWindowArgsAsync(messages, startIndex);
+                if (args.Items.Count > 0)
+                {
+                    await PhotoWindowPage.OpenAsync(args);
+                    return;
+                }
+            }
+            else if (mode == 2) // 系统默认应用
+            {
+                if (await PhotoLaunchHelper.LaunchSystemViewerAsync(messages, startIndex)) return;
+            }
+
+            // 主窗口（或新窗口/系统打开失败回退）：走 PhotoPreview 层，传入进入源与返回目标解析器
+            if (PhotoPreviewLayer != null)
+                await PhotoPreviewLayer.OpenFromElementAsync(animationSource, messages, startIndex, resolveTargetImageAsync);
+        }
+
         public async Task ShowSinglePhotoPreviewAsync(ImageSource source, string imageBase64 = null, FrameworkElement animationSource = null)
         {
             if (source == null) return;

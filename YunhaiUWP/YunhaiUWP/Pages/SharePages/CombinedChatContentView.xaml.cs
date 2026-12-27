@@ -10,6 +10,7 @@ using Windows.Storage.Streams;
 using Windows.System;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
+using Windows.UI.Xaml.Media;
 using Windows.UI.Xaml.Media.Animation;
 using Windows.UI.Xaml.Media.Imaging;
 using Windows.UI.Xaml.Navigation;
@@ -309,6 +310,196 @@ namespace YunhaiUWP.Pages.SharePages
                 Messages = nested,
                 Depth = depth
             }, new SlideNavigationTransitionInfo { Effect = SlideNavigationTransitionEffect.FromRight });
+        }
+
+        // ===== 图片预览 / 图片打开（主窗口预览 / 新窗口 / 系统打开由 NavPage 按设置分发）=====
+
+        private async void Button_PhotoBubble_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                var msg = GetTappedMessage(sender);
+                if (msg == null || !msg.IsPhotoType) return;
+
+                var photos = _items.Where(m => m.IsPhotoType).ToList();
+                int startIndex = photos.IndexOf(msg);
+                if (startIndex < 0) return;
+
+                var nav = GetNavPage();
+                if (nav == null) return;
+
+                // 进入动画源：优先取气泡内可见的 Image；找不到时退回覆盖按钮本身，保证预览仍能打开
+                Image sourceImage = null;
+                var container = Search_ListView.ContainerFromItem(msg) as DependencyObject;
+                if (container != null) sourceImage = FindPhotoImageInTree(container, msg);
+                FrameworkElement animationSource = sourceImage ?? sender as FrameworkElement;
+                if (animationSource == null) return;
+
+                await nav.ShowPhotoPreviewAsync(animationSource, photos, startIndex, ResolvePhotoBubbleImageAsync);
+            }
+            catch (Exception ex) { Debug.WriteLine("Button_PhotoBubble_Click error: " + ex); }
+        }
+
+        /// <summary>返回动画目标：把对应图片气泡滚入完整可见且位置稳定后返回其 Image。</summary>
+        private async Task<Image> ResolvePhotoBubbleImageAsync(string messageId)
+        {
+            if (string.IsNullOrEmpty(messageId)) return null;
+            var msg = _items.FirstOrDefault(m => string.Equals(m.MessageId, messageId, StringComparison.OrdinalIgnoreCase));
+            if (msg == null || !IsElementVisibleChain(Search_ListView)) return null;
+
+            if (msg.PhotoImage == null)
+            {
+                try { await ChatContentView.LoadPhotoImageAsync(msg); }
+                catch (Exception ex) { Debug.WriteLine("ResolvePhotoBubbleImageAsync load error: " + ex); }
+            }
+            if (msg.PhotoImage == null) return null;
+
+            var sv = FindScrollViewer(Search_ListView);
+            Windows.Foundation.Point? lastPos = null;
+            for (int attempt = 0; attempt < 40; attempt++)
+            {
+                Search_ListView.UpdateLayout();
+                var container = Search_ListView.ContainerFromItem(msg) as DependencyObject;
+                var image = container != null ? FindPhotoImageInTree(container, msg) : null;
+
+                double svx = 0, svy = 0;
+                bool hasSvBounds = sv != null && sv.ActualHeight > 10
+                    && TryGetBoundsInWindow(sv, out svx, out svy, out _, out _);
+
+                if (image != null && image.Source != null && image.ActualWidth > 2 && image.ActualHeight > 2
+                    && TryGetBoundsInWindow(image, out double ix, out double iy, out _, out double ih))
+                {
+                    double topBound = hasSvBounds ? svy + 2 : 0;
+                    double bottomBound = hasSvBounds ? svy + sv.ActualHeight - 2 : double.MaxValue;
+                    bool fullyVisible = !hasSvBounds || (iy >= topBound - 1 && iy + ih <= bottomBound + 1);
+
+                    if (fullyVisible)
+                    {
+                        if (lastPos.HasValue
+                            && Math.Abs(lastPos.Value.X - ix) < 0.5
+                            && Math.Abs(lastPos.Value.Y - iy) < 0.5)
+                        {
+                            return image;
+                        }
+                        lastPos = new Windows.Foundation.Point(ix, iy);
+                        await Task.Delay(40);
+                        continue;
+                    }
+
+                    lastPos = null;
+                    // 用无动画 ChangeView 精确滚动到可视区，避免反复 ScrollIntoView 被判“已可见”或重启平滑滚动。
+                    if (hasSvBounds)
+                    {
+                        double relY = iy - svy;
+                        double viewportH = sv.ViewportHeight > 10 ? sv.ViewportHeight : sv.ActualHeight;
+                        double delta = 0;
+                        if (relY < 4) delta = relY - 4;
+                        else if (relY + ih > viewportH - 8) delta = (relY + ih) - (viewportH - 8);
+
+                        if (Math.Abs(delta) > 0.5)
+                        {
+                            double newOffset = Math.Max(0, Math.Min(sv.ScrollableHeight, sv.VerticalOffset + delta));
+                            if (Math.Abs(newOffset - sv.VerticalOffset) > 0.1)
+                                sv.ChangeView(null, newOffset, null, true);
+                            else
+                                lastPos = new Windows.Foundation.Point(ix, iy);
+                        }
+                    }
+                    else
+                    {
+                        Search_ListView.ScrollIntoView(msg, ScrollIntoViewAlignment.Leading);
+                    }
+                }
+                else
+                {
+                    lastPos = null;
+                    if (container == null) Search_ListView.ScrollIntoView(msg);
+                }
+                await Task.Delay(40);
+            }
+            return null;
+        }
+
+        private static NavPage GetNavPage()
+        {
+            var rootFrame = Window.Current?.Content as Frame;
+            var mainPage = rootFrame?.Content as MainPage;
+            var mainFrame = mainPage?.FindName("MainFrame") as Frame;
+            return mainFrame?.Content as NavPage;
+        }
+
+        private static ScrollViewer FindScrollViewer(DependencyObject root)
+        {
+            if (root is ScrollViewer sv) return sv;
+            int count = VisualTreeHelper.GetChildrenCount(root);
+            for (int i = 0; i < count; i++)
+            {
+                var found = FindScrollViewer(VisualTreeHelper.GetChild(root, i));
+                if (found != null) return found;
+            }
+            return null;
+        }
+
+        private static bool IsElementVisibleChain(DependencyObject element)
+        {
+            for (var cur = element; cur != null; cur = VisualTreeHelper.GetParent(cur))
+            {
+                if (cur is FrameworkElement fe && fe.Visibility != Visibility.Visible) return false;
+            }
+            return true;
+        }
+
+        private static bool TryGetBoundsInWindow(FrameworkElement element, out double x, out double y, out double w, out double h)
+        {
+            x = y = w = h = 0;
+            if (element == null || Window.Current?.Content == null) return false;
+            try
+            {
+                var p = element.TransformToVisual(Window.Current.Content).TransformPoint(new Windows.Foundation.Point(0, 0));
+                x = p.X; y = p.Y; w = element.ActualWidth; h = element.ActualHeight;
+                return true;
+            }
+            catch { return false; }
+        }
+
+        private static Image FindPhotoImageInTree(DependencyObject root, Class_ChatMessage msg)
+        {
+            if (root == null || msg == null) return null;
+            if (root is FrameworkElement feCheck && feCheck.Visibility != Visibility.Visible) return null;
+
+            if (root is FrameworkElement fe && fe is not Button && fe.Tag is string tag
+                && string.Equals(tag, msg.MessageId, StringComparison.OrdinalIgnoreCase))
+            {
+                var taggedImage = FindFirstDescendantImage(fe);
+                if (taggedImage != null && taggedImage.Source != null && IsElementVisibleChain(taggedImage))
+                    return taggedImage;
+            }
+
+            if (root is Image image && msg.PhotoImage != null && ReferenceEquals(image.Source, msg.PhotoImage)
+                && IsElementVisibleChain(image))
+            {
+                return image;
+            }
+
+            int count = VisualTreeHelper.GetChildrenCount(root);
+            for (int i = 0; i < count; i++)
+            {
+                var found = FindPhotoImageInTree(VisualTreeHelper.GetChild(root, i), msg);
+                if (found != null) return found;
+            }
+            return null;
+        }
+
+        private static Image FindFirstDescendantImage(DependencyObject root)
+        {
+            if (root is Image img) return img;
+            int count = VisualTreeHelper.GetChildrenCount(root);
+            for (int i = 0; i < count; i++)
+            {
+                var found = FindFirstDescendantImage(VisualTreeHelper.GetChild(root, i));
+                if (found != null) return found;
+            }
+            return null;
         }
     }
 }
