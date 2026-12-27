@@ -2,6 +2,7 @@ using System;
 using System.Threading.Tasks;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
+using Windows.UI.Xaml.Media.Animation;
 using YunhaiUWP.FluentSheet;
 
 namespace YunhaiUWP
@@ -56,7 +57,8 @@ namespace YunhaiUWP
 
         public static Task Close() => GetHost().CloseSheetAsync();
 
-        public static void Navigate(Type pageType, object? target = null) => GetHost().NavigateSheetPage(pageType, target);
+        public static void Navigate(Type pageType, object? target = null, NavigationTransitionInfo? transitionInfo = null)
+            => GetHost().NavigateSheetPage(pageType, target, transitionInfo);
 
         public static void GoBack() => GetHost().GoBackInSheet();
 

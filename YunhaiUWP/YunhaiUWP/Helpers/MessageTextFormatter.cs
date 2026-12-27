@@ -96,7 +96,7 @@ namespace YunhaiUWP.Helpers
                 case "MultiPhotos": var mpText = "[多图片]"; return senderName != null ? $"{senderName}: {mpText}" : mpText;
                 case "LinkCard": var lcText = "[链接卡片]"; return senderName != null ? $"{senderName}: {lcText}" : lcText;
                 case "Group": var grpText = "[群组消息]"; return senderName != null ? $"{senderName}: {grpText}" : grpText;
-                case "ChatHistory": var histText = "[聊天记录]"; return senderName != null ? $"{senderName}: {histText}" : histText;
+                case "ChatHistory": var histText = ChatHistoryHelper.DisplayPlaceholder; return senderName != null ? $"{senderName}: {histText}" : histText;
                 case "GroupNotice": var noticeText = "[群公告]"; return senderName != null ? $"{senderName}: {noticeText}" : noticeText;
                 case "Tickle":
                     var tickledName = GetDisplayName(messageContent, contactList);

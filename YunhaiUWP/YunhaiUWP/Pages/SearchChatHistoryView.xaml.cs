@@ -12,9 +12,11 @@ using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Controls.Primitives;
 using Windows.UI.Xaml.Input;
 using Windows.UI.Xaml.Media;
+using Windows.UI.Xaml.Media.Animation;
 using Windows.UI.Xaml.Media.Imaging;
 using Windows.UI.Xaml.Navigation;
 using YunhaiUWP.Helpers;
+using YunhaiUWP.Pages.SharePages;
 
 // https://go.microsoft.com/fwlink/?LinkId=234238 上介绍了“空白页”项模板
 
@@ -659,6 +661,12 @@ namespace YunhaiUWP.Pages
                 case "Photo":
                     copy.DisplayContent = "[图片]";
                     break;
+                case "ChatHistory":
+                    var nested = ChatHistoryHelper.Parse(src.MessageContentJson);
+                    copy.ChatHistoryTitle = ChatHistoryHelper.BuildTitle(nested, id => _senderNameResolver?.Invoke(id, null) ?? id, src.ToChatGroupId);
+                    copy.ChatHistoryPreview = ChatHistoryHelper.BuildPreview(nested, id => _senderNameResolver?.Invoke(id, null) ?? id);
+                    copy.DisplayContent = ChatHistoryHelper.DisplayPlaceholder;
+                    break;
                 default:
                     if (IsFileMessageForTab(src))
                     {
@@ -723,7 +731,7 @@ namespace YunhaiUWP.Pages
                     preview = "[文件]";
                     break;
                 case "ChatHistory":
-                    preview = "[消息记录]";
+                    preview = ChatHistoryHelper.DisplayPlaceholder;
                     break;
                 case "DynamicFontSizeText":
                     preview = LocalChatSearchEngine.TryExtractTextBody(target.MessageType, target.MessageContentJson) ?? target.MessageContentJson ?? string.Empty;
@@ -760,6 +768,20 @@ namespace YunhaiUWP.Pages
         {
             if (e.ClickedItem is Class_ChatMessage msg && !string.IsNullOrEmpty(msg.MessageId))
             {
+                if (msg.MessageType == "ChatHistory" && Sheet.IsInSheet())
+                {
+                    var nested = ChatHistoryHelper.Parse(msg.MessageContentJson);
+                    if (nested.Count > 0)
+                    {
+                        Sheet.Navigate(typeof(CombinedChatContentView), new CombinedChatContentViewArgs
+                        {
+                            Title = msg.ChatHistoryTitle,
+                            Messages = nested,
+                            Depth = 0
+                        }, new SlideNavigationTransitionInfo { Effect = SlideNavigationTransitionEffect.FromRight });
+                        return;
+                    }
+                }
                 _ = JumpToMessageAsync(msg.MessageId);
             }
 

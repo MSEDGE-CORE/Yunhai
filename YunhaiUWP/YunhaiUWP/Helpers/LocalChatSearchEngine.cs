@@ -138,27 +138,26 @@ namespace YunhaiUWP.Helpers
             return true;
         }
 
+        /// <summary>递归收集正文文本与文件名（含嵌套 ChatHistory），全局/单群搜索共用同一规则。</summary>
+        private static void CollectSearchParts(string messageType, string contentJson, out string textBody, out List<string> fileNames)
+        {
+            var texts = new List<string>();
+            var files = new List<string>();
+            ChatHistoryHelper.CollectSearchableContent(messageType, contentJson, texts, files);
+            textBody = texts.Count > 0 ? string.Join(" ", texts) : null;
+            fileNames = files.Count > 0 ? files : null;
+        }
+
         public static string TryExtractTextBody(string messageType, string contentJson)
         {
-            if (messageType == "Text") return contentJson ?? string.Empty;
-            if (messageType == "DynamicFontSizeText")
-            {
-                try
-                {
-                    var parts = JsonSerializer.Deserialize<List<Class_DynamicFontSizeText>>(contentJson ?? "[]");
-                    return parts != null ? string.Join(" ", parts.Select(p => p.Text)) : string.Empty;
-                }
-                catch { return string.Empty; }
-            }
-            return null;
+            CollectSearchParts(messageType, contentJson, out var textBody, out _);
+            return textBody;
         }
 
         public static List<string> TryExtractFileNames(string messageType, string contentJson)
         {
-            if (messageType != "File" && messageType != "MultiFiles" && messageType != "Voice") return null;
-            var entries = CloudFileService.ParseEntries(contentJson);
-            if (entries == null) return new List<string>();
-            return entries.Select(e => e.FileName).Where(n => !string.IsNullOrWhiteSpace(n)).ToList();
+            CollectSearchParts(messageType, contentJson, out _, out var fileNames);
+            return fileNames;
         }
 
         private static string NormalizeSingleLine(string text)
@@ -299,26 +298,24 @@ namespace YunhaiUWP.Helpers
                     if (m == null || string.IsNullOrEmpty(m.GroupId)) continue;
                     if (!IsMessageVisible(m.MessageStatus, m.MessageId, m.GroupId, locallyDeletedIds)) continue;
 
+                    CollectSearchParts(m.MessageType, m.ContentJson, out var textBody, out var fileNames);
+                    string normalizedText = string.IsNullOrEmpty(textBody) ? null : NormalizeSingleLine(textBody);
+                    string joinedNames = fileNames != null && fileNames.Count > 0
+                        ? NormalizeSingleLine(string.Join(" ", fileNames)) : null;
+
                     string matchTarget;
                     string previewBody;
-                    string textBody = TryExtractTextBody(m.MessageType, m.ContentJson);
-                    if (textBody != null)
+                    if (normalizedText != null && normalizedText.IndexOf(keyword, StringComparison.OrdinalIgnoreCase) >= 0)
                     {
-                        matchTarget = NormalizeSingleLine(textBody);
-                        if (string.IsNullOrEmpty(matchTarget)) continue;
-                        previewBody = matchTarget;
+                        matchTarget = normalizedText;
+                        previewBody = normalizedText;
                     }
-                    else
+                    else if (joinedNames != null && joinedNames.IndexOf(keyword, StringComparison.OrdinalIgnoreCase) >= 0)
                     {
-                        var fileNames = TryExtractFileNames(m.MessageType, m.ContentJson);
-                        if (fileNames == null || fileNames.Count == 0) continue;
-                        string joinedNames = NormalizeSingleLine(string.Join(" ", fileNames));
-                        if (string.IsNullOrEmpty(joinedNames)) continue;
                         matchTarget = joinedNames;
                         previewBody = $"[文件]{joinedNames}";
                     }
-
-                    if (matchTarget.IndexOf(keyword, StringComparison.OrdinalIgnoreCase) < 0) continue;
+                    else continue;
 
                     if (!agg.TryGetValue(m.GroupId, out var item))
                     {
@@ -381,26 +378,25 @@ namespace YunhaiUWP.Helpers
             normalizedTextBody = null;
             previewBody = null;
 
-            string textBody = TryExtractTextBody(messageType, contentJson);
-            if (textBody != null)
-            {
-                normalizedTextBody = NormalizeSingleLine(textBody);
-                if (string.IsNullOrEmpty(normalizedTextBody)) return false;
-                previewBody = normalizedTextBody;
-            }
-            else
-            {
-                var fileNames = TryExtractFileNames(messageType, contentJson);
-                if (fileNames == null || fileNames.Count == 0) return false;
-                string joinedNames = NormalizeSingleLine(string.Join(" ", fileNames));
-                if (string.IsNullOrEmpty(joinedNames)) return false;
-                normalizedTextBody = joinedNames;
-                previewBody = $"[文件]{joinedNames}";
-            }
+            CollectSearchParts(messageType, contentJson, out var textBody, out var fileNames);
+            string normalizedText = string.IsNullOrEmpty(textBody) ? null : NormalizeSingleLine(textBody);
+            string joinedNames = fileNames != null && fileNames.Count > 0
+                ? NormalizeSingleLine(string.Join(" ", fileNames)) : null;
 
             string kw = keyword?.Trim() ?? string.Empty;
-            if (kw.Length == 0) return true;
-            return normalizedTextBody.IndexOf(kw, StringComparison.OrdinalIgnoreCase) >= 0;
+            if (normalizedText != null && (kw.Length == 0 || normalizedText.IndexOf(kw, StringComparison.OrdinalIgnoreCase) >= 0))
+            {
+                normalizedTextBody = normalizedText;
+                previewBody = normalizedText;
+                return true;
+            }
+            if (joinedNames != null && (kw.Length == 0 || joinedNames.IndexOf(kw, StringComparison.OrdinalIgnoreCase) >= 0))
+            {
+                normalizedTextBody = joinedNames;
+                previewBody = $"[文件]{joinedNames}";
+                return true;
+            }
+            return false;
         }
 
         /// <summary>

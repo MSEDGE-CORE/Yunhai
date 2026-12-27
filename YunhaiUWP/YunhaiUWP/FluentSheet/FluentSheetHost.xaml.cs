@@ -100,7 +100,7 @@ namespace YunhaiUWP.FluentSheet
             await completion.Task;
         }
 
-        internal void NavigateSheetPage(Type pageType, object? target)
+        internal void NavigateSheetPage(Type pageType, object? target, NavigationTransitionInfo? transitionInfo = null)
         {
             ArgumentNullException.ThrowIfNull(pageType);
             if (!typeof(Page).IsAssignableFrom(pageType))
@@ -112,7 +112,7 @@ namespace YunhaiUWP.FluentSheet
                 throw new InvalidOperationException("Open a Sheet before navigating within it.");
             }
 
-            SheetContentFrame.Navigate(pageType, target, new SuppressNavigationTransitionInfo());
+            SheetContentFrame.Navigate(pageType, target, transitionInfo ?? new SuppressNavigationTransitionInfo());
         }
 
         internal void GoBackInSheet()

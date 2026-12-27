@@ -57,6 +57,15 @@
                                     </StackPanel>
                                 </Grid>
                             </Grid>
+
+                            <!-- 聊天内容之容器 -->
+                            <Grid VerticalAlignment="Stretch" HorizontalAlignment="Stretch" Visibility="{x:Bind IsChatHistoryType, Converter={StaticResource BoolToVis}, Mode=OneWay}" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
+                                <StackPanel Margin="16,12,16,12" MaxWidth="220">
+                                    <TextBlock FontFamily="HarmonyOS Sans SC" Text="{x:Bind ChatHistoryTitle, Mode=OneWay}" FontSize="14" TextTrimming="CharacterEllipsis"/>
+                                    <Grid Height="4"/>
+                                    <TextBlock FontFamily="HarmonyOS Sans SC" Text="{x:Bind ChatHistoryPreview, Mode=OneWay}" FontSize="12" Opacity="0.7" MaxLines="2" TextWrapping="Wrap" TextTrimming="CharacterEllipsis"/>
+                                </StackPanel>
+                            </Grid>
                         </Grid>
                     </StackPanel>
 

@@ -1,52 +1,308 @@
 ﻿using System;
 using System.Collections.Generic;
-using System.IO;
+using System.Diagnostics;
+using System.Collections.ObjectModel;
 using System.Linq;
-using System.Runtime.InteropServices.WindowsRuntime;
-using Windows.Foundation;
-using Windows.Foundation.Collections;
+using System.Threading.Tasks;
+using Windows.ApplicationModel.DataTransfer;
+using Windows.Storage;
+using Windows.Storage.Streams;
+using Windows.System;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
-using Windows.UI.Xaml.Controls.Primitives;
-using Windows.UI.Xaml.Data;
-using Windows.UI.Xaml.Input;
-using Windows.UI.Xaml.Media;
+using Windows.UI.Xaml.Media.Animation;
+using Windows.UI.Xaml.Media.Imaging;
 using Windows.UI.Xaml.Navigation;
-
-// https://go.microsoft.com/fwlink/?LinkId=234238 上介绍了“空白页”项模板
+using YunhaiUWP.Helpers;
 
 namespace YunhaiUWP.Pages.SharePages
 {
-    /// <summary>
-    /// 可用于自身或导航至 Frame 内部的空白页。
-    /// </summary>
+    public sealed class CombinedChatContentViewArgs
+    {
+        public string Title { get; set; }
+        public List<Class_ChatMessage> Messages { get; set; } = new List<Class_ChatMessage>();
+        public int Depth { get; set; }
+    }
+
+    /// <summary>聊天内容窗（合并转发的 ChatHistory 展示，支持嵌套多层 FromRight 滑入）。</summary>
     public sealed partial class CombinedChatContentView : Page
     {
+        private readonly ObservableCollection<Class_ChatMessage> _items = new ObservableCollection<Class_ChatMessage>();
+        private CombinedChatContentViewArgs _args;
+
         public CombinedChatContentView()
         {
             this.InitializeComponent();
+            Search_ListView.ItemsSource = _items;
         }
 
         protected override void OnNavigatedTo(NavigationEventArgs e)
         {
             base.OnNavigatedTo(e);
+            List<Class_ChatMessage> source = null;
+            string title = "聊天内容";
 
-            string groupId = string.Empty;
-            string initialKeyword = string.Empty;
-
-            if (e.Parameter is string s)
+            if (e.Parameter is CombinedChatContentViewArgs args)
             {
-                groupId = s;
+                _args = args;
+                source = args.Messages;
+                title = args.Title;
             }
-            else if (e.Parameter is SearchChatHistoryOpenArgs args)
+            else if (e.Parameter is string json)
             {
-                groupId = args.GroupId ?? string.Empty;
-                initialKeyword = args.InitialKeyword ?? string.Empty;
+                _args = new CombinedChatContentViewArgs();
+                source = ChatHistoryHelper.Parse(json);
+                title = ChatHistoryHelper.BuildTitle(source, ResolveName);
+            }
+            else if (e.Parameter is SearchChatHistoryOpenArgs searchArgs)
+            {
+                _args = new CombinedChatContentViewArgs();
+                source = ChatHistoryHelper.Parse(searchArgs.InitialKeyword);
+                title = ChatHistoryHelper.BuildTitle(source, ResolveName);
             }
 
-            bool inSheet = this.IsInSheet();
+            Sheet.SetTitle(string.IsNullOrWhiteSpace(title) ? "聊天内容" : title);
+            _items.Clear();
+            if (source == null) return;
+            foreach (var m in source)
+            {
+                var copy = CloneForDisplay(m);
+                PrepareDisplay(copy);
+                _items.Add(copy);
+            }
+        }
 
-            Sheet.SetTitle("A 和 B/GroupName 的聊天内容");
+        private static Class_ChatMessage CloneForDisplay(Class_ChatMessage m)
+        {
+            return new Class_ChatMessage
+            {
+                MessageId = m.MessageId,
+                MessageSentUtc = m.MessageSentUtc,
+                FromUserId = m.FromUserId,
+                ToChatGroupId = m.ToChatGroupId,
+                MessageType = m.MessageType,
+                MessageContentJson = m.MessageContentJson,
+                MessageQuoteMessageId = m.MessageQuoteMessageId,
+                MessageStatus = m.MessageStatus,
+                ReadMembers = m.ReadMembers,
+                ToGroupThreadId = m.ToGroupThreadId,
+                FromUserNickName = m.FromUserNickName,
+                IsFromSelf = false // 所有气泡统一居左显示
+            };
+        }
+
+        private void PrepareDisplay(Class_ChatMessage msg)
+        {
+            msg.SenderName = ResolveName(msg.FromUserId, msg.FromUserNickName);
+            msg.SenderImage = ResolveImage(msg.FromUserId);
+            msg.ShowSenderName = true;
+            msg.ShowTime = false;
+            msg.DisplayTime = ChatContentView.FormatMessageTime(msg.MessageSentUtc);
+
+            switch (msg.MessageType)
+            {
+                case "Photo":
+                    msg.DisplayContent = "[图片]";
+                    _ = ChatContentView.LoadPhotoImageAsync(msg);
+                    break;
+                case "File":
+                case "Voice":
+                case "MultiFiles":
+                case "MultiPhotos":
+                    ChatContentView.SetupFileDisplay(msg);
+                    break;
+                case "ChatHistory":
+                    var nested = ChatHistoryHelper.Parse(msg.MessageContentJson);
+                    msg.ChatHistoryTitle = ChatHistoryHelper.BuildTitle(nested, ResolveName, msg.ToChatGroupId);
+                    msg.ChatHistoryPreview = ChatHistoryHelper.BuildPreview(nested, ResolveName);
+                    msg.DisplayContent = ChatHistoryHelper.DisplayPlaceholder;
+                    break;
+                case "DynamicFontSizeText":
+                    try
+                    {
+                        var parts = System.Text.Json.JsonSerializer.Deserialize<List<Class_DynamicFontSizeText>>(msg.MessageContentJson ?? "[]");
+                        msg.DisplayContent = parts != null ? string.Join("", parts.Select(p => p.Text)) : "";
+                    }
+                    catch { msg.DisplayContent = msg.MessageContentJson ?? ""; }
+                    break;
+                case "Tickle":
+                    msg.DisplayContent = "[拍一拍]";
+                    break;
+                default:
+                    msg.DisplayContent = msg.MessageContentJson ?? "";
+                    break;
+            }
+        }
+
+        private static string ResolveName(string userId) => ResolveName(userId, null);
+
+        private static string ResolveName(string userId, string nickName)
+        {
+            var app = Application.Current as App;
+            if (string.Equals(userId, app?.CurrentUserInfo?.UserId, StringComparison.OrdinalIgnoreCase))
+                return !string.IsNullOrEmpty(app?.CurrentUserInfo?.UserName) ? app.CurrentUserInfo.UserName : userId;
+            var contact = app?.ContactInfoList?.FirstOrDefault(c => c.ContactId == userId);
+            if (contact != null)
+                return !string.IsNullOrEmpty(contact.RemarkForContact) ? contact.RemarkForContact
+                    : (!string.IsNullOrEmpty(contact.ContactName) ? contact.ContactName : userId);
+            return !string.IsNullOrEmpty(nickName) ? nickName : userId;
+        }
+
+        private static BitmapImage ResolveImage(string userId)
+        {
+            var app = Application.Current as App;
+            if (string.Equals(userId, app?.CurrentUserInfo?.UserId, StringComparison.OrdinalIgnoreCase))
+                return app?.CurrentUserInfo?.UserImage;
+            return app?.ContactInfoList?.FirstOrDefault(c => c.ContactId == userId)?.ContactImage;
+        }
+
+        private Class_ChatMessage GetTappedMessage(object sender)
+        {
+            var msgId = (sender as FrameworkElement)?.Tag as string;
+            return _items.FirstOrDefault(m => string.Equals(m.MessageId, msgId, StringComparison.OrdinalIgnoreCase));
+        }
+
+        private static readonly string[] PhotoExtensions = { ".jpg", ".jpeg", ".png", ".bmp", ".gif" };
+
+        private static bool IsPhotoFile(StorageFile file)
+        {
+            if (file == null) return false;
+            var ext = file.FileType;
+            if (string.IsNullOrEmpty(ext)) ext = CloudFileService.GetExtension(file.Name, string.Empty);
+            if (string.IsNullOrEmpty(ext)) return false;
+            if (ext[0] != '.') ext = "." + ext;
+            return PhotoExtensions.Contains(ext, StringComparer.OrdinalIgnoreCase);
+        }
+
+        // 聊天内容窗没有「撤回 / 选择」等动态菜单项，Opening 仅占位以匹配原版 MenuFlyout 绑定
+        private void MenuFlyout_Opening(object sender, object e) { }
+
+        // 右键「复制」：图片 / 文件优先复制本地原始文件（图片附带位图），否则复制文本
+        private async void MenuFlyout_Copy_Click(object sender, RoutedEventArgs e)
+        {
+            var msg = GetTappedMessage(sender);
+            if (msg == null) return;
+            try
+            {
+                var entries = msg.FileEntries;
+                if (entries == null || entries.Count == 0)
+                    entries = CloudFileService.ParseEntries(msg.MessageContentJson);
+                var fileId = entries?.FirstOrDefault()?.FileId;
+                if (!string.IsNullOrEmpty(fileId))
+                {
+                    var file = CloudFileService.GetLocalFile(fileId) ?? await CloudFileService.GetDownloadedFileAsync(fileId);
+                    if (file != null)
+                    {
+                        var dp = new DataPackage();
+                        dp.SetStorageItems(new IStorageItem[] { file });
+                        if (IsPhotoFile(file))
+                        {
+                            try { dp.SetBitmap(RandomAccessStreamReference.CreateFromFile(file)); }
+                            catch { }
+                        }
+                        Clipboard.SetContent(dp);
+                        return;
+                    }
+                }
+
+                var text = msg.DisplayContent;
+                if (string.IsNullOrEmpty(text)) return;
+                var dataPackage = new DataPackage();
+                dataPackage.SetText(text);
+                Clipboard.SetContent(dataPackage);
+            }
+            catch (Exception ex) { Debug.WriteLine("MenuFlyout_Copy_Click error: " + ex); }
+        }
+
+        // 文件气泡左键 Flyout / 右键菜单：下载 / 打开文件夹 / 重新下载 / 取消
+        private async void Button_FileBubble_Click(object sender, RoutedEventArgs e)
+        {
+            Class_ChatMessage msg = null;
+            try
+            {
+                string action = (sender as MenuFlyoutItem)?.Text;
+                msg = GetTappedMessage(sender);
+                if (msg == null || msg.FileEntries == null || msg.FileEntries.Count == 0) return;
+                var entry = msg.FileEntries[0];
+                if (string.IsNullOrEmpty(entry.FileId)) return;
+
+                if (action == "取消")
+                {
+                    CloudFileService.CancelTransfer(entry.FileId);
+                    return;
+                }
+                if (msg.IsBusy) return;
+
+                if (action == "打开文件夹")
+                {
+                    if (await CloudFileService.OpenContainingFolderAsync(entry.FileId)) return;
+                    CloudFileService.ClearDownloadRecord(entry.FileId);
+                    msg.IsFileDownloaded = false;
+                    return;
+                }
+
+                if (action == "重新下载")
+                {
+                    await CloudFileService.DeleteIndexedFileAsync(entry.FileId);
+                    msg.IsFileDownloaded = false;
+                }
+                else if (msg.IsFileDownloaded)
+                {
+                    return;
+                }
+
+                msg.IsDownloading = true;
+                msg.DownloadProgress = 0;
+                var progress = new Progress<double>(p => msg.DownloadProgress = p);
+                var (ok, tempFile, serverName, serverType, serverSize) = await CloudFileService.DownloadToTempFileAsync(entry.FileId, progress);
+                if (!ok || tempFile == null) return;
+
+                var displayName = !string.IsNullOrEmpty(serverName) ? serverName : (!string.IsNullOrEmpty(entry.FileName) ? entry.FileName : "download");
+                var saved = await CloudFileService.SaveDownloadedFileAsync(tempFile, entry.FileId, displayName, serverType, serverSize > 0 ? serverSize : entry.FileSize);
+                if (saved == null) return;
+
+                msg.IsFileDownloaded = true;
+            }
+            catch (Exception ex) { Debug.WriteLine("Button_FileBubble_Click error: " + ex); }
+            finally { if (msg != null) msg.IsDownloading = false; }
+        }
+
+        // 文件 / 图片气泡拖出：提供本地原始文件
+        private async void Bubble_DragStarting(UIElement sender, DragStartingEventArgs args)
+        {
+            var deferral = args.GetDeferral();
+            try
+            {
+                var msg = GetTappedMessage(sender);
+                if (msg == null) return;
+                var entries = msg.FileEntries;
+                if (entries == null || entries.Count == 0)
+                    entries = CloudFileService.ParseEntries(msg.MessageContentJson);
+                var fileId = entries?.FirstOrDefault()?.FileId;
+                if (string.IsNullOrEmpty(fileId)) return;
+                var file = CloudFileService.GetLocalFile(fileId) ?? await CloudFileService.GetDownloadedFileAsync(fileId);
+                if (file == null) return;
+                args.Data.SetStorageItems(new IStorageItem[] { file });
+                args.AllowedOperations = DataPackageOperation.Copy;
+            }
+            catch (Exception ex) { Debug.WriteLine("Bubble_DragStarting error: " + ex); }
+            finally { deferral.Complete(); }
+        }
+
+        private void Bubble_ChatHistory_Click(object sender, RoutedEventArgs e)
+        {
+            var msg = GetTappedMessage(sender);
+            if (msg == null || msg.MessageType != "ChatHistory") return;
+            int depth = (_args?.Depth ?? 0) + 1;
+            if (depth > ChatHistoryHelper.MaxDepth) return;
+            var nested = ChatHistoryHelper.Parse(msg.MessageContentJson);
+            if (nested.Count == 0) return;
+            Sheet.Navigate(typeof(CombinedChatContentView), new CombinedChatContentViewArgs
+            {
+                Title = ChatHistoryHelper.BuildTitle(nested, ResolveName, msg.ToChatGroupId),
+                Messages = nested,
+                Depth = depth
+            }, new SlideNavigationTransitionInfo { Effect = SlideNavigationTransitionEffect.FromRight });
         }
     }
 }

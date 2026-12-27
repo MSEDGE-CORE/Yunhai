@@ -16,9 +16,11 @@ using Windows.Storage.Streams;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Input;
+using Windows.UI.Xaml.Media.Animation;
 using Windows.UI.Xaml.Media.Imaging;
 using Windows.UI.Xaml.Navigation;
 using YunhaiUWP.Helpers;
+using YunhaiUWP.Pages.SharePages;
 
 namespace YunhaiUWP.Pages
 {
@@ -489,7 +491,10 @@ namespace YunhaiUWP.Pages
                         msg.PhotoImage = null;
                         break;
                     case "ChatHistory":
-                        msg.DisplayContent = "[聊天记录]";
+                        var historyItems = ChatHistoryHelper.Parse(msg.MessageContentJson);
+                        msg.ChatHistoryTitle = ChatHistoryHelper.BuildTitle(historyItems, GetSenderName, thisChatId);
+                        msg.ChatHistoryPreview = ChatHistoryHelper.BuildPreview(historyItems, GetSenderName);
+                        msg.DisplayContent = ChatHistoryHelper.DisplayPlaceholder;
                         msg.PhotoImage = null;
                         break;
                     case "GroupNotice":
@@ -603,7 +608,7 @@ namespace YunhaiUWP.Pages
         }
 
         // 文件类消息：解析 JsonList、填展示属性，必要时补拉元数据
-        private void SetupFileDisplay(Class_ChatMessage msg)
+        internal static void SetupFileDisplay(Class_ChatMessage msg)
         {
             var entries = CloudFileService.ParseEntries(msg.MessageContentJson);
             msg.FileEntries = entries ?? new List<Class_FileInMessage>();
@@ -630,13 +635,13 @@ namespace YunhaiUWP.Pages
                 _ = RefreshFileInfoAsync(msg, first.FileId);
         }
 
-        private async Task RefreshFileInfoAsync(Class_ChatMessage msg, string fileId)
+        private static async Task RefreshFileInfoAsync(Class_ChatMessage msg, string fileId)
         {
             var info = await CloudFileService.GetFileInfoAsync(fileId);
             if (info == null) return;
             // 索引就绪后以本地索引为准刷新「已下载」状态（文件被删时自动回退未下载）
             msg.IsFileDownloaded = CloudFileService.HasDownloadRecord(fileId);
-            await Dispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Normal, () =>
+            await Windows.ApplicationModel.Core.CoreApplication.MainView.CoreWindow.Dispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Normal, () =>
             {
                 if (!string.IsNullOrEmpty(info.FileName)) msg.FileName = info.FileName;
                 msg.FileSizeText = CloudFileService.FormatFileSize(info.FileSize);
@@ -708,7 +713,7 @@ namespace YunhaiUWP.Pages
             msg.PhotoImage = bmp;
         }
 
-        private static string FormatMessageTime(long utcSeconds)
+        internal static string FormatMessageTime(long utcSeconds)
         {
             try
             {
@@ -955,6 +960,14 @@ namespace YunhaiUWP.Pages
             try
             {
                 if (!(sender is MenuFlyout menu)) return;
+                // 多选态只保留「选择」（补选/增减选中项），禁用复制/引用/撤回/删除等气泡操作
+                if (_isSelectionMode)
+                {
+                    foreach (var item in menu.Items)
+                        if (item is MenuFlyoutItem selItem && !string.Equals(selItem.Text, "选择", StringComparison.Ordinal))
+                            selItem.Visibility = Visibility.Collapsed;
+                    return;
+                }
                 MenuFlyoutItem recallItem = null;
                 string msgId = null;
                 foreach (var item in menu.Items)
@@ -1179,7 +1192,7 @@ namespace YunhaiUWP.Pages
                     preview = "[文件]";
                     break;
                 case "ChatHistory":
-                    preview = "[消息记录]";
+                    preview = ChatHistoryHelper.DisplayPlaceholder;
                     break;
                 case "DynamicFontSizeText":
                     try
@@ -1449,6 +1462,143 @@ namespace YunhaiUWP.Pages
                     await navPageDel.MarkMessageDeletedAsync(thisChatId, msg.MessageId);
             }
             catch (Exception exDel) { Debug.WriteLine("Delete message persist error: " + exDel); }
+        }
+
+        // ===== 多选态：只负责选择，离开页面或点「取消」即关闭 =====
+        private bool _isSelectionMode;
+
+        private void MenuFlyout_Select_Click(object sender, RoutedEventArgs e)
+        {
+            var msgId = (sender as FrameworkElement)?.Tag as string;
+            if (_isSelectionMode)
+            {
+                var msg = FindMessageById(msgId);
+                if (msg != null && !msg.IsSpacer && !ChatContent_ListView.SelectedItems.Contains(msg))
+                    ChatContent_ListView.SelectedItems.Add(msg);
+                return;
+            }
+            EnterSelectionMode(msgId);
+        }
+
+        private void EnterSelectionMode(string currentMessageId)
+        {
+            if (_isSelectionMode) return;
+            _isSelectionMode = true;
+            ChatContent_ListView.SelectionMode = ListViewSelectionMode.Multiple;
+            ChatContent_ListView.IsMultiSelectCheckBoxEnabled = true;
+            ChatContent_ListView.IsItemClickEnabled = false;
+            ChatContent_ListView.SelectedItems.Clear();
+            Grid_SendMessage.Visibility = Visibility.Collapsed;
+            Grid_SelectAndForward.Visibility = Visibility.Visible;
+
+            var msg = FindMessageById(currentMessageId);
+            if (msg != null && !msg.IsSpacer)
+                ChatContent_ListView.SelectedItems.Add(msg);
+            UpdateBottomSpacer();
+        }
+
+        private void ExitSelectionMode()
+        {
+            if (!_isSelectionMode && ChatContent_ListView.SelectionMode == ListViewSelectionMode.None) return;
+            _isSelectionMode = false;
+            ChatContent_ListView.SelectionMode = ListViewSelectionMode.None;
+            ChatContent_ListView.IsMultiSelectCheckBoxEnabled = false;
+            ChatContent_ListView.IsItemClickEnabled = false;
+            //ChatContent_ListView.SelectedItems.Clear();
+            Grid_SendMessage.Visibility = Visibility.Visible;
+            Grid_SelectAndForward.Visibility = Visibility.Collapsed;
+            UpdateBottomSpacer();
+        }
+
+        private void Button_CancelSelection_Click(object sender, RoutedEventArgs e) => ExitSelectionMode();
+
+        protected override void OnNavigatedFrom(NavigationEventArgs e)
+        {
+            ExitSelectionMode();
+            base.OnNavigatedFrom(e);
+        }
+
+        private List<Class_ChatMessage> GetSelectedMessages()
+        {
+            return ChatContent_ListView.SelectedItems
+                .OfType<Class_ChatMessage>()
+                .Where(m => m != null && !m.IsSpacer)
+                .OrderBy(m => m.MessageSentUtc)
+                .ToList();
+        }
+
+        private async void Button_DeleteSelected_Click(object sender, RoutedEventArgs e)
+        {
+            var selected = GetSelectedMessages();
+            if (selected.Count == 0) return;
+
+            var dlg = new ContentDialog
+            {
+                Title = "删除消息",
+                Content = "此操作不可撤销",
+                CloseButtonText = "取消",
+                PrimaryButtonText = "删除",
+                DefaultButton = ContentDialogButton.Close,
+            };
+            if (await dlg.ShowAsync() != ContentDialogResult.Primary) return;
+
+            var ids = new List<string>();
+            foreach (var msg in selected)
+            {
+                if (msg.IsStaged)
+                {
+                    RemoveStagedItem(msg);
+                    continue;
+                }
+                _locallyDeletedIds.Add(msg.MessageId ?? "");
+                _messages.Remove(msg);
+                if (!string.IsNullOrEmpty(msg.MessageId)) ids.Add(msg.MessageId);
+            }
+            ExitSelectionMode();
+            RefreshQuoteDisplays();
+            RefreshMessageTimesAndAvatars();
+            MessageToastService.RemoveToastsForMessages(ids);
+            try
+            {
+                var navPageDel = GetNavPage();
+                if (navPageDel != null)
+                    foreach (var id in ids)
+                        await navPageDel.MarkMessageDeletedAsync(thisChatId, id);
+            }
+            catch (Exception exDel) { Debug.WriteLine("Delete selected messages persist error: " + exDel); }
+        }
+
+        private async void Button_ForwardOneByOne_Click(object sender, RoutedEventArgs e) => await StartForwardAsync(false);
+
+        private async void Button_ForwardCombined_Click(object sender, RoutedEventArgs e) => await StartForwardAsync(true);
+
+        private async Task StartForwardAsync(bool combined)
+        {
+            var selected = GetSelectedMessages();
+            if (selected.Count == 0) return;
+            ExitSelectionMode();
+            await Sheet.ShowSheetAsync(typeof(SelectShareDestination), new SelectShareDestinationArgs
+            {
+                Messages = selected,
+                Combined = combined,
+                SourceChatId = thisChatId
+            });
+        }
+
+        private void Button_ChatHistory_Click(object sender, RoutedEventArgs e)
+        {
+            if (_isSelectionMode) return;
+            var msgId = (sender as FrameworkElement)?.Tag as string;
+            var msg = FindMessageById(msgId);
+            if (msg == null || msg.IsSpacer || msg.MessageType != "ChatHistory") return;
+            var items = ChatHistoryHelper.Parse(msg.MessageContentJson);
+            if (items.Count == 0) return;
+            _ = Sheet.ShowSheetAsync(typeof(CombinedChatContentView), new CombinedChatContentViewArgs
+            {
+                Title = ChatHistoryHelper.BuildTitle(items, GetSenderName, thisChatId),
+                Messages = items,
+                Depth = 0
+            });
         }
 
         // ===== 暂存区 =====

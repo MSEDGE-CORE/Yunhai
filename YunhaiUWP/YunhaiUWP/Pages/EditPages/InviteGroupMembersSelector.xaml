@@ -16,7 +16,7 @@
 
     <Grid>
         <Grid >
-            <ListView Padding="4,52,4,60" Name="ContactListForSelection_ListView" SelectionMode="Multiple" ScrollViewer.VerticalScrollBarVisibility="Hidden" IsItemClickEnabled="False" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" ScrollViewer.CanContentRenderOutsideBounds="True" >
+            <ListView Padding="4,58,4,80" Name="ContactListForSelection_ListView" SelectionMode="Multiple" ScrollViewer.VerticalScrollBarVisibility="Hidden" IsItemClickEnabled="False" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" ScrollViewer.CanContentRenderOutsideBounds="True" >
                 <ListView.Transitions>
                     <TransitionCollection>
                     </TransitionCollection>
@@ -46,8 +46,11 @@
                     </DataTemplate>
                 </ListView.ItemTemplate>
             </ListView>
+            <Grid VerticalAlignment="Bottom" HorizontalAlignment="Stretch" Background="{ThemeResource SystemControlAltHighAcrylicElementBrush}" >
+                <Button Background="Transparent" IsEnabled="False" CornerRadius="0" VerticalAlignment="Top" HorizontalAlignment="Stretch" Height="1" Margin="0,0,0,0"/>
 
-            <Button Margin="20,20,20,20" Name="Button_Invite" Content="邀请" FontSize="16" HorizontalAlignment="Stretch" Click="Button_Invite_Click" Style="{StaticResource AccentButtonStyle}" FontFamily="HarmonyOS Sans SC" VerticalAlignment="Bottom"/>
+                <Button Margin="20,20,20,20" Name="Button_Invite" Content="邀请" FontSize="16" HorizontalAlignment="Stretch" Click="Button_Invite_Click" Style="{StaticResource AccentButtonStyle}" FontFamily="HarmonyOS Sans SC" VerticalAlignment="Bottom"/>
+            </Grid>
         </Grid>
     </Grid>
 </Page>

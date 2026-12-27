@@ -7,47 +7,38 @@
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     mc:Ignorable="d"
     xmlns:muxc="using:Microsoft.UI.Xaml.Controls"
-    xmlns:controls="using:CommunityToolkit.WinUI.Controls"      
+    xmlns:controls="using:CommunityToolkit.WinUI.Controls"
     xmlns:ui="using:CommunityToolkit.WinUI">
 
-    <Page.Resources>
-        <CollectionViewSource x:Name="ContactSelectionGroupedView" IsSourceGrouped="True" />
-    </Page.Resources>
-
     <Grid>
-        <Grid >
-            <ListView Padding="4,52,4,60" Name="ContactListForSelection_ListView" SelectionMode="Single" IsMultiSelectCheckBoxEnabled="True" ScrollViewer.VerticalScrollBarVisibility="Hidden" IsItemClickEnabled="False" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" ScrollViewer.CanContentRenderOutsideBounds="True" >
+        <Grid>
+            <ListView Padding="4,58,4,80" Name="ChatListForSelection_ListView" SelectedIndex="-1" SelectionChanged="ChatListForSelection_ListView_SelectionChanged" SelectionMode="Single" IsMultiSelectCheckBoxEnabled="True" ScrollViewer.VerticalScrollBarVisibility="Hidden" IsItemClickEnabled="False" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" ScrollViewer.CanContentRenderOutsideBounds="True" >
                 <ListView.Transitions>
                     <TransitionCollection>
                     </TransitionCollection>
                 </ListView.Transitions>
                 <ListView.ItemContainerTransitions>
                     <TransitionCollection>
+                        <RepositionThemeTransition IsStaggeringEnabled="False"/>
                     </TransitionCollection>
                 </ListView.ItemContainerTransitions>
-
-                <ListView.GroupStyle>
-                    <GroupStyle>
-                        <GroupStyle.HeaderTemplate>
-                            <DataTemplate x:DataType="local:GroupInfoList">
-                                <TextBlock Text="{x:Bind Key}" FontFamily="HarmonyOS Sans SC" FontSize="12" FontWeight="Bold" Margin="16,8,0,4" Opacity="0.6"/>
-                            </DataTemplate>
-                        </GroupStyle.HeaderTemplate>
-                    </GroupStyle>
-                </ListView.GroupStyle>
                 <ListView.ItemTemplate>
-                    <DataTemplate x:DataType="local:Class_ContactInfo">
-                        <Grid Height="48">
-                            <Grid Width="28" Height="28" CornerRadius="14" HorizontalAlignment="Left" VerticalAlignment="Center">
-                                <Image Source="{Binding ContactImage}" Width="28" Height="28" Stretch="Uniform" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="0,0,0,0"/>
+                    <DataTemplate x:DataType="local:Class_ChatList">
+                        <Grid Height="64">
+                            <Grid Width="40" Height="40" CornerRadius="20" HorizontalAlignment="Left" VerticalAlignment="Center">
+                                <Image Source="{Binding ChatImage}" Stretch="UniformToFill" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                             </Grid>
-                            <TextBlock Text="{Binding DisplayName}" FontFamily="HarmonyOS Sans SC" FontSize="16" HorizontalAlignment="Left" FontWeight="Bold" VerticalAlignment="Center" Margin="40,0,0,2"/>
+                            <TextBlock Text="{Binding ChatName}" TextTrimming="CharacterEllipsis" FontFamily="HarmonyOS Sans SC" FontSize="16" FontWeight="Bold" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="50,0,8,0"/>
                         </Grid>
                     </DataTemplate>
                 </ListView.ItemTemplate>
             </ListView>
+            <Grid VerticalAlignment="Bottom" HorizontalAlignment="Stretch" Background="{ThemeResource SystemControlAltHighAcrylicElementBrush}" >
+                <Button Background="Transparent" IsEnabled="False" CornerRadius="0" VerticalAlignment="Top" HorizontalAlignment="Stretch" Height="1" Margin="0,0,0,0"/>
 
-            <Button Margin="20,20,20,20" Name="Button_Forward" Content="转发" FontSize="16" HorizontalAlignment="Stretch"  Style="{StaticResource AccentButtonStyle}" FontFamily="HarmonyOS Sans SC" VerticalAlignment="Bottom"/>
+                <Button Margin="20,20,20,20" Name="Button_Forward" Content="转发" Click="Button_Forward_Click" IsEnabled="False" FontSize="16" HorizontalAlignment="Stretch" Style="{StaticResource AccentButtonStyle}" FontFamily="HarmonyOS Sans SC" VerticalAlignment="Bottom"/>
+
+            </Grid>
         </Grid>
     </Grid>
 </Page>

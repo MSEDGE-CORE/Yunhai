@@ -286,7 +286,7 @@ namespace YunhaiUWP
         public string FromUserId { get; set; }
         public string ToChatGroupId { get; set; }
         private string _messageType;
-        public string MessageType { get => _messageType; set { if (_messageType != value) { _messageType = value; OnPropertyChanged(nameof(MessageType)); OnPropertyChanged(nameof(IsTickle)); OnPropertyChanged(nameof(IsPhotoType)); OnPropertyChanged(nameof(IsFileType)); OnPropertyChanged(nameof(IsTextType)); } } }
+        public string MessageType { get => _messageType; set { if (_messageType != value) { _messageType = value; OnPropertyChanged(nameof(MessageType)); OnPropertyChanged(nameof(IsTickle)); OnPropertyChanged(nameof(IsPhotoType)); OnPropertyChanged(nameof(IsFileType)); OnPropertyChanged(nameof(IsTextType)); OnPropertyChanged(nameof(IsChatHistoryType)); } } }
         private string _messageContentJson;
         public string MessageContentJson { get => _messageContentJson; set { if (_messageContentJson != value) { _messageContentJson = value; OnPropertyChanged(nameof(MessageContentJson)); } } }
         public string MessageQuoteMessageId { get; set; }
@@ -359,8 +359,14 @@ namespace YunhaiUWP
         public bool IsFailed => MessageStatus == "failed";
         public bool IsPhotoType => MessageType == "Photo" && !IsRecalled && !IsDeleted;
         public bool IsFileType => (MessageType == "File" || MessageType == "MultiFiles" || MessageType == "Voice" || MessageType == "MultiPhotos") && !IsRecalled && !IsDeleted;
-        public bool IsTextType => !IsPhotoType && !IsFileType && !IsRecalled && !IsDeleted && !IsSpacer && !IsTickle && !IsFailedHint;
+        public bool IsTextType => !IsPhotoType && !IsFileType && !IsChatHistoryType && !IsRecalled && !IsDeleted && !IsSpacer && !IsTickle && !IsFailedHint;
         public bool IsTickle => MessageType == "Tickle";
+        public bool IsChatHistoryType => MessageType == "ChatHistory" && !IsRecalled && !IsDeleted && !IsSpacer;
+
+        private string _chatHistoryTitle = string.Empty;
+        public string ChatHistoryTitle { get => _chatHistoryTitle; set { if (_chatHistoryTitle != value) { _chatHistoryTitle = value; OnPropertyChanged(nameof(ChatHistoryTitle)); } } }
+        private string _chatHistoryPreview = string.Empty;
+        public string ChatHistoryPreview { get => _chatHistoryPreview; set { if (_chatHistoryPreview != value) { _chatHistoryPreview = value; OnPropertyChanged(nameof(ChatHistoryPreview)); } } }
 
         public string RecalledText => IsRecalled ? (_isFromSelf ? "你撤回了一条消息" : $"{_senderName}撤回了一条消息") : "";
 

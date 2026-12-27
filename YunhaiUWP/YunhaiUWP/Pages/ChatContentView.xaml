@@ -80,7 +80,7 @@
                                                             <MenuFlyout Opening="MenuFlyout_Opening">
                                                                 <MenuFlyoutItem Text="复制" Icon="Copy" Click="MenuFlyout_Copy_Click" Tag="{x:Bind MessageId}">
                                                                 </MenuFlyoutItem>
-                                                                <MenuFlyoutItem Text="选择" FontFamily="HarmonyOS Sans SC">
+                                                                <MenuFlyoutItem Text="选择" FontFamily="HarmonyOS Sans SC" Click="MenuFlyout_Select_Click" Tag="{x:Bind MessageId}">
                                                                     <MenuFlyoutItem.Icon>
                                                                         <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE762;"/>
                                                                     </MenuFlyoutItem.Icon>
@@ -123,10 +123,16 @@
                                                     </StackPanel>
                                                     <Button VerticalAlignment="Stretch" Opacity="0.3" CanDrag="True" Tag="{x:Bind MessageId}" DragStarting="Bubble_DragStarting" HorizontalAlignment="Stretch" Background="Transparent" BorderBrush="Transparent" BorderThickness="0" CornerRadius="8">
                                                         <Button.ContextFlyout>
-                                                            <MenuFlyout Opening="MenuFlyout_Opening">
-                                                                <MenuFlyoutItem Text="复制" FontFamily="HarmonyOS Sans SC" Icon="Copy" Click="MenuFlyout_Copy_Click" Tag="{x:Bind MessageId}">
+                                                    <MenuFlyout Opening="MenuFlyout_Opening">
+                                                        <MenuFlyoutItem Text="另存为" FontFamily="HarmonyOS Sans SC" Click="Button_FileBubble_Click" Tag="{x:Bind MessageId}" Visibility="{x:Bind FileDownloadItemVis, Mode=OneWay}">
+                                                            <MenuFlyoutItem.Icon>
+                                                                <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE792;"/>
+                                                            </MenuFlyoutItem.Icon>
+                                                        </MenuFlyoutItem>
+                                                        <MenuFlyoutSeparator/>
+                                                        <MenuFlyoutItem Text="复制" FontFamily="HarmonyOS Sans SC" Icon="Copy" Click="MenuFlyout_Copy_Click" Tag="{x:Bind MessageId}">
                                                                 </MenuFlyoutItem>
-                                                                <MenuFlyoutItem Text="选择" FontFamily="HarmonyOS Sans SC">
+                                                                <MenuFlyoutItem Text="选择" FontFamily="HarmonyOS Sans SC" Click="MenuFlyout_Select_Click" Tag="{x:Bind MessageId}">
                                                                     <MenuFlyoutItem.Icon>
                                                                         <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE762;"/>
                                                                     </MenuFlyoutItem.Icon>
@@ -188,7 +194,12 @@
                                                                         <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE838;"/>
                                                                     </MenuFlyoutItem.Icon>
                                                                 </MenuFlyoutItem>
-                                                                <MenuFlyoutItem Text="重新下载" FontFamily="HarmonyOS Sans SC" Click="Button_FileBubble_Click" Tag="{x:Bind MessageId}" Visibility="{x:Bind FileActionItemsVis, Mode=OneWay}">
+                                                        <MenuFlyoutItem Text="另存为" FontFamily="HarmonyOS Sans SC" Click="Button_FileBubble_Click" Tag="{x:Bind MessageId}" Visibility="{x:Bind FileDownloadItemVis, Mode=OneWay}">
+                                                            <MenuFlyoutItem.Icon>
+                                                                <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE792;"/>
+                                                            </MenuFlyoutItem.Icon>
+                                                        </MenuFlyoutItem>
+                                                        <MenuFlyoutItem Text="重新下载" FontFamily="HarmonyOS Sans SC" Click="Button_FileBubble_Click" Tag="{x:Bind MessageId}" Visibility="{x:Bind FileActionItemsVis, Mode=OneWay}">
                                                                     <MenuFlyoutItem.Icon>
                                                                         <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE149;"/>
                                                                     </MenuFlyoutItem.Icon>
@@ -213,7 +224,12 @@
                                                                         <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE838;"/>
                                                                     </MenuFlyoutItem.Icon>
                                                                 </MenuFlyoutItem>
-                                                                <MenuFlyoutItem Text="重新下载" FontFamily="HarmonyOS Sans SC" Click="Button_FileBubble_Click" Tag="{x:Bind MessageId}" Visibility="{x:Bind FileActionItemsVis, Mode=OneWay}">
+                                                        <MenuFlyoutItem Text="另存为" FontFamily="HarmonyOS Sans SC" Click="Button_FileBubble_Click" Tag="{x:Bind MessageId}" Visibility="{x:Bind FileDownloadItemVis, Mode=OneWay}">
+                                                            <MenuFlyoutItem.Icon>
+                                                                <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE792;"/>
+                                                            </MenuFlyoutItem.Icon>
+                                                        </MenuFlyoutItem>
+                                                        <MenuFlyoutItem Text="重新下载" FontFamily="HarmonyOS Sans SC" Click="Button_FileBubble_Click" Tag="{x:Bind MessageId}" Visibility="{x:Bind FileActionItemsVis, Mode=OneWay}">
                                                                     <MenuFlyoutItem.Icon>
                                                                         <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE149;"/>
                                                                     </MenuFlyoutItem.Icon>
@@ -226,7 +242,7 @@
                                                                 <MenuFlyoutSeparator/>
                                                                 <MenuFlyoutItem Text="复制" FontFamily="HarmonyOS Sans SC" Icon="Copy" Click="MenuFlyout_Copy_Click" Tag="{x:Bind MessageId}">
                                                                 </MenuFlyoutItem>
-                                                                <MenuFlyoutItem Text="选择" FontFamily="HarmonyOS Sans SC">
+                                                                <MenuFlyoutItem Text="选择" FontFamily="HarmonyOS Sans SC" Click="MenuFlyout_Select_Click" Tag="{x:Bind MessageId}">
                                                                     <MenuFlyoutItem.Icon>
                                                                         <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE762;"/>
                                                                     </MenuFlyoutItem.Icon>
@@ -257,25 +273,25 @@
                                                     </Button>
                                                 </Grid>
                                         <!-- 聊天记录之容器-->
-                                        <Grid VerticalAlignment="Stretch" HorizontalAlignment="Stretch" Visibility="Visible" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
+                                        <Grid VerticalAlignment="Stretch" HorizontalAlignment="Stretch" Visibility="{x:Bind IsChatHistoryType, Converter={StaticResource BoolToVis}, Mode=OneWay}" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
                                             <Grid Margin="16,16,16,16">
 
                                                 <StackPanel Orientation="Vertical" VerticalAlignment="Top" Margin="0,0,0,0" MaxWidth="220">
-                                                    <TextBlock FontFamily="HarmonyOS Sans SC" Text="A 和 B/GroupName 的聊天内容" FontSize="14" TextTrimming="CharacterEllipsis"/>
+                                                    <TextBlock FontFamily="HarmonyOS Sans SC" Text="{x:Bind ChatHistoryTitle, Mode=OneWay}" FontSize="14" TextTrimming="CharacterEllipsis"/>
                                                     <Grid Height="4"/>
-                                                    <TextBlock FontFamily="HarmonyOS Sans SC" Text="A: 消息内容 \nB: 消息内容 最多两行222222222222222222222222222222222" TextTrimming="CharacterEllipsis"  MaxLines="2" TextWrapping="Wrap" FontSize="12" Opacity="0.7"/>
+                                                    <TextBlock FontFamily="HarmonyOS Sans SC" Text="{x:Bind ChatHistoryPreview, Mode=OneWay}" TextTrimming="CharacterEllipsis"  MaxLines="2" TextWrapping="Wrap" FontSize="12" Opacity="0.7"/>
 
 
                                                 </StackPanel>
                                                 <ProgressBar Minimum="0" Maximum="100" VerticalAlignment="Bottom" Value="{x:Bind TransferProgress, Mode=OneWay}" Visibility="{x:Bind IsBusy, Converter={StaticResource BoolToVis}, Mode=OneWay}" Margin="-4,0,-4,-6"  Height="4"/>
 
                                             </Grid>
-                                            <Button Tag="{x:Bind MessageId}" VerticalAlignment="Stretch" Opacity="0.6" HorizontalAlignment="Stretch" Background="Transparent" BorderBrush="Transparent" BorderThickness="0" CornerRadius="8">
+                                            <Button Tag="{x:Bind MessageId}" Click="Button_ChatHistory_Click" VerticalAlignment="Stretch" Opacity="0.6" HorizontalAlignment="Stretch" Background="Transparent" BorderBrush="Transparent" BorderThickness="0" CornerRadius="8">
 
                                                 <Button.ContextFlyout>
                                                     <MenuFlyout Opening="MenuFlyout_Opening">
 
-                                                        <MenuFlyoutItem Text="选择" FontFamily="HarmonyOS Sans SC">
+                                                        <MenuFlyoutItem Text="选择" FontFamily="HarmonyOS Sans SC" Click="MenuFlyout_Select_Click" Tag="{x:Bind MessageId}">
                                                             <MenuFlyoutItem.Icon>
                                                                 <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE762;"/>
                                                             </MenuFlyoutItem.Icon>
@@ -442,7 +458,7 @@ HorizontalAlignment="Right" Visibility="{x:Bind ShowQuote, Converter={StaticReso
                                                     <MenuFlyout Opening="MenuFlyout_Opening">
                                                         <MenuFlyoutItem Text="复制" FontFamily="HarmonyOS Sans SC" Icon="Copy" Click="MenuFlyout_Copy_Click" Tag="{x:Bind MessageId}">
                                                         </MenuFlyoutItem>
-                                                        <MenuFlyoutItem Text="选择" FontFamily="HarmonyOS Sans SC">
+                                                        <MenuFlyoutItem Text="选择" FontFamily="HarmonyOS Sans SC" Click="MenuFlyout_Select_Click" Tag="{x:Bind MessageId}">
                                                             <MenuFlyoutItem.Icon>
                                                                 <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE762;"/>
                                                             </MenuFlyoutItem.Icon>
@@ -485,9 +501,15 @@ HorizontalAlignment="Right" Visibility="{x:Bind ShowQuote, Converter={StaticReso
                                             <Button VerticalAlignment="Stretch" Opacity="0.3" CanDrag="True" Tag="{x:Bind MessageId}" DragStarting="Bubble_DragStarting" HorizontalAlignment="Stretch" Background="Transparent" BorderBrush="Transparent" BorderThickness="0" CornerRadius="8">
                                                 <Button.ContextFlyout>
                                                     <MenuFlyout Opening="MenuFlyout_Opening">
+                                                        <MenuFlyoutItem Text="另存为" FontFamily="HarmonyOS Sans SC" Click="Button_FileBubble_Click" Tag="{x:Bind MessageId}" Visibility="{x:Bind FileDownloadItemVis, Mode=OneWay}">
+                                                            <MenuFlyoutItem.Icon>
+                                                                <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE792;"/>
+                                                            </MenuFlyoutItem.Icon>
+                                                        </MenuFlyoutItem>
+                                                        <MenuFlyoutSeparator/>
                                                         <MenuFlyoutItem Text="复制" Icon="Copy" Click="MenuFlyout_Copy_Click" Tag="{x:Bind MessageId}">
                                                         </MenuFlyoutItem>
-                                                        <MenuFlyoutItem Text="选择" FontFamily="HarmonyOS Sans SC">
+                                                        <MenuFlyoutItem Text="选择" FontFamily="HarmonyOS Sans SC" Click="MenuFlyout_Select_Click" Tag="{x:Bind MessageId}">
                                                             <MenuFlyoutItem.Icon>
                                                                 <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE762;"/>
                                                             </MenuFlyoutItem.Icon>
@@ -550,6 +572,11 @@ HorizontalAlignment="Right" Visibility="{x:Bind ShowQuote, Converter={StaticReso
                                                                 <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE838;"/>
                                                             </MenuFlyoutItem.Icon>
                                                         </MenuFlyoutItem>
+                                                        <MenuFlyoutItem Text="另存为" FontFamily="HarmonyOS Sans SC" Click="Button_FileBubble_Click" Tag="{x:Bind MessageId}" Visibility="{x:Bind FileDownloadItemVis, Mode=OneWay}">
+                                                            <MenuFlyoutItem.Icon>
+                                                                <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE792;"/>
+                                                            </MenuFlyoutItem.Icon>
+                                                        </MenuFlyoutItem>
                                                         <MenuFlyoutItem Text="重新下载" FontFamily="HarmonyOS Sans SC" Click="Button_FileBubble_Click" Tag="{x:Bind MessageId}" Visibility="{x:Bind FileActionItemsVis, Mode=OneWay}">
                                                             <MenuFlyoutItem.Icon>
                                                                 <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE149;"/>
@@ -575,6 +602,11 @@ HorizontalAlignment="Right" Visibility="{x:Bind ShowQuote, Converter={StaticReso
                                                                 <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE838;"/>
                                                             </MenuFlyoutItem.Icon>
                                                         </MenuFlyoutItem>
+                                                        <MenuFlyoutItem Text="另存为" FontFamily="HarmonyOS Sans SC" Click="Button_FileBubble_Click" Tag="{x:Bind MessageId}" Visibility="{x:Bind FileDownloadItemVis, Mode=OneWay}">
+                                                            <MenuFlyoutItem.Icon>
+                                                                <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE792;"/>
+                                                            </MenuFlyoutItem.Icon>
+                                                        </MenuFlyoutItem>
                                                         <MenuFlyoutItem Text="重新下载" FontFamily="HarmonyOS Sans SC" Click="Button_FileBubble_Click" Tag="{x:Bind MessageId}" Visibility="{x:Bind FileActionItemsVis, Mode=OneWay}">
                                                             <MenuFlyoutItem.Icon>
                                                                 <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE149;"/>
@@ -590,7 +622,7 @@ HorizontalAlignment="Right" Visibility="{x:Bind ShowQuote, Converter={StaticReso
 
                                                         <MenuFlyoutItem Text="复制" FontFamily="HarmonyOS Sans SC" Icon="Copy" Click="MenuFlyout_Copy_Click" Tag="{x:Bind MessageId}">
                                                         </MenuFlyoutItem>
-                                                        <MenuFlyoutItem Text="选择" FontFamily="HarmonyOS Sans SC">
+                                                        <MenuFlyoutItem Text="选择" FontFamily="HarmonyOS Sans SC" Click="MenuFlyout_Select_Click" Tag="{x:Bind MessageId}">
                                                             <MenuFlyoutItem.Icon>
                                                                 <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE762;"/>
                                                             </MenuFlyoutItem.Icon>
@@ -622,25 +654,25 @@ HorizontalAlignment="Right" Visibility="{x:Bind ShowQuote, Converter={StaticReso
                                         </Grid>
 
                                         <!-- 聊天记录之容器-->
-                                        <Grid VerticalAlignment="Stretch" HorizontalAlignment="Stretch" Visibility="Visible" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
+                                        <Grid VerticalAlignment="Stretch" HorizontalAlignment="Stretch" Visibility="{x:Bind IsChatHistoryType, Converter={StaticResource BoolToVis}, Mode=OneWay}" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
                                             <Grid Margin="16,16,16,16">
 
                                                 <StackPanel Orientation="Vertical" VerticalAlignment="Top" Margin="0,0,0,0" MaxWidth="220">
-                                                    <TextBlock FontFamily="HarmonyOS Sans SC" Text="A 和 B/GroupName 的聊天内容" FontSize="14" TextTrimming="CharacterEllipsis"/>
+                                                    <TextBlock FontFamily="HarmonyOS Sans SC" Text="{x:Bind ChatHistoryTitle, Mode=OneWay}" FontSize="14" TextTrimming="CharacterEllipsis"/>
                                                     <Grid Height="4"/>
-                                                    <TextBlock FontFamily="HarmonyOS Sans SC" Text="A: 消息内容 \nB: 消息内容 最多两行222222222222222222222222222222222" TextTrimming="CharacterEllipsis"  MaxLines="2" TextWrapping="Wrap" FontSize="12" Opacity="0.7"/>
+                                                    <TextBlock FontFamily="HarmonyOS Sans SC" Text="{x:Bind ChatHistoryPreview, Mode=OneWay}" TextTrimming="CharacterEllipsis"  MaxLines="2" TextWrapping="Wrap" FontSize="12" Opacity="0.7"/>
 
 
                                                 </StackPanel>
                                                 <ProgressBar Minimum="0" Maximum="100" VerticalAlignment="Bottom" Value="{x:Bind TransferProgress, Mode=OneWay}" Visibility="{x:Bind IsBusy, Converter={StaticResource BoolToVis}, Mode=OneWay}" Margin="-4,0,-4,-6"  Height="4"/>
 
                                             </Grid>
-                                            <Button Tag="{x:Bind MessageId}" VerticalAlignment="Stretch" Opacity="0.6" HorizontalAlignment="Stretch" Background="Transparent" BorderBrush="Transparent" BorderThickness="0" CornerRadius="8">
+                                            <Button Tag="{x:Bind MessageId}" Click="Button_ChatHistory_Click" VerticalAlignment="Stretch" Opacity="0.6" HorizontalAlignment="Stretch" Background="Transparent" BorderBrush="Transparent" BorderThickness="0" CornerRadius="8">
                                                
                                                 <Button.ContextFlyout>
                                                     <MenuFlyout Opening="MenuFlyout_Opening">
                                                         
-                                                        <MenuFlyoutItem Text="选择" FontFamily="HarmonyOS Sans SC">
+                                                        <MenuFlyoutItem Text="选择" FontFamily="HarmonyOS Sans SC" Click="MenuFlyout_Select_Click" Tag="{x:Bind MessageId}">
                                                             <MenuFlyoutItem.Icon>
                                                                 <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE762;"/>
                                                             </MenuFlyoutItem.Icon>
@@ -867,17 +899,17 @@ HorizontalAlignment="Left" Visibility="Collapsed">
       VerticalAlignment="Bottom"
       Margin="8,6,8,6" >
                 <CommandBar HorizontalAlignment="Center" Background="Transparent" IsOpen="False" DefaultLabelPosition="Right">
-                    <AppBarButton  Label="逐条转发">
+                    <AppBarButton Name="Button_ForwardOneByOne" Label="逐条转发" Click="Button_ForwardOneByOne_Click">
                         <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE72A;" />
                     </AppBarButton>
-                    <AppBarButton  Label="合并转发">
+                    <AppBarButton Name="Button_ForwardCombined" Label="合并转发" Click="Button_ForwardCombined_Click">
                         <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE19C;" />
                     </AppBarButton>
 
-                    <AppBarButton  Label="删除">
+                    <AppBarButton Name="Button_DeleteSelected" Label="删除" Click="Button_DeleteSelected_Click">
                         <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE74D;" />
                     </AppBarButton>
-                    <AppBarButton  LabelPosition="Collapsed" Label="取消" Width="44" Margin="8,0,0,0">
+                    <AppBarButton Name="Button_CancelSelection" LabelPosition="Collapsed" Label="取消" Width="44" Margin="8,0,0,0" Click="Button_CancelSelection_Click">
                         <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE711;" />
                     </AppBarButton>
                 </CommandBar>
