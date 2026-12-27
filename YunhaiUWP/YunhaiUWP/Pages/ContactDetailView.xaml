@@ -15,6 +15,7 @@
                 <Grid  VerticalAlignment="Top" HorizontalAlignment="Center">
                     <Grid CornerRadius="1000" Width="144" Height="144" VerticalAlignment="Top" HorizontalAlignment="Center" Margin="24,24,24,16">
                         <Image Name="UserImage" HorizontalAlignment="Center" VerticalAlignment="Center" Stretch="UniformToFill"/>
+                        <Button Name="Button_Avatar" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="Transparent" CornerRadius="1000" Opacity="0.4" Click="Button_Avatar_Click" />
                     </Grid>
                 </Grid>
                 <TextBlock Name="RemarkForUser" HorizontalAlignment="Center" FontFamily="HarmonyOS Sans SC" FontSize="24" FontWeight="Bold" TextWrapping="WrapWholeWords" Margin="24,0,24,4" Visibility="Collapsed"/>

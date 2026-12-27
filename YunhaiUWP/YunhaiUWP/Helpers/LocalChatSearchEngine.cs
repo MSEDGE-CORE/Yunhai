@@ -138,6 +138,27 @@ namespace YunhaiUWP.Helpers
             return true;
         }
 
+        /// <summary>
+        /// 收集会话里的单张图片消息（口径同聊天页 IsPhotoType：Photo 且未撤回/未删除），
+        /// 保持传入顺序。供「所有图片」列表与聊天页图片预览共用。
+        /// </summary>
+        public static List<Class_ChatMessage> CollectPhotoMessages(
+            IEnumerable<Class_ChatMessage> messages,
+            string groupId,
+            HashSet<string> locallyDeletedIds)
+        {
+            var result = new List<Class_ChatMessage>();
+            if (messages == null) return result;
+            foreach (var m in messages)
+            {
+                if (m == null || m.IsSpacer || m.IsFailedHint) continue;
+                if (m.MessageType != "Photo") continue;
+                if (!IsMessageVisible(m.MessageStatus, m.MessageId, groupId, locallyDeletedIds)) continue;
+                result.Add(m);
+            }
+            return result;
+        }
+
         /// <summary>递归收集正文文本与文件名（含嵌套 ChatHistory），全局/单群搜索共用同一规则。</summary>
         private static void CollectSearchParts(string messageType, string contentJson, out string textBody, out List<string> fileNames)
         {

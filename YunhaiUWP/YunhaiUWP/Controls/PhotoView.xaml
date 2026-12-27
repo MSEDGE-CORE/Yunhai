@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UserControl
+    x:Class="YunhaiUWP.Controls.PhotoView"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    IsTabStop="False"
+    UseSystemFocusVisuals="False">
+
+    <Grid x:Name="Root"
+          Background="Transparent"
+          ManipulationMode="All"
+          SizeChanged="Root_SizeChanged"
+          PointerWheelChanged="Root_PointerWheelChanged"
+          PointerPressed="Root_PointerPressed"
+          PointerMoved="Root_PointerMoved"
+          PointerReleased="Root_PointerReleased"
+          PointerCanceled="Root_PointerCanceled"
+          PointerCaptureLost="Root_PointerCaptureLost"
+          DoubleTapped="Root_DoubleTapped"
+          ManipulationStarted="Root_ManipulationStarted"
+          ManipulationDelta="Root_ManipulationDelta"
+          ManipulationInertiaStarting="Root_ManipulationInertiaStarting"
+          ManipulationCompleted="Root_ManipulationCompleted"
+          IsHoldingEnabled="False"
+          IsRightTapEnabled="False">
+
+        <Image x:Name="PhotoImage"
+               Stretch="Fill"
+               HorizontalAlignment="Center"
+               VerticalAlignment="Center"
+               Opacity="1"
+               IsHitTestVisible="False"
+               RenderTransformOrigin="0.5,0.5"
+               ImageOpened="PhotoImage_ImageOpened"
+               ImageFailed="PhotoImage_ImageFailed">
+            <Image.RenderTransform>
+                <TransformGroup>
+                    <ScaleTransform x:Name="PhotoScale" />
+                    <RotateTransform x:Name="PhotoRotate" />
+                    <TranslateTransform x:Name="PhotoTranslate" />
+                </TransformGroup>
+            </Image.RenderTransform>
+        </Image>
+
+        <ProgressRing x:Name="LoadingRing"
+                      Width="38"
+                      Height="38"
+                      IsActive="False"
+                      Visibility="Collapsed"
+                      IsHitTestVisible="False"
+                      Foreground="#B8FFFFFF" />
+
+        <StackPanel x:Name="ErrorPanel"
+                    Visibility="Collapsed"
+                    IsHitTestVisible="False"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center"
+                    Spacing="10">
+            <FontIcon Glyph="&#xE783;"
+                      FontSize="34"
+                      Foreground="#7C8798"
+                      HorizontalAlignment="Center" />
+            <TextBlock Text="无法显示这张图片"
+                       Foreground="#C7D0DD"
+                       FontSize="14"
+                       HorizontalAlignment="Center" />
+            <TextBlock Text="文件可能已损坏，或使用了不支持的编码格式"
+                       Foreground="#778294"
+                       FontSize="12"
+                       HorizontalAlignment="Center" />
+        </StackPanel>
+    </Grid>
+</UserControl>

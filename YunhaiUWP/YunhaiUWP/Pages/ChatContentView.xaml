@@ -121,7 +121,7 @@
                                                         </Grid>
 
                                                     </StackPanel>
-                                                    <Button VerticalAlignment="Stretch" Opacity="0.3" CanDrag="True" Tag="{x:Bind MessageId}" DragStarting="Bubble_DragStarting" HorizontalAlignment="Stretch" Background="Transparent" BorderBrush="Transparent" BorderThickness="0" CornerRadius="8">
+                                                    <Button VerticalAlignment="Stretch" Opacity="0.3" CanDrag="True" Tag="{x:Bind MessageId}" DragStarting="Bubble_DragStarting" Click="Button_PhotoBubble_Click" HorizontalAlignment="Stretch" Background="Transparent" BorderBrush="Transparent" BorderThickness="0" CornerRadius="8">
                                                         <Button.ContextFlyout>
                                                     <MenuFlyout Opening="MenuFlyout_Opening">
                                                         <MenuFlyoutItem Text="另存为" FontFamily="HarmonyOS Sans SC" Click="Button_FileBubble_Click" Tag="{x:Bind MessageId}">
@@ -498,7 +498,7 @@ HorizontalAlignment="Right" Visibility="{x:Bind ShowQuote, Converter={StaticReso
                                                 </Grid>
 
                                             </StackPanel>
-                                            <Button VerticalAlignment="Stretch" Opacity="0.3" CanDrag="True" Tag="{x:Bind MessageId}" DragStarting="Bubble_DragStarting" HorizontalAlignment="Stretch" Background="Transparent" BorderBrush="Transparent" BorderThickness="0" CornerRadius="8">
+                                            <Button VerticalAlignment="Stretch" Opacity="0.3" CanDrag="True" Tag="{x:Bind MessageId}" DragStarting="Bubble_DragStarting" Click="Button_PhotoBubble_Click" HorizontalAlignment="Stretch" Background="Transparent" BorderBrush="Transparent" BorderThickness="0" CornerRadius="8">
                                                 <Button.ContextFlyout>
                                                     <MenuFlyout Opening="MenuFlyout_Opening">
                                                         <MenuFlyoutItem Text="另存为" FontFamily="HarmonyOS Sans SC" Click="Button_FileBubble_Click" Tag="{x:Bind MessageId}">

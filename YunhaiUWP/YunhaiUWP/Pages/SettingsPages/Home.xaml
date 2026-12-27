@@ -25,7 +25,9 @@
                     <Button FontFamily="HarmonyOS Sans SC" Content="退出" Click="Logout_Click" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,20,0"/>
                 </Grid>
                 <Grid Height="4"/>
-                <controls:SettingsCard  Margin="0,2" FontFamily="HarmonyOS Sans SC"  Name="Button_GoToAppearance" IsClickEnabled="True" Header="外观" HeaderIcon="{ui:FontIcon Glyph=&#xE771;}" Click="Button_GoToAppearance_Click" />
+                <controls:SettingsCard  Margin="0,2" FontFamily="HarmonyOS Sans SC"  Name="Button_GoGeneral" IsClickEnabled="True" Header="基础" HeaderIcon="{ui:FontIcon Glyph=&#xE713;}" Click="Button_GoGeneral_Click" />
+                <controls:SettingsCard  Margin="0,2" FontFamily="HarmonyOS Sans SC"  Name="Button_GoNotification" IsClickEnabled="True" Header="通知" HeaderIcon="{ui:FontIcon Glyph=&#xE134;}" Click="Button_GoNotification_Click" />
+                <controls:SettingsCard  Margin="0,2" FontFamily="HarmonyOS Sans SC"  Name="Button_GoToStorage" IsClickEnabled="True" Header="存储" HeaderIcon="{ui:FontIcon Glyph=&#xE8B7;}" Click="Button_GoToStorage_Click" />
 
                 <controls:SettingsCard  Margin="0,2" FontFamily="HarmonyOS Sans SC"  Name="Button_GoToAbout" IsClickEnabled="True" Header="关于" HeaderIcon="{ui:FontIcon Glyph=&#xE946;}" Click="Button_GoToAbout_Click" />
                 <Grid Height="4"/>

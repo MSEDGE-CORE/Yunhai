@@ -109,7 +109,7 @@ namespace YunhaiUWP.Pages
             _sheetEditButton.Visibility = EditButtonForCurrentUser.Visibility;
             _sheetMoreButton = MakeToolButton("更多", "\uE712", MoreButtonForAllUsers_Click);
             _sheetMoreButton.Visibility = MoreButtonForAllUsers.Visibility;
-            var returnToWindowButton = MakeToolButton("在窗口中打开", "\uE944", ReturnToWindowButton_Click);
+            var returnToWindowButton = MakeToolButton("返回窗口", "\uE944", ReturnToWindowButton_Click);
 
             toolBar.PrimaryCommands.Add(_sheetEditButton);
             toolBar.PrimaryCommands.Add(_sheetMoreButton);
@@ -130,6 +130,7 @@ namespace YunhaiUWP.Pages
         }
 
         private bool _isRefreshingContactAvatar;
+        private string _avatarBase64 = string.Empty;
 
         // 进入联系人详情页时拉取服务端最新头像，写回 ContactInfoList 并落盘到 Contacts.dpapi
         private async Task RefreshContactAvatarFromServerAsync(string targetUserId)
@@ -164,6 +165,7 @@ namespace YunhaiUWP.Pages
                 }
                 if (UserIdOnDisplay == targetUserId)
                 {
+                    _avatarBase64 = newBase64;
                     UserImage.Source = bmp;
                 }
 
@@ -185,6 +187,7 @@ namespace YunhaiUWP.Pages
 
             if (IsSelf())
             {
+                _avatarBase64 = (Application.Current as App).CurrentUserInfo.UserImageBase64 ?? string.Empty;
                 UserImage.Source = (Application.Current as App).CurrentUserInfo.UserImage;
                 UserName.Text = (Application.Current as App).CurrentUserInfo.UserName;
                 UserCustomText.Text = "个性签名：" + (Application.Current as App).CurrentUserInfo.UserCustomText;
@@ -203,6 +206,7 @@ namespace YunhaiUWP.Pages
                 int contactIndex = (Application.Current as App).ContactInfoList.Select((x, i) => new { x.ContactId, Index = i }).FirstOrDefault(item => item.ContactId == UserId)?.Index ?? -1;
 
                 RemarkForUser.Text = (Application.Current as App).ContactInfoList[contactIndex].RemarkForContact;
+                _avatarBase64 = (Application.Current as App).ContactInfoList[contactIndex].ContactImageBase64 ?? string.Empty;
                 UserImage.Source = (Application.Current as App).ContactInfoList[contactIndex].ContactImage;
                 UserName.Text = (Application.Current as App).ContactInfoList[contactIndex].ContactName;
                 UserCustomText.Text = "个性签名：" + (Application.Current as App).ContactInfoList[contactIndex].ContactCustomText;
@@ -227,6 +231,7 @@ namespace YunhaiUWP.Pages
                 if (contactInfo != null)
                 {
                     _ToAddContactInfo = contactInfo;
+                    _avatarBase64 = contactInfo.ContactImageBase64 ?? string.Empty;
                     UserImage.Source = contactInfo.ContactImage;
                     UserName.Text = contactInfo.ContactName;
                     UserCustomText.Text = "个性签名：" + (contactInfo.ContactCustomText ?? string.Empty);
@@ -239,7 +244,8 @@ namespace YunhaiUWP.Pages
                     var userInfo = await FetchUserInfoAsync(UserId);
                     if (userInfo == null)
                         return;
-                    _ToAddContactInfo = new Class_ContactInfo() { ContactId = userInfo.UserId, ContactName = userInfo.UserName, ContactCustomText = userInfo.UserCustomText, RemarkForContact = "" , ContactKeyName = userInfo.UserKeyName,  ContactImage = null};
+                    _ToAddContactInfo = new Class_ContactInfo() { ContactId = userInfo.UserId, ContactName = userInfo.UserName, ContactCustomText = userInfo.UserCustomText, RemarkForContact = "" , ContactKeyName = userInfo.UserKeyName,  ContactImage = null, ContactImageBase64 = userInfo.UserImage ?? string.Empty };
+                    _avatarBase64 = userInfo.UserImage ?? string.Empty;
                     if (userInfo != null)
                     {
                         UserName.Text = userInfo.UserName ?? UserId;
@@ -414,6 +420,20 @@ namespace YunhaiUWP.Pages
             if (inSheet) await Sheet.Close();
             if (SideView.IsInSideView()) await SideView.Close();
             navPage.ContentContainerNavigator(typeof(ContactDetailView), userId);
+        }
+
+        private void Button_Avatar_Click(object sender, RoutedEventArgs e)
+        {
+            var source = UserImage.Source;
+            if (source == null) return;
+
+            var rootFrame = Window.Current.Content as Frame;
+            var mainPage = rootFrame?.Content as MainPage;
+            var mainFrame = mainPage?.FindName("MainFrame") as Frame;
+            var navPage = mainFrame?.Content as NavPage;
+            if (navPage == null) return;
+
+            _ = navPage.ShowSinglePhotoPreviewAsync(source, _avatarBase64, UserImage);
         }
 
         private async void Button_GoToChat_Click(object sender, RoutedEventArgs e)

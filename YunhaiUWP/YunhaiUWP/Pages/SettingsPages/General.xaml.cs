@@ -25,6 +25,51 @@ namespace YunhaiUWP.Pages.SettingsPages
         public General()
         {
             this.InitializeComponent();
+            Theme_Selection.SelectedIndex = (Application.Current as App).ThemeSelected;
+        }
+        protected override void OnNavigatedTo(NavigationEventArgs e)
+        {
+            base.OnNavigatedTo(e);
+            // 标题交给 sheet host 显示
+            Sheet.SetTitle("基础");
+        }
+
+        private void Theme_Selection_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            int ThemeSelected = Theme_Selection.SelectedIndex;
+            if (ThemeSelected < 0) return;
+
+            var app = Application.Current as App;
+            app.ApplyTheme(ThemeSelected);
+
+            Windows.Storage.ApplicationDataCompositeValue App_Theme = new Windows.Storage.ApplicationDataCompositeValue();
+            App_Theme["App_Theme"] = ThemeSelected;
+            app.LocalSettings.Values["App_Theme"] = App_Theme;
+        }
+
+        private void ComboBox_Enter_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+
+        }
+
+        private void ComboBox_Shift_Enter_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+
+        }
+
+        private void ComboBox_Control_Enter_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+
+        }
+
+        private void Switch_SplitView_Toggled(object sender, RoutedEventArgs e)
+        {
+
+        }
+
+        private void ComboBox_DefaultOpenPhoto_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+
         }
     }
 }

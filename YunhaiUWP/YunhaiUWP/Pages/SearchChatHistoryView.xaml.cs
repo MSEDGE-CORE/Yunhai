@@ -277,8 +277,7 @@ namespace YunhaiUWP.Pages
             TextBlock_NoFiles.Visibility = allFiles.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
 
             // 图片 Tab：本群所有 Photo 图片消息（口径同聊天页 IsPhotoType），上新下旧
-            _allPhotoItems = _allMessages
-                .Where(m => m != null && m.MessageType == "Photo" && LocalChatSearchEngine.IsMessageVisible(m.MessageStatus, m.MessageId, _groupId, _locallyDeletedIds))
+            _allPhotoItems = LocalChatSearchEngine.CollectPhotoMessages(_allMessages, _groupId, _locallyDeletedIds)
                 .OrderByDescending(m => m.MessageSentUtc)
                 .ThenByDescending(m => m.MessageId ?? string.Empty, StringComparer.Ordinal)
                 .Select(m => new PhotoGridItem(BuildDisplayCopy(m), _photoLayout))

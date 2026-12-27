@@ -5,41 +5,99 @@
     xmlns:local="using:YunhaiUWP.Pages"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-    
+    mc:Ignorable="d"
     xmlns:muxc="using:Microsoft.UI.Xaml.Controls"
-    xmlns:controls="using:CommunityToolkit.WinUI.Controls"
+    xmlns:controls="using:YunhaiUWP.Controls"
     xmlns:ui="using:CommunityToolkit.WinUI">
 
-    <Grid>
-        <!--放置图片-->
-        <Grid/>
-        <Grid HorizontalAlignment="Center" VerticalAlignment="Bottom" Background="{ThemeResource SystemControlAltHighAcrylicElementBrush}" CornerRadius="8" Margin="0,0,0,16">
-            <CommandBar  IsOpen="False" DefaultLabelPosition="Collapsed" VerticalAlignment="Bottom" Margin="0,0,-2,0">
+    <Grid Name="PhotoPreviewRoot"
+          Background="Transparent"
+          Visibility="Collapsed">
 
-                <AppBarButton Name="Button_Copy" Width="44" Label="复制">
-                    <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE8C8;" />
-                </AppBarButton>
-                <AppBarButton Name="Button_SaveAs" Width="44" Label="另存为">
-                    <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE792;" />
-                </AppBarButton>
-                <AppBarButton Name="Button_More" Width="44" Label="更多">
-                    <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE712;" />
-                    <AppBarButton.Flyout>
-                        <MenuFlyout Placement="TopEdgeAlignedRight" >
-                            <MenuFlyoutItem FontFamily="HarmonyOS Sans SC" Text="在新窗口中打开"  Name="MenuButton_OpenInNewWindow">
-                                <MenuFlyoutItem.Icon>
-                                    <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE8A7;" />
-                                </MenuFlyoutItem.Icon>
-                            </MenuFlyoutItem>
-                            <MenuFlyoutItem FontFamily="HarmonyOS Sans SC" Text="切换至深色背景/切换至浅色背景（需要后端维护）"  Name="MenuButton_SwitchLightDarkTheme">
-                                <MenuFlyoutItem.Icon>
-                                    <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE13C;" />
-                                </MenuFlyoutItem.Icon>
-                            </MenuFlyoutItem>
-                        </MenuFlyout>
-                    </AppBarButton.Flyout>
-                </AppBarButton>
-            </CommandBar>
+        <Grid Name="Grid_PhotoBackground" Background="{ThemeResource SystemControlAltHighAcrylicElementBrush}" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"/>
+
+        <!--放置图片-->
+        <Grid Name="Grid_PhotoStage" HorizontalAlignment="Stretch" VerticalAlignment="Stretch">
+            <FlipView Name="PhotoFlipView"
+                      HorizontalAlignment="Stretch"
+                      VerticalAlignment="Stretch"
+                      UseSystemFocusVisuals="False"
+                      SelectionChanged="PhotoFlipView_SelectionChanged"
+                      Loaded="PhotoFlipView_Loaded">
+                <FlipView.ItemTemplate>
+                    <DataTemplate x:DataType="local:PhotoPreviewItem">
+                        <controls:PhotoView Source="{x:Bind Source, Mode=OneWay}"
+                                            IsTapToDismissEnabled="True"
+                                            SingleTapped="PhotoView_SingleTapped"
+                                            SwipeAvailabilityRequested="PhotoView_SwipeAvailabilityRequested"
+                                            SwipeRequested="PhotoView_SwipeRequested"
+                                            DismissRequested="PhotoView_DismissRequested"
+                                            HorizontalAlignment="Stretch"
+                                            VerticalAlignment="Stretch" />
+                    </DataTemplate>
+                </FlipView.ItemTemplate>
+            </FlipView>
+
+        </Grid>
+
+        <Grid Name="Grid_PhotoToolbar" HorizontalAlignment="Stretch" VerticalAlignment="Bottom"  CornerRadius="8" Margin="0,0,0,16">
+            <Grid.RenderTransform>
+                <TranslateTransform x:Name="PhotoToolbarTranslate" Y="0" />
+            </Grid.RenderTransform>
+
+            <StackPanel HorizontalAlignment="Center" Orientation="Horizontal">
+                <Grid  VerticalAlignment="Bottom" Background="{ThemeResource SystemControlAltHighAcrylicElementBrush}" CornerRadius="8" Margin="0,0,8,0">
+                    <Button IsEnabled="False" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" CornerRadius="8" Background="Transparent"/>
+                    <CommandBar  IsOpen="False" DefaultLabelPosition="Collapsed" VerticalAlignment="Bottom" Margin="0,0,-2,0">
+
+                        <AppBarButton Name="Button_Left" Width="44" Label="上一张" Click="Button_Left_Click">
+                            <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE00E;" />
+                        </AppBarButton>
+
+                    </CommandBar>
+                </Grid>
+                <Grid  VerticalAlignment="Bottom" Background="{ThemeResource SystemControlAltHighAcrylicElementBrush}" CornerRadius="8" Margin="0,0,0,0">
+                    <Button IsEnabled="False" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" CornerRadius="8" Background="Transparent"/>
+                    <CommandBar  IsOpen="False" DefaultLabelPosition="Collapsed" VerticalAlignment="Bottom" Margin="0,0,-2,0">
+
+                        <AppBarButton Name="Button_Copy" Width="44" Label="复制" Click="Button_Copy_Click">
+                            <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE8C8;" />
+                        </AppBarButton>
+                        <AppBarButton Name="Button_SaveAs" Width="44" Label="另存为" Click="Button_SaveAs_Click">
+                            <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE792;" />
+                        </AppBarButton>
+                        <AppBarButton Name="Button_More" Width="44" Label="更多">
+                            <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE712;" />
+                            <AppBarButton.Flyout>
+                                <MenuFlyout Placement="Top" >
+                                    <MenuFlyoutItem FontFamily="HarmonyOS Sans SC" Text="在新窗口中打开" Name="MenuButton_OpenInNewWindow" Click="MenuButton_OpenInNewWindow_Click">
+                                        <MenuFlyoutItem.Icon>
+                                            <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE8A7;" />
+                                        </MenuFlyoutItem.Icon>
+                                    </MenuFlyoutItem>
+                                    <MenuFlyoutItem FontFamily="HarmonyOS Sans SC" Text="切换至深色背景" Click="MenuButton_SwitchLightDarkTheme_Click" Name="MenuButton_SwitchLightDarkTheme">
+                                        <MenuFlyoutItem.Icon>
+                                            <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE13C;" />
+                                        </MenuFlyoutItem.Icon>
+                                    </MenuFlyoutItem>
+                                </MenuFlyout>
+                            </AppBarButton.Flyout>
+                        </AppBarButton>
+                    </CommandBar>
+                </Grid>
+                <Grid  VerticalAlignment="Bottom" Background="{ThemeResource SystemControlAltHighAcrylicElementBrush}" CornerRadius="8" Margin="8,0,0,0">
+                    <Button IsEnabled="False" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" CornerRadius="8" Background="Transparent"/>
+                    <CommandBar  IsOpen="False" DefaultLabelPosition="Collapsed" VerticalAlignment="Bottom" Margin="0,0,-2,0">
+
+                        <AppBarButton Name="Button_Right" Width="44" Label="下一张" Click="Button_Right_Click">
+                            <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE00F;" />
+                        </AppBarButton>
+
+                    </CommandBar>
+                </Grid>
+            </StackPanel>
+            
+
         </Grid>
 
     </Grid>

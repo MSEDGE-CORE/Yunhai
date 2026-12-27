@@ -83,6 +83,36 @@ namespace YunhaiUWP.Helpers
             }
         }
 
+        /// <summary>将内存中的图片字节通过保存对话框另存到用户选择的位置。</summary>
+        public static async Task SaveBytesAsync(byte[] bytes, string suggestedFileName, string extension)
+        {
+            if (bytes == null || bytes.Length == 0) return;
+            try
+            {
+                Window.Current?.Activate();
+                var ext = string.IsNullOrWhiteSpace(extension) ? "png" : extension.Trim().ToLowerInvariant();
+                if (ext[0] != '.') ext = "." + ext;
+                var name = string.IsNullOrWhiteSpace(suggestedFileName) ? "image" : SanitizeFileName(suggestedFileName);
+
+                var picker = new FileSavePicker
+                {
+                    SuggestedStartLocation = PickerLocationId.Downloads,
+                    SuggestedFileName = name
+                };
+                picker.FileTypeChoices.Add(ext.TrimStart('.').ToUpperInvariant() + " 图片", new List<string> { ext });
+                picker.DefaultFileExtension = ext;
+
+                var target = await picker.PickSaveFileAsync();
+                if (target == null) return;
+                await FileIO.WriteBytesAsync(target, bytes);
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("FileSaveAsHelper.SaveBytesAsync error: " + ex);
+                await ShowErrorAsync("另存为失败：" + ex.Message);
+            }
+        }
+
         private static string SanitizeFileName(string name)
         {
             foreach (var ch in new[] { '\\', '/', ':', '*', '?', '"', '<', '>', '|' })

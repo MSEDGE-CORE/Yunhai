@@ -71,10 +71,19 @@ namespace YunhaiUWP.Pages.SettingsPages
 
         }
 
-        private void Button_GoToAppearance_Click(object sender, RoutedEventArgs e)
+        private void Button_GoToStorage_Click(object sender, RoutedEventArgs e)
         {
-            Frame.Navigate(typeof(Appearance), null, new SlideNavigationTransitionInfo() { Effect = SlideNavigationTransitionEffect.FromRight });
+            Frame.Navigate(typeof(Storage), null, new SlideNavigationTransitionInfo() { Effect = SlideNavigationTransitionEffect.FromRight });
+        }
 
+        private void Button_GoGeneral_Click(object sender, RoutedEventArgs e)
+        {
+            Frame.Navigate(typeof(General), null, new SlideNavigationTransitionInfo() { Effect = SlideNavigationTransitionEffect.FromRight });
+        }
+
+        private void Button_GoNotification_Click(object sender, RoutedEventArgs e)
+        {
+            Frame.Navigate(typeof(Notification), null, new SlideNavigationTransitionInfo() { Effect = SlideNavigationTransitionEffect.FromRight });
         }
     }
 }

@@ -16,6 +16,7 @@ using Windows.Storage.Streams;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Input;
+using Windows.UI.Xaml.Media;
 using Windows.UI.Xaml.Media.Animation;
 using Windows.UI.Xaml.Media.Imaging;
 using Windows.UI.Xaml.Navigation;
@@ -1074,6 +1075,116 @@ namespace YunhaiUWP.Pages
         {
             if (string.IsNullOrEmpty(messageId)) return null;
             return _messages.FirstOrDefault(m => string.Equals(m.MessageId, messageId, StringComparison.OrdinalIgnoreCase));
+        }
+
+        // ===== 图片预览入口：聚合当前会话已加载的图片消息，交给 NavPage 内的 PhotoPreview 层 =====
+
+        private void Button_PhotoBubble_Click(object sender, RoutedEventArgs e)
+        {
+            var msgId = (sender as FrameworkElement)?.Tag as string;
+            if (string.IsNullOrEmpty(msgId)) return;
+
+            var photos = LocalChatSearchEngine.CollectPhotoMessages(_messages, thisChatId, _locallyDeletedIds);
+            var clicked = photos.FirstOrDefault(m => string.Equals(m.MessageId, msgId, StringComparison.OrdinalIgnoreCase));
+            if (clicked == null) return;
+
+            int startIndex = photos.IndexOf(clicked);
+            if (startIndex < 0) return;
+
+            var nav = GetNavPage();
+            if (nav == null) return;
+            _ = nav.ShowPhotoPreviewAsync(this, photos, startIndex);
+        }
+
+        /// <summary>查找某条图片消息在当前气泡中的 Image 元素（用于进入预览的 ConnectedAnimation 源）。</summary>
+        internal Image FindPhotoBubbleImage(string messageId)
+        {
+            var msg = FindMessageById(messageId);
+            if (msg == null) return null;
+            var container = ChatContent_ListView.ContainerFromItem(msg) as DependencyObject;
+            if (container == null) return null;
+            return FindPhotoImageInTree(container, msg);
+        }
+
+        /// <summary>
+        /// 返回预览时把对应图片气泡滚入可视区域，并返回可用的 Image 目标；不可见时返回 null 以跳过动画。
+        /// </summary>
+        internal async Task<Image> EnsurePhotoBubbleImageVisibleAsync(string messageId)
+        {
+            var msg = FindMessageById(messageId);
+            if (msg == null) return null;
+
+            if (msg.PhotoImage == null && msg.StagedLocalFile == null)
+            {
+                try { await LoadPhotoImageAsync(msg); } catch { }
+            }
+            if (msg.PhotoImage == null) return null;
+
+            var sv = FindScrollViewer(ChatContent_ListView);
+            if (sv == null) return null;
+
+            for (int attempt = 0; attempt < 16; attempt++)
+            {
+                var container = ChatContent_ListView.ContainerFromItem(msg) as ListViewItem;
+                if (container == null)
+                {
+                    ChatContent_ListView.ScrollIntoView(msg, ScrollIntoViewAlignment.Default);
+                    ChatContent_ListView.UpdateLayout();
+                }
+                else
+                {
+                    var image = FindPhotoImageInTree(container, msg);
+                    if (image != null && image.ActualWidth > 1 && image.ActualHeight > 1)
+                    {
+                        var pos = image.TransformToVisual(sv).TransformPoint(new Windows.Foundation.Point(0, 0));
+                        bool visible = pos.Y + image.ActualHeight > 0 && pos.Y < sv.ViewportHeight;
+                        if (visible) return image;
+
+                        ChatContent_ListView.ScrollIntoView(msg, ScrollIntoViewAlignment.Default);
+                        ChatContent_ListView.UpdateLayout();
+                    }
+                }
+                await Task.Delay(20);
+            }
+            return null;
+        }
+
+        private static Image FindPhotoImageInTree(DependencyObject root, Class_ChatMessage msg)
+        {
+            if (root == null || msg == null) return null;
+
+            if (root is FrameworkElement fe && fe.Tag is string tag
+                && string.Equals(tag, msg.MessageId, StringComparison.OrdinalIgnoreCase))
+            {
+                var taggedImage = FindFirstDescendantImage(fe);
+                if (taggedImage != null) return taggedImage;
+            }
+
+            if (root is Image image && msg.PhotoImage != null && ReferenceEquals(image.Source, msg.PhotoImage))
+            {
+                return image;
+            }
+
+            int count = VisualTreeHelper.GetChildrenCount(root);
+            for (int i = 0; i < count; i++)
+            {
+                var found = FindPhotoImageInTree(VisualTreeHelper.GetChild(root, i), msg);
+                if (found != null) return found;
+            }
+            return null;
+        }
+
+        private static Image FindFirstDescendantImage(DependencyObject root)
+        {
+            if (root == null) return null;
+            if (root is Image image) return image;
+            int count = VisualTreeHelper.GetChildrenCount(root);
+            for (int i = 0; i < count; i++)
+            {
+                var found = FindFirstDescendantImage(VisualTreeHelper.GetChild(root, i));
+                if (found != null) return found;
+            }
+            return null;
         }
 
         // ===== 引用（MessageQuoteMessageId 仅当前内存选择，发送结果持久化在消息上） =====

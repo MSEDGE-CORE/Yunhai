@@ -1,0 +1,800 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Linq;
+using System.Runtime.InteropServices.WindowsRuntime;
+using System.Threading;
+using System.Threading.Tasks;
+using Windows.ApplicationModel.Core;
+using Windows.ApplicationModel.DataTransfer;
+using Windows.Storage;
+using Windows.Storage.Pickers;
+using Windows.Storage.Streams;
+using Windows.System;
+using Windows.UI;
+using Windows.UI.Core;
+using Windows.UI.ViewManagement;
+using Windows.UI.Xaml;
+using Windows.UI.Xaml.Controls;
+using Windows.UI.Xaml.Controls.Primitives;
+using Windows.UI.Xaml.Media.Animation;
+using Windows.UI.Xaml.Media.Imaging;
+using Windows.UI.Xaml.Media;
+using Windows.UI.Xaml.Navigation;
+using YunhaiUWP.Controls;
+using YunhaiUWP.Helpers;
+using Windows.UI.Xaml.Input;
+
+#nullable enable
+
+namespace YunhaiUWP.Pages
+{
+    /// <summary>Serializable snapshot of one photo for the standalone photo window.</summary>
+    public sealed class PhotoWindowSeed
+    {
+        public string MessageId { get; set; } = string.Empty;
+        public string MessageContentJson { get; set; } = string.Empty;
+        public StorageFile? StagedLocalFile { get; set; }
+        public StorageFile? LocalFile { get; set; }
+        public byte[]? ImageBytes { get; set; }
+    }
+
+    /// <summary>Data passed from the in-app preview to the detached window.</summary>
+    public sealed class PhotoWindowLaunchArgs
+    {
+        public int StartIndex { get; set; }
+        public List<PhotoWindowSeed> Items { get; } = new List<PhotoWindowSeed>();
+    }
+
+    /// <summary>One item displayed in the detached window's FlipView.</summary>
+    public sealed class PhotoWindowItem : INotifyPropertyChanged
+    {
+        public event PropertyChangedEventHandler? PropertyChanged;
+
+        private BitmapImage? _source;
+
+        public PhotoWindowSeed Seed { get; set; } = new PhotoWindowSeed();
+
+        public BitmapImage? Source
+        {
+            get => _source;
+            set
+            {
+                if (ReferenceEquals(_source, value)) return;
+                _source = value;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Source)));
+            }
+        }
+
+        public bool IsLoading { get; set; }
+    }
+
+    /// <summary>
+    /// 独立窗口中的图片查看页：在当前窗口之外用新的 CoreApplicationView 显示照片，
+    /// 支持缩放拖动、左右翻页、Esc/向下滑动关闭。
+    /// </summary>
+    public sealed partial class PhotoWindowPage : Page
+    {
+        /// <summary>
+        /// 新 CoreApplicationView 的 UI 线程默认没有 SynchronizationContext，
+        /// await 后会回到线程池，导致 BitmapImage 等 UI 对象在错误线程创建。
+        /// 这里显式把续体投递回该视图的 CoreDispatcher。
+        /// </summary>
+        private sealed class CoreDispatcherSynchronizationContext : SynchronizationContext
+        {
+            private readonly CoreDispatcher _dispatcher;
+
+            public CoreDispatcherSynchronizationContext(CoreDispatcher dispatcher)
+            {
+                _dispatcher = dispatcher;
+            }
+
+            public override void Post(SendOrPostCallback d, object state)
+            {
+                try
+                {
+                    _ = _dispatcher.RunAsync(CoreDispatcherPriority.Normal, () => d(state));
+                }
+                catch
+                {
+                }
+            }
+
+            public override void Send(SendOrPostCallback d, object state)
+            {
+                if (_dispatcher.HasThreadAccess)
+                {
+                    d(state);
+                    return;
+                }
+
+                using var wait = new ManualResetEventSlim(false);
+                Exception? error = null;
+                _ = _dispatcher.RunAsync(CoreDispatcherPriority.Normal, () =>
+                {
+                    try
+                    {
+                        d(state);
+                    }
+                    catch (Exception ex)
+                    {
+                        error = ex;
+                    }
+                    finally
+                    {
+                        wait.Set();
+                    }
+                });
+                wait.Wait();
+                if (error != null)
+                {
+                    throw error;
+                }
+            }
+
+            public override SynchronizationContext CreateCopy()
+            {
+                return new CoreDispatcherSynchronizationContext(_dispatcher);
+            }
+        }
+
+        private readonly ObservableCollection<PhotoWindowItem> _items = new ObservableCollection<PhotoWindowItem>();
+        private int _startIndex;
+        private bool _argsApplied;
+
+        private PhotoWindowItem? CurrentItem =>
+            PhotoFlipView.SelectedIndex >= 0 && PhotoFlipView.SelectedIndex < _items.Count
+                ? _items[PhotoFlipView.SelectedIndex]
+                : null;
+
+        private bool IsDarkBackgroundNow
+        {
+            get
+            {
+                var requested = this.RequestedTheme;
+                if (requested == ElementTheme.Dark) return true;
+                if (requested == ElementTheme.Light) return false;
+                return this.ActualTheme == ElementTheme.Dark;
+            }
+        }
+
+        public PhotoWindowPage()
+        {
+            this.InitializeComponent();
+            PhotoFlipView.ItemsSource = _items;
+            Loaded += PhotoWindowPage_Loaded;
+            Unloaded += PhotoWindowPage_Unloaded;
+        }
+
+        public PhotoWindowPage(PhotoWindowLaunchArgs args) : this()
+        {
+            ApplyArgs(args);
+        }
+
+        private void ApplyArgs(PhotoWindowLaunchArgs? args)
+        {
+            if (_argsApplied || args == null || args.Items.Count == 0) return;
+            _argsApplied = true;
+
+            foreach (var seed in args.Items)
+            {
+                _items.Add(new PhotoWindowItem { Seed = seed });
+            }
+            _startIndex = Math.Clamp(args.StartIndex, 0, _items.Count - 1);
+        }
+
+        private void SetupTitleBar()
+        {
+            try
+            {
+                var coreTitleBar = CoreApplication.GetCurrentView().TitleBar;
+                if (coreTitleBar != null)
+                {
+                    coreTitleBar.ExtendViewIntoTitleBar = true;
+                }
+
+                var app = Application.Current as App;
+                int selected = app?.ThemeSelected ?? 0;
+                this.RequestedTheme = selected == 1 ? ElementTheme.Light
+                    : selected == 2 ? ElementTheme.Dark
+                    : ElementTheme.Default;
+                this.ActualThemeChanged += PhotoWindowPage_ActualThemeChanged;
+                ApplyTitleBarTheme(this);
+                UpdateBackgroundMenuText();
+
+                Window.Current.SetTitleBar(AppTitleBar);
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("PhotoWindowPage.SetupTitleBar error: " + ex);
+            }
+        }
+
+        private void PhotoWindowPage_ActualThemeChanged(FrameworkElement sender, object args)
+        {
+            ApplyTitleBarTheme(sender);
+            UpdateBackgroundMenuText();
+        }
+
+        private static void ApplyTitleBarTheme(FrameworkElement root)
+        {
+            try
+            {
+                var titleBar = ApplicationView.GetForCurrentView().TitleBar;
+                if (titleBar == null) return;
+
+                titleBar.ButtonBackgroundColor = Colors.Transparent;
+                titleBar.ButtonInactiveBackgroundColor = Colors.Transparent;
+
+                bool isLight = root.ActualTheme != ElementTheme.Dark;
+                if (isLight)
+                {
+                    titleBar.ButtonForegroundColor = Colors.Black;
+                    titleBar.ButtonHoverForegroundColor = Colors.Black;
+                    titleBar.ButtonPressedForegroundColor = Colors.Black;
+                    titleBar.ButtonInactiveForegroundColor = Colors.Gray;
+                    titleBar.ButtonHoverBackgroundColor = Colors.White;
+                    titleBar.ButtonPressedBackgroundColor = Colors.LightGray;
+                }
+                else
+                {
+                    titleBar.ButtonForegroundColor = Colors.White;
+                    titleBar.ButtonHoverForegroundColor = Colors.White;
+                    titleBar.ButtonPressedForegroundColor = Colors.White;
+                    titleBar.ButtonInactiveForegroundColor = Colors.DarkGray;
+                    titleBar.ButtonHoverBackgroundColor = Colors.Black;
+                    titleBar.ButtonPressedBackgroundColor = Colors.Gray;
+                }
+            }
+            catch { }
+        }
+
+        public static async Task OpenAsync(PhotoWindowLaunchArgs args)
+        {
+            if (args == null || args.Items.Count == 0) return;
+
+            try
+            {
+                var newView = CoreApplication.CreateNewView();
+                int newViewId = 0;
+
+                await newView.Dispatcher.RunAsync(CoreDispatcherPriority.Normal, () =>
+                {
+                    SynchronizationContext.SetSynchronizationContext(
+                        new CoreDispatcherSynchronizationContext(newView.Dispatcher));
+
+                    var applicationView = ApplicationView.GetForCurrentView();
+                    newViewId = applicationView.Id;
+                    applicationView.Title = "照片";
+
+                    var frame = new Frame();
+                    frame.Navigate(typeof(PhotoWindowPage), args);
+                    Window.Current.Content = frame;
+                    Window.Current.Activate();
+                });
+
+                await ApplicationViewSwitcher.TryShowAsStandaloneAsync(newViewId);
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("PhotoWindowPage.OpenAsync error: " + ex);
+            }
+        }
+
+        protected override void OnNavigatedTo(NavigationEventArgs e)
+        {
+            base.OnNavigatedTo(e);
+            ApplyArgs(e.Parameter as PhotoWindowLaunchArgs);
+        }
+
+        private void PhotoWindowPage_Loaded(object sender, RoutedEventArgs e)
+        {
+            SetupTitleBar();
+
+            // 标题栏返回按钮在这个独立窗口中无意义，隐藏之。
+            try
+            {
+                SystemNavigationManager.GetForCurrentView().AppViewBackButtonVisibility = AppViewBackButtonVisibility.Collapsed;
+                if (Window.Current.CoreWindow != null)
+                {
+                    Window.Current.CoreWindow.KeyDown += CoreWindow_KeyDown;
+                }
+            }
+            catch { }
+
+            // 隐藏 FlipView 原生左右按钮（模板可能在首次布局后生成，需要持续监听）。
+            PhotoFlipView.ApplyTemplate();
+            HideNativeFlipViewButtons();
+            PhotoFlipView.LayoutUpdated += PhotoFlipView_LayoutUpdated;
+
+            // FlipView 在 Loaded 后设置选中项，确保容器真正生成并显示照片。
+            if (_items.Count > 0)
+            {
+                int index = Math.Clamp(_startIndex, 0, _items.Count - 1);
+                PhotoFlipView.SelectedIndex = index;
+                PhotoFlipView.UpdateLayout();
+                _ = EnsureItemLoadedAsync(_items[index]);
+                PreloadNeighbors(index);
+                RefreshVisiblePhotoView(index);
+            }
+            // 已经在独立窗口中，「在新窗口中打开」无意义，隐藏之。
+            if (MenuButton_OpenInNewWindow != null)
+                MenuButton_OpenInNewWindow.Visibility = Visibility.Collapsed;
+            UpdateToolbarActions();
+            StartToolbarSlideIn();
+        }
+
+        private bool _nativeFlipButtonsHidden;
+
+        private void PhotoFlipView_LayoutUpdated(object sender, object e)
+        {
+            if (!_nativeFlipButtonsHidden)
+            {
+                HideNativeFlipViewButtons();
+            }
+        }
+
+        private void HideNativeFlipViewButtons()
+        {
+            var buttons = new List<ButtonBase>();
+            CollectFlipViewChromeButtons(PhotoFlipView, buttons);
+            if (buttons.Count == 0) return;
+
+            foreach (var button in buttons)
+            {
+                button.Visibility = Visibility.Collapsed;
+                button.Width = 0;
+                button.Height = 0;
+                button.MinWidth = 0;
+                button.MinHeight = 0;
+                button.Opacity = 0;
+                button.IsHitTestVisible = false;
+                button.IsTabStop = false;
+            }
+            _nativeFlipButtonsHidden = true;
+        }
+
+        private static void CollectFlipViewChromeButtons(DependencyObject root, List<ButtonBase> results)
+        {
+            if (root == null) return;
+
+            int count = VisualTreeHelper.GetChildrenCount(root);
+            for (int i = 0; i < count; i++)
+            {
+                var child = VisualTreeHelper.GetChild(root, i);
+                if (child is PhotoView) continue;
+                if (child is ButtonBase button)
+                {
+                    results.Add(button);
+                }
+                CollectFlipViewChromeButtons(child, results);
+            }
+        }
+
+        private void RefreshVisiblePhotoView(int index)
+        {
+            if (index < 0 || index >= _items.Count) return;
+            if (PhotoFlipView.ContainerFromIndex(index) is DependencyObject container)
+            {
+                var view = FindDescendant<PhotoView>(container);
+                view?.RefreshPhoto();
+            }
+        }
+
+        private static T? FindDescendant<T>(DependencyObject root) where T : DependencyObject
+        {
+            if (root == null) return null;
+            if (root is T match) return match;
+            int count = VisualTreeHelper.GetChildrenCount(root);
+            for (int i = 0; i < count; i++)
+            {
+                var found = FindDescendant<T>(VisualTreeHelper.GetChild(root, i));
+                if (found != null) return found;
+            }
+            return null;
+        }
+
+        private void PhotoWindowPage_Unloaded(object sender, RoutedEventArgs e)
+        {
+            _toolbarSlideStoryboard?.Stop();
+            this.ActualThemeChanged -= PhotoWindowPage_ActualThemeChanged;
+            PhotoFlipView.LayoutUpdated -= PhotoFlipView_LayoutUpdated;
+            try
+            {
+                if (Window.Current.CoreWindow != null)
+                {
+                    Window.Current.CoreWindow.KeyDown -= CoreWindow_KeyDown;
+                }
+            }
+            catch { }
+        }
+
+        private void CoreWindow_KeyDown(CoreWindow sender, KeyEventArgs args)
+        {
+            switch (args.VirtualKey)
+            {
+                case VirtualKey.Escape:
+                    CloseWindow();
+                    args.Handled = true;
+                    break;
+                case VirtualKey.Space:
+                    // 工具栏按钮聚焦时把空格留给按钮本身，避免误关窗口。
+                    if (FocusManager.GetFocusedElement() is ButtonBase) break;
+                    CloseWindow();
+                    args.Handled = true;
+                    break;
+                case VirtualKey.Left:
+                case VirtualKey.PageUp:
+                    if (PhotoFlipView.SelectedIndex > 0)
+                    {
+                        PhotoFlipView.SelectedIndex--;
+                        args.Handled = true;
+                    }
+                    break;
+                case VirtualKey.Right:
+                case VirtualKey.PageDown:
+                    if (PhotoFlipView.SelectedIndex >= 0 && PhotoFlipView.SelectedIndex < _items.Count - 1)
+                    {
+                        PhotoFlipView.SelectedIndex++;
+                        args.Handled = true;
+                    }
+                    break;
+            }
+        }
+
+        private void PhotoFlipView_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            int index = PhotoFlipView.SelectedIndex;
+            UpdateToolbarActions();
+            if (index < 0 || index >= _items.Count) return;
+
+            _ = EnsureItemLoadedAsync(_items[index]);
+            PreloadNeighbors(index);
+        }
+
+        private void PhotoView_SwipeAvailabilityRequested(object sender, PhotoSwipeQueryEventArgs e)
+        {
+            int index = PhotoFlipView.SelectedIndex;
+            e.CanSwipe = e.Direction > 0
+                ? index >= 0 && index < _items.Count - 1
+                : index > 0;
+        }
+
+        private void PhotoView_SwipeRequested(object sender, PhotoSwipeEventArgs e)
+        {
+            int index = PhotoFlipView.SelectedIndex;
+            int target = e.Direction > 0 ? index + 1 : index - 1;
+            if (target >= 0 && target < _items.Count)
+            {
+                PhotoFlipView.SelectedIndex = target;
+                e.Accepted = true;
+            }
+            else
+            {
+                e.Accepted = false;
+            }
+        }
+
+        private void PhotoView_DismissRequested(object sender, PhotoDismissEventArgs e)
+        {
+            e.Accepted = true;
+            CloseWindow();
+        }
+
+        private static void CloseWindow()
+        {
+            try
+            {
+                Window.Current.Close();
+            }
+            catch { }
+        }
+
+        private async Task EnsureItemLoadedAsync(PhotoWindowItem item)
+        {
+            if (item == null || item.Source != null || item.IsLoading) return;
+            item.IsLoading = true;
+            try
+            {
+                var seed = item.Seed;
+                BitmapImage? bitmap = null;
+
+                if (seed.ImageBytes != null && seed.ImageBytes.Length > 0)
+                {
+                    using var memoryStream = new InMemoryRandomAccessStream();
+                    await memoryStream.WriteAsync(seed.ImageBytes.AsBuffer());
+                    memoryStream.Seek(0);
+                    var bmp = new BitmapImage();
+                    await bmp.SetSourceAsync(memoryStream);
+                    bitmap = bmp;
+                }
+                else
+                {
+                    var sourceFile = seed.LocalFile ?? seed.StagedLocalFile;
+                    if (sourceFile != null)
+                    {
+                        using (var stream = await sourceFile.OpenReadAsync())
+                        {
+                            var bmp = new BitmapImage();
+                            await bmp.SetSourceAsync(stream);
+                            bitmap = bmp;
+                        }
+                    }
+                else if (!string.IsNullOrEmpty(seed.MessageContentJson))
+                {
+                    if (CloudFileService.IsLegacyBase64(seed.MessageContentJson))
+                    {
+                        var bytes = await Task.Run(() => Convert.FromBase64String(seed.MessageContentJson));
+                        using var stream = new InMemoryRandomAccessStream();
+                        await stream.WriteAsync(bytes.AsBuffer());
+                        stream.Seek(0);
+                        var bmp = new BitmapImage();
+                        await bmp.SetSourceAsync(stream);
+                        bitmap = bmp;
+                    }
+                    else
+                    {
+                        // 每个窗口有独立 UI 线程，不能复用主窗口线程上的 BitmapImage，
+                        // 这里用消息数据的深拷贝重新加载。
+                        var msg = new Class_ChatMessage
+                        {
+                            MessageId = seed.MessageId,
+                            MessageType = "Photo",
+                            MessageContentJson = seed.MessageContentJson
+                        };
+                        await ChatContentView.LoadPhotoImageAsync(msg);
+                        bitmap = msg.PhotoImage;
+                    }
+                }
+                }
+
+                if (bitmap != null)
+                {
+                    item.Source = bitmap;
+                }
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("PhotoWindowPage.EnsureItemLoadedAsync error: " + ex);
+            }
+            finally
+            {
+                item.IsLoading = false;
+            }
+        }
+
+        private void PreloadNeighbors(int index)
+        {
+            if (index > 0 && index - 1 < _items.Count)
+            {
+                _ = EnsureItemLoadedAsync(_items[index - 1]);
+            }
+            if (index >= 0 && index + 1 < _items.Count)
+            {
+                _ = EnsureItemLoadedAsync(_items[index + 1]);
+            }
+        }
+
+        // ------------------------------------------------------------------
+        // Toolbar
+        // ------------------------------------------------------------------
+
+        private Storyboard? _toolbarSlideStoryboard;
+
+        private void StartToolbarSlideIn()
+        {
+            if (PhotoToolbarTranslate == null) return;
+            try
+            {
+                _toolbarSlideStoryboard?.Stop();
+                PhotoToolbarTranslate.Y = 72;
+
+                var animation = new DoubleAnimationUsingKeyFrames
+                {
+                    Duration = new Duration(TimeSpan.FromSeconds(0.5)),
+                    EnableDependentAnimation = true
+                };
+                animation.KeyFrames.Add(new EasingDoubleKeyFrame
+                {
+                    KeyTime = KeyTime.FromTimeSpan(TimeSpan.Zero),
+                    Value = 72
+                });
+                animation.KeyFrames.Add(new EasingDoubleKeyFrame
+                {
+                    KeyTime = KeyTime.FromTimeSpan(TimeSpan.FromSeconds(0.5)),
+                    Value = 0,
+                    EasingFunction = new PowerEase { EasingMode = EasingMode.EaseOut, Power = 6 }
+                });
+
+                var storyboard = new Storyboard();
+                storyboard.Children.Add(animation);
+                Storyboard.SetTarget(animation, PhotoToolbarTranslate);
+                Storyboard.SetTargetProperty(animation, "Y");
+                _toolbarSlideStoryboard = storyboard;
+                storyboard.Begin();
+            }
+            catch
+            {
+                PhotoToolbarTranslate.Y = 0;
+            }
+        }
+
+        private void UpdateToolbarActions()
+        {
+            int index = PhotoFlipView.SelectedIndex;
+            if (Button_Left != null) Button_Left.IsEnabled = _items.Count > 1 && index > 0;
+            if (Button_Right != null) Button_Right.IsEnabled = _items.Count > 1 && index >= 0 && index < _items.Count - 1;
+
+            var seed = CurrentItem?.Seed;
+            bool canAct = seed != null
+                && ((seed.ImageBytes != null && seed.ImageBytes.Length > 0)
+                    || seed.LocalFile != null
+                    || seed.StagedLocalFile != null
+                    || !string.IsNullOrEmpty(seed.MessageContentJson));
+            if (Button_Copy != null) Button_Copy.IsEnabled = canAct;
+            if (Button_SaveAs != null) Button_SaveAs.IsEnabled = canAct;
+            if (Button_More != null) Button_More.IsEnabled = canAct;
+        }
+
+        private void UpdateBackgroundMenuText()
+        {
+            if (MenuButton_SwitchLightDarkTheme == null) return;
+            MenuButton_SwitchLightDarkTheme.Text = IsDarkBackgroundNow ? "切换至浅色背景" : "切换至深色背景";
+        }
+
+        private void SelectIndex(int index)
+        {
+            if (index < 0 || index >= _items.Count) return;
+            PhotoFlipView.SelectedIndex = index;
+            UpdateToolbarActions();
+            _ = EnsureItemLoadedAsync(_items[index]);
+            PreloadNeighbors(index);
+            RefreshVisiblePhotoView(index);
+        }
+
+        private void GoPrevious()
+        {
+            if (PhotoFlipView.SelectedIndex > 0)
+            {
+                SelectIndex(PhotoFlipView.SelectedIndex - 1);
+            }
+        }
+
+        private void GoNext()
+        {
+            if (PhotoFlipView.SelectedIndex >= 0 && PhotoFlipView.SelectedIndex < _items.Count - 1)
+            {
+                SelectIndex(PhotoFlipView.SelectedIndex + 1);
+            }
+        }
+
+        private void Button_Left_Click(object sender, RoutedEventArgs e) => GoPrevious();
+
+        private void Button_Right_Click(object sender, RoutedEventArgs e) => GoNext();
+
+        private void MenuButton_SwitchLightDarkTheme_Click(object sender, RoutedEventArgs e)
+        {
+            bool targetDark = !IsDarkBackgroundNow;
+            this.RequestedTheme = targetDark ? ElementTheme.Dark : ElementTheme.Light;
+            UpdateBackgroundMenuText();
+            ApplyTitleBarTheme(this);
+        }
+
+        // 独立窗口本身已是新窗口，XAML 中的「在新窗口中打开」在 Loaded 中隐藏；保留处理器避免事件绑定缺失。
+        private void MenuButton_OpenInNewWindow_Click(object sender, RoutedEventArgs e)
+        {
+        }
+
+        private async void Button_Copy_Click(object sender, RoutedEventArgs e)
+        {
+            var seed = CurrentItem?.Seed;
+            if (seed == null) return;
+            try
+            {
+                var file = await TryResolveLocalFileAsync(seed);
+                if (file != null)
+                {
+                    var dp = new DataPackage();
+                    dp.SetStorageItems(new IStorageItem[] { file });
+                    try { dp.SetBitmap(RandomAccessStreamReference.CreateFromFile(file)); } catch { }
+                    Clipboard.SetContent(dp);
+                    Clipboard.Flush();
+                    return;
+                }
+
+                var bytes = await ReadSeedBytesAsync(seed);
+                if (bytes == null || bytes.Length == 0) return;
+                using var stream = new InMemoryRandomAccessStream();
+                await stream.WriteAsync(bytes.AsBuffer());
+                stream.Seek(0);
+                var bitmapDp = new DataPackage();
+                bitmapDp.SetBitmap(RandomAccessStreamReference.CreateFromStream(stream));
+                Clipboard.SetContent(bitmapDp);
+                Clipboard.Flush();
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("PhotoWindowPage.Button_Copy_Click error: " + ex);
+            }
+        }
+
+        private async void Button_SaveAs_Click(object sender, RoutedEventArgs e)
+        {
+            var seed = CurrentItem?.Seed;
+            if (seed == null) return;
+            if (!string.IsNullOrEmpty(seed.MessageContentJson))
+            {
+                await FileSaveAsHelper.SaveAsync(new Class_ChatMessage
+                {
+                    MessageId = seed.MessageId,
+                    MessageContentJson = seed.MessageContentJson,
+                    StagedLocalFile = seed.StagedLocalFile
+                });
+                return;
+            }
+
+            var bytes = await ReadSeedBytesAsync(seed);
+            if (bytes == null || bytes.Length == 0) return;
+            await FileSaveAsHelper.SaveBytesAsync(bytes, "avatar", DetectImageExtension(bytes));
+        }
+
+        private static async Task<StorageFile?> TryResolveLocalFileAsync(PhotoWindowSeed seed)
+        {
+            if (seed == null) return null;
+            var file = seed.StagedLocalFile ?? seed.LocalFile;
+            if (file != null) return file;
+            if (string.IsNullOrEmpty(seed.MessageContentJson)) return null;
+            try
+            {
+                var entries = CloudFileService.ParseEntries(seed.MessageContentJson);
+                var fileId = entries?.FirstOrDefault()?.FileId;
+                if (string.IsNullOrEmpty(fileId)) return null;
+                return CloudFileService.GetLocalFile(fileId)
+                    ?? await CloudFileService.GetDownloadedFileAsync(fileId);
+            }
+            catch { return null; }
+        }
+
+        private static async Task<byte[]?> ReadSeedBytesAsync(PhotoWindowSeed seed)
+        {
+            if (seed == null) return null;
+            if (seed.ImageBytes != null && seed.ImageBytes.Length > 0) return seed.ImageBytes;
+
+            var file = await TryResolveLocalFileAsync(seed);
+            if (file != null)
+            {
+                try
+                {
+                    var buffer = await FileIO.ReadBufferAsync(file);
+                    if (buffer == null || buffer.Length == 0 || buffer.Length > int.MaxValue) return null;
+                    var bytes = new byte[(int)buffer.Length];
+                    using var reader = DataReader.FromBuffer(buffer);
+                    reader.ReadBytes(bytes);
+                    return bytes;
+                }
+                catch { return null; }
+            }
+
+            if (!string.IsNullOrEmpty(seed.MessageContentJson) && CloudFileService.IsLegacyBase64(seed.MessageContentJson))
+            {
+                try { return await Task.Run(() => Convert.FromBase64String(seed.MessageContentJson)); }
+                catch { return null; }
+            }
+            return null;
+        }
+
+        private static string DetectImageExtension(byte[] bytes)
+        {
+            if (bytes == null || bytes.Length < 4) return "png";
+            if (bytes[0] == 0x89 && bytes[1] == 0x50 && bytes[2] == 0x4E && bytes[3] == 0x47) return "png";
+            if (bytes[0] == 0xFF && bytes[1] == 0xD8 && bytes[2] == 0xFF) return "jpg";
+            if (bytes[0] == 0x47 && bytes[1] == 0x49 && bytes[2] == 0x46) return "gif";
+            if (bytes[0] == 0x42 && bytes[1] == 0x4D) return "bmp";
+            if (bytes.Length >= 12 && bytes[0] == 0x52 && bytes[1] == 0x49 && bytes[2] == 0x46 && bytes[3] == 0x46
+                && bytes[8] == 0x57 && bytes[9] == 0x45 && bytes[10] == 0x42 && bytes[11] == 0x50) return "webp";
+            return "png";
+        }
+    }
+}

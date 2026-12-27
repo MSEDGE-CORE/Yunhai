@@ -65,6 +65,29 @@ namespace YunhaiUWP.Pages
     /// </summary>
     public sealed partial class NavPage : Page
     {
+        public bool IsPhotoPreviewOpen => PhotoPreviewLayer != null && PhotoPreviewLayer.IsOpen;
+
+        public Task ShowPhotoPreviewAsync(ChatContentView owner, IReadOnlyList<Class_ChatMessage> messages, int startIndex)
+        {
+            return PhotoPreviewLayer != null
+                ? PhotoPreviewLayer.OpenAsync(owner, messages, startIndex)
+                : Task.CompletedTask;
+        }
+
+        public Task ShowSinglePhotoPreviewAsync(ImageSource source, string imageBase64 = null, FrameworkElement animationSource = null)
+        {
+            return PhotoPreviewLayer != null
+                ? PhotoPreviewLayer.OpenSingleImageAsync(source, imageBase64, animationSource)
+                : Task.CompletedTask;
+        }
+
+        public Task ClosePhotoPreviewAsync(bool animated = true)
+        {
+            return PhotoPreviewLayer != null
+                ? PhotoPreviewLayer.CloseAsync(animated)
+                : Task.CompletedTask;
+        }
+
         // Public API to close the sheet frame from child pages（程序化关闭，不弹确认）
         public void CloseSheet()
         {
@@ -1739,6 +1762,16 @@ namespace YunhaiUWP.Pages
 
             //
             Window.Current.CoreWindow.Dispatcher.AcceleratorKeyActivated += Dispatcher_AcceleratorKeyActivated;
+            SystemNavigationManager.GetForCurrentView().BackRequested += NavPage_BackRequested;
+        }
+
+        private void NavPage_BackRequested(object sender, BackRequestedEventArgs e)
+        {
+            if (PhotoPreviewLayer?.IsOpen == true)
+            {
+                e.Handled = true;
+                _ = PhotoPreviewLayer.CloseAsync(animated: true);
+            }
         }
 
         protected override void OnNavigatedTo(NavigationEventArgs e)
@@ -2383,6 +2416,15 @@ namespace YunhaiUWP.Pages
             if (args.Handled) return;
             if (args.EventType.ToString().Contains("KeyDown"))
             {
+                if (PhotoPreviewLayer?.IsOpen == true)
+                {
+                    if (PhotoPreviewLayer.HandlePreviewKey(args.VirtualKey))
+                    {
+                        args.Handled = true;
+                        return;
+                    }
+                }
+
                 var ctrlState = Window.Current.CoreWindow.GetKeyState(VirtualKey.Control);
                 bool isCtrlPressed = (ctrlState & CoreVirtualKeyStates.Down) == CoreVirtualKeyStates.Down;
 
@@ -2405,6 +2447,10 @@ namespace YunhaiUWP.Pages
 
         protected override void OnNavigatedFrom(NavigationEventArgs e)
         {
+            if (PhotoPreviewLayer?.IsOpen == true)
+                _ = PhotoPreviewLayer.CloseAsync(animated: false);
+            SystemNavigationManager.GetForCurrentView().BackRequested -= NavPage_BackRequested;
+            SystemNavigationManager.GetForCurrentView().AppViewBackButtonVisibility = AppViewBackButtonVisibility.Collapsed;
             App.ToastLaunchRequested -= OnToastLaunchRequested;
             _timeRefreshTimer?.Stop();
             StopMessageReceiveLoop();
@@ -4097,6 +4143,12 @@ namespace YunhaiUWP.Pages
 
         private void Content_Back_Click(object sender, RoutedEventArgs e)
         {
+            if (PhotoPreviewLayer?.IsOpen == true)
+            {
+                _ = PhotoPreviewLayer.CloseAsync(animated: true);
+                return;
+            }
+
             // 退场动画播放期间忽略重复返回点击
             if (_isContentHideAnimating) return;
 
