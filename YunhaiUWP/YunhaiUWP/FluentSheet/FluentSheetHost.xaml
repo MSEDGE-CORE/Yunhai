@@ -51,9 +51,10 @@
                 <Grid Background="{ThemeResource SystemControlAltHighAcrylicElementBrush}" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" />
                 <Frame x:Name="SheetContentFrame" />
 
-                <Grid Margin="0" Height="52" CornerRadius="0" Background="{ThemeResource SystemControlAltHighAcrylicElementBrush}" HorizontalAlignment="Stretch" VerticalAlignment="Top">
-                    <Grid HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="4,0,4,4" />
-                    <Button Background="Transparent" IsEnabled="False" CornerRadius="0" VerticalAlignment="Bottom" HorizontalAlignment="Stretch" Height="1" Margin="0,0,0,0" />
+                <Grid Margin="0" Height="52" CornerRadius="0"  HorizontalAlignment="Stretch" VerticalAlignment="Top">
+                    
+                    <Grid x:Name="SheetTitleBarBackgroundGrid" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Margin="0" Background="{ThemeResource SystemControlAltHighAcrylicElementBrush}"/>
+                    <Button x:Name="SheetTitleBarBottomLineButton" Background="Transparent" IsEnabled="False" CornerRadius="0" VerticalAlignment="Bottom" HorizontalAlignment="Stretch" Height="1" Margin="0,0,0,0" />
 
                     <StackPanel Name="SheetRightToolBarStackPanel" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="0">
                         <StackPanel Orientation="Horizontal" x:Name="SheetCommandBarRightToolBarAreaStackPanel" Margin="0,0,-8,0" >

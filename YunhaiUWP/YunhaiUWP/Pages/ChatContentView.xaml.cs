@@ -645,7 +645,7 @@ namespace YunhaiUWP.Pages
             });
         }
 
-        private static async Task LoadPhotoImageAsync(Class_ChatMessage msg)
+        internal static async Task LoadPhotoImageAsync(Class_ChatMessage msg)
         {
             try
             {
@@ -1198,6 +1198,19 @@ namespace YunhaiUWP.Pages
             if (string.IsNullOrEmpty(quoteId) && (sender as FrameworkElement)?.DataContext is Class_ChatMessage owner)
                 quoteId = owner.MessageQuoteMessageId;
             await ScrollToQuotedMessageAsync(quoteId);
+        }
+
+        // 供搜索结果跳转复用：先收起 SideView，再执行与“引用 -> 定位”完全相同的滚动定位逻辑
+        public async Task LocateMessageAsync(string messageId)
+        {
+            await HideSideViewAsync();
+            await ScrollToQuotedMessageAsync(messageId);
+        }
+
+        public async Task HideSideViewAsync()
+        {
+            if (SideViewHost != null && SideViewHost.IsSideViewOpen)
+                await SideViewHost.CloseSideViewAsync();
         }
 
         private async Task ScrollToQuotedMessageAsync(string messageId)

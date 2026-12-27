@@ -32,19 +32,7 @@
                   Drop="ChatFile_Drop"
                   Loaded="ChatContent_ListView_Loaded"
                   SizeChanged="ChatContent_ListView_SizeChanged">
-            <ListView.ItemContainerStyle>
-                <Style TargetType="ListViewItem">
-                    <Setter Property="HorizontalContentAlignment"
-                            Value="Stretch"/>
-                    <Setter Property="Padding"
-                            Value="0,2,0,2"/>
-                    <Setter Property="Margin"
-                            Value="0"/>
-                    <Setter Property="MinHeight"
-                            Value="0"/>
-
-                </Style>
-            </ListView.ItemContainerStyle>
+            
             <ListView.ItemsPanel>
                 <ItemsPanelTemplate>
                     <ItemsStackPanel ItemsUpdatingScrollMode="KeepLastItemInView"
@@ -60,7 +48,7 @@
             </ListView.ItemContainerTransitions>
             <ListView.ItemTemplate>
                 <DataTemplate x:DataType="local:Class_ChatMessage">
-                    <Grid Padding="20,0,20,0" >
+                    <Grid Padding="0,0,0,0" >
 
                         <!-- Spacer: 底部常驻项，用于抬高底部内容 -->
                         <Grid Height="{x:Bind SpacerHeight, Mode=OneWay}" Visibility="{x:Bind IsSpacer, Converter={StaticResource BoolToVis}, Mode=OneWay}" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" />

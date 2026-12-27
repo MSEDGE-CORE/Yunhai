@@ -88,6 +88,12 @@ namespace YunhaiUWP.Pages
         private readonly HashSet<string> _historySyncedGroupIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private readonly HashSet<string> _historyInFlightGroupIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private DispatcherTimer _timeRefreshTimer;
+
+        // 搜索栏：1s 实时防抖 + 按钮立即搜索
+        private DispatcherTimer _searchDebounceTimer;
+        private CancellationTokenSource _searchCts;
+        private int _searchSeq;
+        private bool _isClearingSearch;
         private HashSet<string> _seenMessageIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         internal Dictionary<string, (string ChatName, string ChatGroupType, List<string> MemberIds)> _cachedGroupInfo = new Dictionary<string, (string, string, List<string>)>();
 
@@ -3416,17 +3422,24 @@ namespace YunhaiUWP.Pages
 
         private void NavSearchTab_Click(object sender, RoutedEventArgs e)
         {
-            
             ChatListView.Visibility = Visibility.Collapsed;
             ContactListView.Visibility = Visibility.Collapsed;
             SearchView.Visibility = Visibility.Visible;
             NavSearchTab.IsChecked = true;
             NavContactsTab.IsChecked = false;
             NavChatTab.IsChecked = false;
+
+            // 延后到 ToggleButton 点击焦点处理完后再聚焦搜索框，避免焦点被按钮抢回
+            _ = Dispatcher.RunAsync(CoreDispatcherPriority.Low, () =>
+            {
+                if (SearchView.Visibility == Visibility.Visible)
+                    TextBox_SearchBox.Focus(FocusState.Programmatic);
+            });
         }
 
         private void NavContactsTab_Click(object sender, RoutedEventArgs e)
         {
+            ClearSearch();
             RefreshContactGroups();
             ChatListView.Visibility = Visibility.Collapsed;
             ContactListView.Visibility = Visibility.Visible;
@@ -3439,6 +3452,7 @@ namespace YunhaiUWP.Pages
 
         private void NavChatTab_Click(object sender, RoutedEventArgs e)
         {
+            ClearSearch();
             ChatListView.Visibility = Visibility.Visible;
             ContactListView.Visibility = Visibility.Collapsed;
             SearchView.Visibility = Visibility.Collapsed;
@@ -3661,7 +3675,350 @@ namespace YunhaiUWP.Pages
 
         private void Button_Search_Click(object sender, RoutedEventArgs e)
         {
+            RunSearchNow();
+        }
 
+        private void TextBox_SearchBox_KeyDown(object sender, KeyRoutedEventArgs e)
+        {
+            if (e.Key == VirtualKey.Enter)
+            {
+                RunSearchNow();
+                e.Handled = true;
+            }
+        }
+
+        private void TextBox_SearchBox_TextChanged(object sender, TextChangedEventArgs e)
+        {
+            if (_isClearingSearch) return;
+
+            TextBlock_NoSearchResults.Visibility = Visibility.Collapsed;
+            _searchDebounceTimer?.Stop();
+            _searchSeq++;
+            try { _searchCts?.Cancel(); } catch { }
+
+            string keyword = TextBox_SearchBox.Text?.Trim() ?? string.Empty;
+            if (keyword.Length == 0)
+            {
+                Search_ListView.ItemsSource = null;
+                return;
+            }
+
+            EnsureSearchDebounceTimer();
+            _searchDebounceTimer.Start();
+        }
+
+        private void EnsureSearchDebounceTimer()
+        {
+            if (_searchDebounceTimer != null) return;
+            _searchDebounceTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(0.5) };
+            _searchDebounceTimer.Tick += (s, ev) =>
+            {
+                _searchDebounceTimer.Stop();
+                string keyword = TextBox_SearchBox.Text?.Trim() ?? string.Empty;
+                if (keyword.Length > 0) _ = RunSearchAsync(keyword);
+            };
+        }
+
+        private void RunSearchNow()
+        {
+            _searchDebounceTimer?.Stop();
+            string keyword = TextBox_SearchBox.Text?.Trim() ?? string.Empty;
+            if (keyword.Length == 0)
+            {
+                _searchSeq++;
+                try { _searchCts?.Cancel(); } catch { }
+                Search_ListView.ItemsSource = null;
+                return;
+            }
+            _ = RunSearchAsync(keyword);
+        }
+
+        private void ClearSearch()
+        {
+            _isClearingSearch = true;
+            try
+            {
+                _searchDebounceTimer?.Stop();
+                _searchSeq++;
+                try { _searchCts?.Cancel(); } catch { }
+                TextBox_SearchBox.Text = string.Empty;
+                Search_ListView.ItemsSource = null;
+                TextBlock_NoSearchResults.Visibility = Visibility.Collapsed;
+            }
+            finally { _isClearingSearch = false; }
+        }
+
+        private async Task RunSearchAsync(string keyword)
+        {
+            keyword = keyword?.Trim() ?? string.Empty;
+            if (keyword.Length == 0) return;
+
+            var app = Application.Current as App;
+            var currentUserId = app?.CurrentUserInfo?.UserId ?? string.Empty;
+            var currentUserName = app?.CurrentUserInfo?.UserName ?? string.Empty;
+
+            // 1) 在 UI 线程拍快照，避免后台线程读 ObservableCollection / 页面可变模型
+            var contactsSnap = new List<LocalContactSearchItem>();
+            if (app?.ContactInfoList != null)
+            {
+                foreach (var c in app.ContactInfoList)
+                {
+                    if (c == null || string.IsNullOrEmpty(c.ContactId)) continue;
+                    contactsSnap.Add(new LocalContactSearchItem
+                    {
+                        ContactId = c.ContactId,
+                        ContactName = c.ContactName,
+                        ContactKeyName = c.ContactKeyName,
+                        Remark = c.RemarkForContact,
+                        Image = c.ContactImage
+                    });
+                }
+            }
+
+            var groupsSnap = new List<LocalGroupSearchItem>();
+            var seenGroupIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var chatItemsById = new Dictionary<string, Class_ChatList>(StringComparer.OrdinalIgnoreCase);
+            if (app?.ChatList != null)
+                foreach (var ci in app.ChatList)
+                    if (ci != null && !string.IsNullOrEmpty(ci.ChatId) && !chatItemsById.ContainsKey(ci.ChatId))
+                        chatItemsById[ci.ChatId] = ci;
+
+            var groupInfosById = new Dictionary<string, Class_ChatGroupInfo>(StringComparer.OrdinalIgnoreCase);
+            if (app?.ChatGroupInfo != null)
+                foreach (var gi in app.ChatGroupInfo)
+                    if (gi != null && !string.IsNullOrEmpty(gi.ChatId) && !groupInfosById.ContainsKey(gi.ChatId))
+                        groupInfosById[gi.ChatId] = gi;
+
+            var allGroupIds = new List<string>();
+            foreach (var kv in groupInfosById)
+                if (string.Equals(kv.Value.ChatGroupType, "Group", StringComparison.OrdinalIgnoreCase))
+                    allGroupIds.Add(kv.Key);
+            foreach (var kv in _cachedGroupInfo)
+                if (string.Equals(kv.Value.ChatGroupType, "Group", StringComparison.OrdinalIgnoreCase) && !allGroupIds.Contains(kv.Key, StringComparer.OrdinalIgnoreCase))
+                    allGroupIds.Add(kv.Key);
+
+            foreach (var gid in allGroupIds)
+            {
+                if (!seenGroupIds.Add(gid)) continue;
+                chatItemsById.TryGetValue(gid, out var chatItem);
+                groupInfosById.TryGetValue(gid, out var gi);
+                string remark = GetCachedRemarkForGroup(gid);
+                string rawName = null;
+                if (_cachedGroupInfo.TryGetValue(gid, out var meta) && !string.IsNullOrEmpty(meta.ChatName) && meta.ChatName != remark)
+                    rawName = meta.ChatName;
+                if (string.IsNullOrEmpty(rawName) && gi != null && !string.IsNullOrEmpty(gi.ChatName) && gi.ChatName != remark)
+                    rawName = gi.ChatName;
+                if (string.IsNullOrEmpty(rawName) && chatItem != null && !string.IsNullOrEmpty(chatItem.ChatName) && chatItem.ChatName != remark)
+                    rawName = chatItem.ChatName;
+
+                groupsSnap.Add(new LocalGroupSearchItem
+                {
+                    GroupId = gid,
+                    GroupName = rawName ?? string.Empty,
+                    Remark = remark,
+                    RecentUtc = chatItem?.RecentMsgUtc ?? 0,
+                    Image = chatItem?.ChatImage ?? gi?.ChatImage
+                });
+            }
+
+            var groupMetas = new Dictionary<string, LocalGroupMetaItem>(StringComparer.OrdinalIgnoreCase);
+            foreach (var kv in chatItemsById)
+            {
+                groupMetas[kv.Key] = new LocalGroupMetaItem
+                {
+                    GroupId = kv.Key,
+                    Title = kv.Value.ChatName,
+                    Image = kv.Value.ChatImage
+                };
+            }
+            foreach (var kv in groupInfosById)
+            {
+                if (!groupMetas.ContainsKey(kv.Key))
+                {
+                    groupMetas[kv.Key] = new LocalGroupMetaItem
+                    {
+                        GroupId = kv.Key,
+                        Title = kv.Value.ChatName,
+                        Image = kv.Value.ChatImage
+                    };
+                }
+            }
+
+            var messagesSnap = new List<LocalMessageSearchItem>();
+            lock (_cachedMessagesPerGroup)
+            {
+                foreach (var kv in _cachedMessagesPerGroup)
+                {
+                    if (kv.Value == null) continue;
+                    foreach (var m in kv.Value)
+                    {
+                        if (m == null || m.IsSpacer || m.IsStaged || m.IsFailedHint) continue;
+                        messagesSnap.Add(new LocalMessageSearchItem
+                        {
+                            GroupId = string.IsNullOrEmpty(m.ToChatGroupId) ? kv.Key : m.ToChatGroupId,
+                            MessageId = m.MessageId,
+                            Utc = m.MessageSentUtc,
+                            MessageStatus = m.MessageStatus,
+                            MessageType = m.MessageType,
+                            ContentJson = m.MessageContentJson,
+                            FromUserId = m.FromUserId,
+                            FromUserNickName = m.FromUserNickName
+                        });
+                    }
+                }
+            }
+
+            HashSet<string> locallyDeletedSnap;
+            lock (_locallyDeletedMessageIds)
+            {
+                locallyDeletedSnap = new HashSet<string>(_locallyDeletedMessageIds, StringComparer.OrdinalIgnoreCase);
+            }
+
+            _searchCts?.Dispose();
+            var cts = new CancellationTokenSource();
+            _searchCts = cts;
+            int seq = ++_searchSeq;
+
+            try
+            {
+                Func<string, string> getCachedUserName = uid =>
+                    TryGetCachedUserName(uid, out var un) ? un : null;
+
+                var result = await Task.Run(() => LocalChatSearchEngine.Search(
+                    keyword, contactsSnap, groupsSnap, messagesSnap, groupMetas,
+                    currentUserId, currentUserName, locallyDeletedSnap, getCachedUserName, cts.Token), cts.Token);
+
+                if (seq != _searchSeq || cts.IsCancellationRequested) return;
+                ApplySearchResults(result);
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("RunSearchAsync error: " + ex);
+            }
+        }
+
+        private void ApplySearchResults(LocalChatSearchResult result)
+        {
+            var groups = new ObservableCollection<SearchResultGroup>();
+            if (result.Contacts.Count > 0)
+                groups.Add(new SearchResultGroup(result.Contacts) { Key = "联系人" });
+            if (result.Groups.Count > 0)
+                groups.Add(new SearchResultGroup(result.Groups) { Key = "群组" });
+            if (result.Messages.Count > 0)
+                groups.Add(new SearchResultGroup(result.Messages) { Key = "聊天内容" });
+
+            var cvs = new CollectionViewSource { IsSourceGrouped = true, Source = groups };
+            Search_ListView.ItemsSource = cvs.View;
+            TextBlock_NoSearchResults.Visibility = groups.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+            _ = Dispatcher.RunAsync(CoreDispatcherPriority.Low, () => Search_ListView.SelectedIndex = -1);
+        }
+
+        private void Search_ListView_ItemClick(object sender, ItemClickEventArgs e)
+        {
+            var item = e.ClickedItem;
+            if (item is SearchContactResult contact)
+            {
+                // 等同于普通联系人列表点击
+                ContentContainerNavigator(typeof(ContactDetailView), contact.ContactId);
+            }
+            else if (item is SearchGroupResult group)
+            {
+                // 等同于普通会话列表点击群
+                ContentContainerNavigator(typeof(ChatContentView), group.GroupId);
+            }
+            else if (item is SearchMessageGroupResult msgGroup)
+            {
+                // 聊天内容聚合项：打开对应会话的 SearchChatHistoryView Sheet，并带入当前搜索框文本
+                _ = OpenSearchMessageGroupSheetAsync(msgGroup);
+            }
+
+            // 注意：不能在 ItemClick 同步栈里直接清 SelectedIndex，延后到当前点击处理完成后执行
+            _ = Dispatcher.RunAsync(CoreDispatcherPriority.Low, () =>
+            {
+                Search_ListView.SelectedIndex = -1;
+            });
+        }
+
+        private async Task OpenSearchMessageGroupSheetAsync(SearchMessageGroupResult item)
+        {
+            if (item == null || string.IsNullOrEmpty(item.GroupId)) return;
+            try
+            {
+                await Sheet.ShowSheetAsync(typeof(SearchChatHistoryView), new SearchChatHistoryOpenArgs
+                {
+                    GroupId = item.GroupId,
+                    InitialKeyword = TextBox_SearchBox.Text?.Trim() ?? string.Empty
+                });
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("OpenSearchChatHistoryView error: " + ex);
+            }
+        }
+
+        /// <summary>供 SearchChatHistoryView 读取指定会话的本机消息快照（只读快照，不与聊天页共享可变列表）。</summary>
+        public List<Class_ChatMessage> GetGroupMessagesSnapshotForSearch(string groupId, out HashSet<string> locallyDeletedIds)
+        {
+            var result = new List<Class_ChatMessage>();
+            if (!string.IsNullOrEmpty(groupId))
+            {
+                lock (_cachedMessagesPerGroup)
+                {
+                    if (_cachedMessagesPerGroup.TryGetValue(groupId, out var cache) && cache != null)
+                        result = cache.Where(m => m != null).ToList();
+                }
+            }
+            lock (_locallyDeletedMessageIds)
+            {
+                locallyDeletedIds = new HashSet<string>(_locallyDeletedMessageIds, StringComparer.OrdinalIgnoreCase);
+            }
+            return result;
+        }
+
+        /// <summary>
+        /// 从 SearchChatHistoryView 点击结果跳转定位：打开/复用目标会话后执行与“引用·定位”相同的定位。
+        /// 避开 ContentContainerNavigator 同会话分支里会先 ScrollToBottomSmooth 的行为，防止抢滚动。
+        /// </summary>
+        public async Task OpenChatAndLocateMessageAsync(string groupId, string messageId)
+        {
+            if (string.IsNullOrEmpty(groupId) || string.IsNullOrEmpty(messageId)) return;
+
+            var currentFrame = ContentContainer.Children.Count > 0 ? ContentContainer.Children[0] as Frame : null;
+            var currentChat = currentFrame?.Content as ChatContentView;
+            ChatContentView targetView = null;
+
+            if (currentChat != null && string.Equals(currentChat.thisChatId, groupId, StringComparison.OrdinalIgnoreCase))
+            {
+                targetView = currentChat;
+            }
+            else
+            {
+                ContentContainerNavigator(typeof(ChatContentView), groupId);
+                targetView = ContentContainer.Children
+                    .OfType<Frame>()
+                    .Select(f => f.Content as ChatContentView)
+                    .FirstOrDefault(cv => cv != null && string.Equals(cv.thisChatId, groupId, StringComparison.OrdinalIgnoreCase));
+
+                if (targetView == null)
+                {
+                    var app = Application.Current as App;
+                    var bkg = app?.BkgChatList?.FirstOrDefault(b => string.Equals(b.ChatId, groupId, StringComparison.OrdinalIgnoreCase));
+                    targetView = bkg?.frame?.Content as ChatContentView;
+                }
+            }
+
+            // 当前显示的聊天页若不是目标会话（例如后台复用切换前），也确保其 SideView 收起
+            if (currentChat != null && !ReferenceEquals(currentChat, targetView))
+                _ = currentChat.HideSideViewAsync();
+
+            if (targetView == null) return;
+            targetView.SetActive(true);
+            _ = targetView.HideSideViewAsync();
+            // 让新打开会话在 Low 优先级排队执行的初次滚底先跑完，避免把定位覆盖掉
+            await Dispatcher.RunAsync(CoreDispatcherPriority.Low, () => { });
+            await Task.Delay(80);
+            await targetView.LocateMessageAsync(messageId);
         }
 
         private void ChatList_ListView_Loaded(object sender, RoutedEventArgs e)
@@ -3762,6 +4119,13 @@ namespace YunhaiUWP.Pages
             Menu3_MyAccount.Text = (Application.Current as App).CurrentUserInfo.UserName;
             Page_SizeChanged(null, null);
 
+            // 本地 .dpapi 消息加载完成后，若搜索页已有关键词则补刷一次本地搜索结果
+            if (SearchView.Visibility == Visibility.Visible
+                && !string.IsNullOrWhiteSpace(TextBox_SearchBox.Text)
+                && (_searchDebounceTimer == null || !_searchDebounceTimer.IsEnabled))
+            {
+                RunSearchNow();
+            }
         }
 
         private void ContactList_ListView_ItemClick(object sender, ItemClickEventArgs e)

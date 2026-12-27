@@ -37,7 +37,8 @@
                             <GridView.ItemTemplate>
                                 <DataTemplate x:DataType="local:Class_GroupMemberInfo">
                                     <StackPanel CornerRadius="8" Width="52" Margin="4,12,4,12" >
-                                        <Grid Width="40" Height="40" CornerRadius="20" HorizontalAlignment="Center" VerticalAlignment="Center" Background="{x:Bind IconCircleBackground}">
+                                        <Grid Width="40" Height="40" CornerRadius="20" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                            <Grid CornerRadius="20" Background="{ThemeResource ControlFillColorDefaultBrush}" Visibility="{x:Bind ActionIconVisibility}"/>
                                             <FontIcon FontFamily="Segoe Fluent Icons" Glyph="{x:Bind ActionGlyph}" FontSize="20" Visibility="{x:Bind ActionIconVisibility}" HorizontalAlignment="Center" VerticalAlignment="Center" />
                                             <Image Source="{x:Bind MemberImage}" Visibility="{x:Bind MemberImageVisibility}" Stretch="UniformToFill" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                         </Grid>

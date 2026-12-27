@@ -393,8 +393,16 @@ namespace YunhaiUWP.FluentSheet
             UpdateGestureBackArea();
         }
 
+        internal void UpdateTitleBarBackgroundVisibility()
+        {
+            var visibility = Sheet.HideTitleBarBackground ? Visibility.Collapsed : Visibility.Visible;
+            SheetTitleBarBackgroundGrid.Visibility = visibility;
+            SheetTitleBarBottomLineButton.Visibility = visibility;
+        }
+
         private void ResetPageHeader()
         {
+            Sheet.SetHideTitleBarBackground(false);
             SetSheetTitle(null);
             ClearCustomToolBar();
         }

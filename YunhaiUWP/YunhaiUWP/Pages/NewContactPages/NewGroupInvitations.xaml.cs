@@ -7,6 +7,7 @@ using System.Runtime.InteropServices.WindowsRuntime;
 using System.Threading.Tasks;
 using Windows.Foundation;
 using Windows.Foundation.Collections;
+using Windows.UI.Core;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Controls.Primitives;
@@ -98,11 +99,15 @@ namespace YunhaiUWP.Pages.NewContactPages
 
         private async void NewGroupInvitationList_ListView_ItemClick(object sender, ItemClickEventArgs e)
         {
+            // 不在 ItemClick 同步栈里直接清 SelectedIndex，延后到当前点击处理完成后执行
+            _ = Dispatcher.RunAsync(CoreDispatcherPriority.Low, () =>
+            {
+                NewGroupInvitationList_ListView.SelectedIndex = -1;
+            });
+
             var info = e.ClickedItem as Class_NewGroupInvitationInfo;
             if (info == null || info.HandledStatus != 0)
             {
-                await Task.Delay(1000);
-                NewGroupInvitationList_ListView.SelectedIndex = -1;
                 return;
             }
             var rootFrame = Window.Current?.Content as Frame;
@@ -110,7 +115,6 @@ namespace YunhaiUWP.Pages.NewContactPages
             var mainFrame = mainPage?.FindName("MainFrame") as Frame;
             var navPage = mainFrame?.Content as Pages.NavPage;
             await navPage?.ShowSheetAsync(typeof(NewContactPages.FillFormForHandleGroupInvitation), info);
-            NewGroupInvitationList_ListView.SelectedIndex = -1;
         }
     }
 }

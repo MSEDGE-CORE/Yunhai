@@ -144,16 +144,6 @@ namespace YunhaiUWP
         public string ActionGlyph { get; set; } = "";
         public Visibility ActionIconVisibility => IsActionItem ? Visibility.Visible : Visibility.Collapsed;
         public Visibility MemberImageVisibility => IsActionItem ? Visibility.Collapsed : Visibility.Visible;
-        public Brush IconCircleBackground
-        {
-            get
-            {
-                if (!IsActionItem) return new SolidColorBrush(Windows.UI.Colors.Transparent);
-                if (Application.Current?.Resources.TryGetValue("ControlFillColorDefaultBrush", out var res) == true && res is Brush brush)
-                    return brush;
-                return new SolidColorBrush(Windows.UI.ColorHelper.FromArgb(0x24, 0x80, 0x80, 0x80));
-            }
-        }
     }
 
     public class GroupInfoList : List<Class_ContactInfo>

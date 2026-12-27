@@ -16,6 +16,7 @@ namespace YunhaiUWP
     {
         private static WeakReference<FluentSheetHost>? _host;
         private static bool _confirmBeforeClose;
+        private static bool _hideTitleBarBackground;
 
         public static bool ConfirmBeforeClose
         {
@@ -27,13 +28,29 @@ namespace YunhaiUWP
             }
         }
 
+        /// <summary>
+        /// true 时隐藏 Sheet 顶栏背景 Grid 与底部分隔线 Button（默认 false）。页面切换/关闭 Sheet 时自动重置为 false。
+        /// </summary>
+        public static bool HideTitleBarBackground
+        {
+            get => _hideTitleBarBackground;
+            set
+            {
+                _hideTitleBarBackground = value;
+                TryGetHost()?.UpdateTitleBarBackgroundVisibility();
+            }
+        }
+
         internal static void Attach(FluentSheetHost host)
         {
             _host = new WeakReference<FluentSheetHost>(host);
             host.UpdateCloseCommandBarVisibility();
+            host.UpdateTitleBarBackgroundVisibility();
         }
 
         public static void SetConfirmBeforeClose(bool confirmBeforeClose) => ConfirmBeforeClose = confirmBeforeClose;
+
+        public static void SetHideTitleBarBackground(bool hideTitleBarBackground) => HideTitleBarBackground = hideTitleBarBackground;
 
         public static Task ShowSheetAsync(Type? pageType = null, object? target = null) => GetHost().ShowSheetAsync(pageType, target);
 

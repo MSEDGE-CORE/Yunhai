@@ -1,103 +1,831 @@
 ﻿using System;
 using System.Collections.Generic;
-using System.IO;
+using System.ComponentModel;
+using System.Diagnostics;
 using System.Linq;
-using System.Runtime.InteropServices.WindowsRuntime;
-using Windows.Foundation;
-using Windows.Foundation.Collections;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
+using Windows.UI.Core;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Controls.Primitives;
-using Windows.UI.Xaml.Data;
 using Windows.UI.Xaml.Input;
 using Windows.UI.Xaml.Media;
+using Windows.UI.Xaml.Media.Imaging;
 using Windows.UI.Xaml.Navigation;
+using YunhaiUWP.Helpers;
 
 // https://go.microsoft.com/fwlink/?LinkId=234238 上介绍了“空白页”项模板
 
 namespace YunhaiUWP.Pages
 {
+    /// <summary>从全局搜索等入口打开本页时携带的导航参数：指定会话 groupId 与预填搜索框的关键词。</summary>
+    public class SearchChatHistoryOpenArgs
+    {
+        public string GroupId { get; set; }
+        public string InitialKeyword { get; set; }
+    }
+
     /// <summary>
-    /// 可用于自身或导航至 Frame 内部的空白页。
+    /// 只负责某一个会话（groupId）的内容搜索：
+    /// - 文本&文件 Tab：匹配规则与全局搜索聊天内容一致（只匹配正文文本或文件名），结果用 ChatContent 气泡展示；
+    /// - 文件 Tab：列出本群全部文件消息，上新下旧；
+    /// - 图片 Tab：暂留空。
+    /// 点击列表 item 跳转对应聊天页并执行与“引用·定位”相同的定位逻辑。
     /// </summary>
     public sealed partial class SearchChatHistoryView : Page
     {
+        private string _groupId = string.Empty;
+        private bool _isContactType;
+        private string _currentUserId = string.Empty;
+        private string _currentUserName = string.Empty;
+
+        private List<Class_ChatMessage> _allMessages = new List<Class_ChatMessage>();
+        private Dictionary<string, Class_ChatMessage> _messageById = new Dictionary<string, Class_ChatMessage>(StringComparer.OrdinalIgnoreCase);
+        private HashSet<string> _locallyDeletedIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        private Dictionary<string, BitmapImage> _userImageMap = new Dictionary<string, BitmapImage>(StringComparer.OrdinalIgnoreCase);
+        private Func<string, string, string> _senderNameResolver;
+
+        private DispatcherTimer _searchDebounceTimer;
+        private CancellationTokenSource _searchCts;
+        private int _searchSeq;
+        private int _initSeq;
+        private bool _suppressSearchTextChanged;
+        private bool _isJumping;
+        private List<PhotoGridItem> _allPhotoItems = new List<PhotoGridItem>();
+        private bool _photosThumbnailsStarted;
+        private readonly PhotoGridLayout _photoLayout = new PhotoGridLayout();
+
+        private const double PhotoItemMinWidth = 90;
+        private const double PhotoItemMaxWidth = 120;
+
+        // 图片 Tab 共享尺寸源：只更新一次 CellWidth/CellMargin，所有绑定到 Layout.* 的内层 Grid 一起刷新
+        private sealed class PhotoGridLayout : INotifyPropertyChanged
+        {
+            private double _cellWidth = 100;
+
+            public double CellWidth
+            {
+                get => _cellWidth;
+                set
+                {
+                    if (Math.Abs(_cellWidth - value) < 0.5) return;
+                    _cellWidth = value;
+                    PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CellWidth)));
+                }
+            }
+
+
+            public event PropertyChangedEventHandler PropertyChanged;
+        }
+
+        // 包装 Class_ChatMessage，附带共享 Layout 引用，避免污染消息实体本身
+        private sealed class PhotoGridItem : INotifyPropertyChanged
+        {
+            private readonly Class_ChatMessage _message;
+            public Class_ChatMessage MessageInternal => _message;
+            public PhotoGridLayout Layout { get; }
+            public string MessageId => _message?.MessageId;
+
+            public BitmapImage PhotoImage => _message?.PhotoImage;
+
+            public PhotoGridItem(Class_ChatMessage message, PhotoGridLayout layout)
+            {
+                _message = message;
+                Layout = layout;
+            }
+
+            public void NotifyPhotoImageChanged() =>
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(PhotoImage)));
+
+            public event PropertyChangedEventHandler PropertyChanged;
+        }
+
         public SearchChatHistoryView()
         {
             this.InitializeComponent();
+            GridView_Photos.Loaded += (s, e) => UpdatePhotoItemLayout();
+        }
+
+        // 只计算格子尺寸并写入共享 Layout：最少 3 列，单格宽高 90~120 正方形，只改模板内层 Grid
+        private void UpdatePhotoItemLayout()
+        {
+            if (GridView_Photos == null) return;
+            double availW = ActualWidth - 16;
+            if (availW < 1) return;
+
+            int cols = Math.Max(3, (int)Math.Floor(availW / 108.0 + 0.5));
+            double rawW = availW / cols - 4;
+            double cellW = Math.Floor(Math.Min(PhotoItemMaxWidth, Math.Max(PhotoItemMinWidth, rawW)));
+
+            _photoLayout.CellWidth = cellW;
         }
 
         protected override void OnNavigatedTo(NavigationEventArgs e)
         {
             base.OnNavigatedTo(e);
 
+            string groupId = string.Empty;
+            string initialKeyword = string.Empty;
+
+            if (e.Parameter is string s)
+            {
+                groupId = s;
+            }
+            else if (e.Parameter is SearchChatHistoryOpenArgs args)
+            {
+                groupId = args.GroupId ?? string.Empty;
+                initialKeyword = args.InitialKeyword ?? string.Empty;
+            }
+
             bool inSheet = this.IsInSheet();
             ApplyLayoutForEnvironment(inSheet);
+
+            // 重置 Tab 回默认“聊天文本&文件”页（防止同实例复用时停留在其他 Tab）
+            ResetTabsToSearchText();
+            FocusSearchBox();
+
+            _ = InitializeGroupDataAsync(groupId, initialKeyword);
+        }
+
+        private void ResetTabsToSearchText()
+        {
+            if (_sheetTabCommandBar != null)
+            {
+                foreach (var command in _sheetTabCommandBar.PrimaryCommands)
+                {
+                    if (command is AppBarToggleButton tb)
+                        tb.IsChecked = tb.Name == "Button_TabSearchText";
+                }
+            }
+            Grid_SearchTextPanel.Visibility = Visibility.Visible;
+            Grid_PhotosPanel.Visibility = Visibility.Collapsed;
+            Grid_FilesPanel.Visibility = Visibility.Collapsed;
+            if (this.IsInSheet())
+                Sheet.HideTitleBarBackground = true;
+        }
+
+        private async Task InitializeGroupDataAsync(string groupId, string initialKeyword)
+        {
+            int initSeq = ++_initSeq;
+            _groupId = groupId ?? string.Empty;
+
+            _searchDebounceTimer?.Stop();
+            _searchSeq++;
+            try { _searchCts?.Cancel(); } catch { }
+
+            Search_ListView.ItemsSource = null;
+            TextBlock_NoSearchResults.Visibility = Visibility.Collapsed;
+            FilesPanel_ListView.ItemsSource = null;
+            TextBlock_NoFiles.Visibility = Visibility.Collapsed;
+            GridView_Photos.ItemsSource = null;
+            TextBlock_NoPhotos.Visibility = Visibility.Collapsed;
+            _allPhotoItems = new List<PhotoGridItem>();
+            _photosThumbnailsStarted = false;
+
+            _allMessages = new List<Class_ChatMessage>();
+            _messageById = new Dictionary<string, Class_ChatMessage>(StringComparer.OrdinalIgnoreCase);
+            _locallyDeletedIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            _userImageMap = new Dictionary<string, BitmapImage>(StringComparer.OrdinalIgnoreCase);
+
+            var app = Application.Current as App;
+            _currentUserId = app?.CurrentUserInfo?.UserId ?? string.Empty;
+            _currentUserName = app?.CurrentUserInfo?.UserName ?? string.Empty;
+            var groupInfo = app?.ChatGroupInfo?.FirstOrDefault(x => x.ChatId == _groupId);
+            _isContactType = string.Equals(groupInfo?.ChatGroupType, "Contact", StringComparison.OrdinalIgnoreCase);
+
+            if (!string.IsNullOrEmpty(_currentUserId) && app.CurrentUserInfo.UserImage != null)
+                _userImageMap[_currentUserId] = app.CurrentUserInfo.UserImage;
+
+            var contactsSnap = new List<LocalContactSearchItem>();
+            if (app?.ContactInfoList != null)
+            {
+                foreach (var c in app.ContactInfoList)
+                {
+                    if (c == null || string.IsNullOrEmpty(c.ContactId)) continue;
+                    if (!_userImageMap.ContainsKey(c.ContactId) && c.ContactImage != null)
+                        _userImageMap[c.ContactId] = c.ContactImage;
+                    contactsSnap.Add(new LocalContactSearchItem
+                    {
+                        ContactId = c.ContactId,
+                        ContactName = c.ContactName,
+                        ContactKeyName = c.ContactKeyName,
+                        Remark = c.RemarkForContact,
+                        Image = c.ContactImage
+                    });
+                }
+            }
+            _senderNameResolver = LocalChatSearchEngine.CreateSenderNameResolver(
+                _currentUserId, _currentUserName, contactsSnap,
+                uid => NavPage.TryGetCachedUserName(uid, out var un) ? un : null);
+
+            var nav = GetNavPage();
+            HashSet<string> deletedIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            List<Class_ChatMessage> raw = nav != null
+                ? nav.GetGroupMessagesSnapshotForSearch(_groupId, out deletedIds)
+                : new List<Class_ChatMessage>();
+
+            // 内存缓存尚未加载该群时，兜底直接从本机 .dpapi 缓存读取
+            if (raw.Count == 0 && !string.IsNullOrEmpty(_currentUserId) && !string.IsNullOrEmpty(_groupId))
+            {
+                try
+                {
+                    var loaded = await App.LoadAllChatContentLocallyAsync(_currentUserId, new List<string> { _groupId });
+                    if (loaded != null && loaded.TryGetValue(_groupId, out var diskList) && diskList != null)
+                        raw = diskList.Where(m => m != null).ToList();
+                    foreach (var m in raw)
+                    {
+                        if (m.MessageStatus == "deleted" && !string.IsNullOrEmpty(m.MessageId))
+                            deletedIds.Add(m.MessageId);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Debug.WriteLine("LoadAllChatContentLocallyAsync error: " + ex);
+                }
+            }
+
+            if (initSeq != _initSeq) return;
+
+            _locallyDeletedIds = deletedIds ?? new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            // 按 MessageId 去重并升序存放，供正文搜索与引用目标查找共用
+            var seenIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var deduped = new List<Class_ChatMessage>();
+            foreach (var m in raw)
+            {
+                if (m == null) continue;
+                if (!string.IsNullOrEmpty(m.MessageId) && !seenIds.Add(m.MessageId)) continue;
+                deduped.Add(m);
+            }
+            _allMessages = deduped.OrderBy(m => m.MessageSentUtc).ToList();
+            foreach (var m in _allMessages)
+            {
+                if (!string.IsNullOrEmpty(m.MessageId) && !_messageById.ContainsKey(m.MessageId))
+                    _messageById[m.MessageId] = m;
+            }
+
+            // 文件 Tab：本群所有文件，上新下旧
+            var allFiles = _allMessages
+                .Where(m => IsFileMessageForTab(m) && LocalChatSearchEngine.IsMessageVisible(m.MessageStatus, m.MessageId, _groupId, _locallyDeletedIds))
+                .OrderByDescending(m => m.MessageSentUtc)
+                .ThenByDescending(m => m.MessageId ?? string.Empty, StringComparer.Ordinal)
+                .ToList();
+            FilesPanel_ListView.ItemsSource = allFiles.Select(BuildDisplayCopy).ToList();
+            TextBlock_NoFiles.Visibility = allFiles.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+
+            // 图片 Tab：本群所有 Photo 图片消息（口径同聊天页 IsPhotoType），上新下旧
+            _allPhotoItems = _allMessages
+                .Where(m => m != null && m.MessageType == "Photo" && LocalChatSearchEngine.IsMessageVisible(m.MessageStatus, m.MessageId, _groupId, _locallyDeletedIds))
+                .OrderByDescending(m => m.MessageSentUtc)
+                .ThenByDescending(m => m.MessageId ?? string.Empty, StringComparer.Ordinal)
+                .Select(m => new PhotoGridItem(BuildDisplayCopy(m), _photoLayout))
+                .ToList();
+            GridView_Photos.ItemsSource = _allPhotoItems;
+            TextBlock_NoPhotos.Visibility = _allPhotoItems.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+            if (Grid_PhotosPanel.Visibility == Visibility.Visible)
+                StartPhotoThumbnailsLoading();
+
+            // 预填全局搜索带入的关键词并立即执行一次文本&文件搜索
+            _suppressSearchTextChanged = true;
+            try { TextBox_SearchBox.Text = initialKeyword ?? string.Empty; }
+            finally { _suppressSearchTextChanged = false; }
+            RunSearchNow();
+        }
+
+        private static bool IsFileMessageForTab(Class_ChatMessage m)
+        {
+            if (m == null || m.IsSpacer || m.IsStaged || m.IsFailedHint) return false;
+            return m.MessageType == "File" || m.MessageType == "MultiFiles" || m.MessageType == "Voice" || m.MessageType == "MultiPhotos";
         }
 
         private void ApplyLayoutForEnvironment(bool inSheet)
         {
             if (inSheet)
             {
-                // 隐藏页内 86px 顶栏；搜索框与搜索按钮用代码创建后放入 Sheet 右上角工具栏区
-                Sheet.SetTitle("查找聊天内容");
-                Sheet.SetCustomToolBar(BuildSheetSearchToolBar());
-                //SearchForContactList_ListView.Padding = new Thickness(0, 56, 0, 12);
+                Sheet.HideTitleBarBackground = true;
+                var cmdBar = BuildSheetTabCommandBar();
+                cmdBar.LayoutUpdated -= SheetTabCommandBar_LayoutUpdated;
+                cmdBar.LayoutUpdated += SheetTabCommandBar_LayoutUpdated;
+                Sheet.SetCustomToolBar(cmdBar);
+                CenterSheetTabCommandBar();
+            }
+
+        }
+
+        private void SheetTabCommandBar_LayoutUpdated(object sender, object e)
+        {
+            CenterSheetTabCommandBar();
+        }
+
+        private CommandBar _sheetTabCommandBar;
+
+        // 原 XAML 底部注释块的 CommandBar：3 个切换按钮（聊天文本&文件 / 所有图片 / 所有文件）
+        private CommandBar BuildSheetTabCommandBar()
+        {
+            if (_sheetTabCommandBar != null) return _sheetTabCommandBar;
+
+            _sheetTabCommandBar = new CommandBar
+            {
+                Background = new SolidColorBrush(Windows.UI.Colors.Transparent),
+                IsOpen = false,
+                DefaultLabelPosition = CommandBarDefaultLabelPosition.Collapsed,
+                HorizontalAlignment = HorizontalAlignment.Left,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 0, 0, 0)
+            };
+
+            string[] glyphs = { "\uE721", "\uE91B", "\uE8B7" };
+            string[] names = { "Button_TabSearchText", "Button_TabPhotos", "Button_TabFiles" };
+            for (int i = 0; i < glyphs.Length; i++)
+            {
+                var btn = new AppBarToggleButton
+                {
+                    Name = names[i],
+                    Width = 44,
+                    CornerRadius = new CornerRadius(8),
+                    Background = new SolidColorBrush(Windows.UI.Colors.Transparent),
+                    BorderBrush = new SolidColorBrush(Windows.UI.Colors.Transparent),
+                    Icon = new FontIcon
+                    {
+                        FontFamily = new FontFamily("Segoe Fluent Icons"),
+                        Glyph = glyphs[i]
+                    }
+                };
+                btn.Click += Button_Tabs_Click;
+                if (i == 0) btn.IsChecked = true;
+                _sheetTabCommandBar.PrimaryCommands.Add(btn);
+            }
+
+            return _sheetTabCommandBar;
+        }
+
+        private void Button_Tabs_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is AppBarToggleButton clickedButton)
+            {
+                foreach (var command in _sheetTabCommandBar.PrimaryCommands)
+                {
+                    if (command is AppBarToggleButton toggleButton && toggleButton != clickedButton)
+                    {
+                        toggleButton.IsChecked = false;
+                    }
+                }
+                clickedButton.IsChecked = true;
+
+                bool isTextTab = clickedButton.Name == "Button_TabSearchText";
+                bool isPhotosTab = clickedButton.Name == "Button_TabPhotos";
+                bool isFilesTab = clickedButton.Name == "Button_TabFiles";
+
+
+                Grid_SearchTextPanel.Visibility = isTextTab ? Visibility.Visible : Visibility.Collapsed;
+                Grid_PhotosPanel.Visibility = isPhotosTab ? Visibility.Visible : Visibility.Collapsed;
+                Grid_FilesPanel.Visibility = isFilesTab ? Visibility.Visible : Visibility.Collapsed;
+
+                // 只有 Grid_SearchTextPanel 隐藏 Sheet 标题栏背景，图片/文件面板保持显示标题栏背景
+                if (this.IsInSheet())
+                    Sheet.HideTitleBarBackground = isTextTab;
+
+                if (isTextTab)
+                    FocusSearchBox();
+                else if (isPhotosTab)
+                    StartPhotoThumbnailsLoading();
             }
         }
 
-
-        private TextBox _sheetSearchBox;
-        private Grid _sheetSearchPanel;
-
-        private UIElement BuildSheetSearchToolBar()
+        // 进入搜索 Tab 自动聚焦输入框：Low 优先级避开同步栈焦点抢占，并延迟补焦一次覆盖 Sheet 打开动画期间的焦点切换
+        private void FocusSearchBox()
         {
-            if (_sheetSearchPanel != null) return _sheetSearchPanel;
-
-            _sheetSearchBox = new TextBox
+            if (Grid_SearchTextPanel == null || TextBox_SearchBox == null) return;
+            _ = Dispatcher.RunAsync(CoreDispatcherPriority.Low, () =>
             {
-                PlaceholderText = "搜索邮箱或标识名",
-                FontFamily = new FontFamily("HarmonyOS Sans SC"),
-                FontSize = 16,
-                Height = 36,
-                HorizontalAlignment = HorizontalAlignment.Stretch,
-                VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(0, 0, 64, 0),
-            };
-            //_sheetSearchBox.KeyDown += SearchBox_KeyDown;
-            //_sheetSearchBox.Loaded += SearchBox_Loaded;
-
-            var searchButton = new AppBarButton
+                if (Grid_SearchTextPanel.Visibility == Visibility.Visible)
+                    TextBox_SearchBox.Focus(FocusState.Programmatic);
+            });
+            int seq = _initSeq;
+            _ = Task.Run(async () =>
             {
-                Label = "搜索",
-                LabelPosition = CommandBarLabelPosition.Collapsed,
-                Width = 44,
-                Height = 48,
-                CornerRadius = new CornerRadius(8),
-                Background = new SolidColorBrush(Windows.UI.Colors.Transparent),
-                BorderBrush = new SolidColorBrush(Windows.UI.Colors.Transparent),
-                HorizontalAlignment = HorizontalAlignment.Right,
-                VerticalAlignment = VerticalAlignment.Center,
-                Icon = new FontIcon
+                await Task.Delay(200);
+                await Dispatcher.RunAsync(CoreDispatcherPriority.Low, () =>
                 {
-                    FontFamily = new FontFamily("Segoe Fluent Icons"),
-                    Glyph = "\uE721"
-                }
-            };
-            //searchButton.Click += Button_SearchForContact_Click;
-
-            _sheetSearchPanel = new Grid
-            {
-
-                VerticalAlignment = VerticalAlignment.Stretch,
-                Margin = new Thickness(0, 0, 8, 0)
-            };
-
-            _sheetSearchPanel.Children.Add(_sheetSearchBox);
-            _sheetSearchPanel.Children.Add(searchButton);
-
-            return _sheetSearchPanel;
+                    if (seq == _initSeq && Grid_SearchTextPanel.Visibility == Visibility.Visible)
+                        TextBox_SearchBox.Focus(FocusState.Programmatic);
+                });
+            });
         }
 
+        // 图片 Tab 首次打开时开始批量加载缩略图（并发限制为 3，避免一次性并发下载大量图片）
+        private void StartPhotoThumbnailsLoading()
+        {
+            UpdatePhotoItemLayout();
+            if (_photosThumbnailsStarted) return;
+            _photosThumbnailsStarted = true;
+            _ = LoadPhotoThumbnailsAsync(_allPhotoItems, _initSeq);
+        }
+
+        private async Task LoadPhotoThumbnailsAsync(List<PhotoGridItem> items, int initSeq)
+        {
+            if (items == null || items.Count == 0) return;
+            var semaphore = new SemaphoreSlim(3, 3);
+            try
+            {
+                var tasks = items.Select(async item =>
+                {
+                    await semaphore.WaitAsync();
+                    try
+                    {
+                        if (initSeq != _initSeq || item.PhotoImage != null) return;
+                        // 复用 ChatContentView 的本地优先加载逻辑（加载完成后写入内部消息副本的 PhotoImage）
+                        await ChatContentView.LoadPhotoImageAsync(GetMessageOf(item));
+                        if (Dispatcher.HasThreadAccess) item.NotifyPhotoImageChanged();
+                        else await Dispatcher.RunAsync(CoreDispatcherPriority.Normal, () => item.NotifyPhotoImageChanged());
+                    }
+                    catch (Exception ex)
+                    {
+                        Debug.WriteLine("SearchChatHistoryView photo thumb load error: " + ex.Message);
+                    }
+                    finally
+                    {
+                        semaphore.Release();
+                    }
+                });
+                await Task.WhenAll(tasks);
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("SearchChatHistoryView LoadPhotoThumbnailsAsync error: " + ex);
+            }
+        }
+
+        // 外层 SheetCommandBarRightToolBarAreaStackPanel 位于右对齐的 StackPanel 内：
+        // 增大 CommandBar 的右侧 Margin 会把 CommandBar 整体向左推，直接算出绝对 Margin.Right 使其居中
+        private bool _isCenteringTabCommandBar;
+
+        private void CenterSheetTabCommandBar()
+        {
+            if (_isCenteringTabCommandBar || _sheetTabCommandBar == null || ActualWidth < 1) return;
+            try
+            {
+                double cmdWidth = _sheetTabCommandBar.ActualWidth;
+                if (cmdWidth < 1) return;
+
+                var pos = _sheetTabCommandBar.TransformToVisual(this).TransformPoint(new Windows.Foundation.Point(0, 0));
+                double currentCenterX = pos.X + cmdWidth / 2.0;
+                double currentRightMargin = _sheetTabCommandBar.Margin.Right;
+                // 右对齐 StackPanel 中 C(r) = C(0) - r，先还原出 Margin.Right = 0 时的中心位置再算绝对右侧 Margin
+                double centerAtZeroMargin = currentCenterX + currentRightMargin;
+                double rightMargin = centerAtZeroMargin - ActualWidth / 2.0;
+                if (Math.Abs(currentRightMargin - rightMargin) < 0.5) return;
+
+                _isCenteringTabCommandBar = true;
+                var m = _sheetTabCommandBar.Margin;
+                _sheetTabCommandBar.Margin = new Thickness(m.Left, m.Top, rightMargin, m.Bottom);
+            }
+            catch
+            {
+                // 不在当前可视树中（如 Sheet 已导航离开）时忽略
+            }
+            finally
+            {
+                _isCenteringTabCommandBar = false;
+            }
+        }
+
+        private void Page_SizeChanged(object sender, SizeChangedEventArgs e)
+        {
+            if (ActualWidth < 1) return;
+
+            CenterSheetTabCommandBar();
+            UpdatePhotoItemLayout();
+        }
+
+        // ===== 文本&文件搜索（规则与全局搜索聊天内容一致，逐条命中消息用气泡展示） =====
+
+        private void Button_Search_Click(object sender, RoutedEventArgs e)
+        {
+            RunSearchNow();
+        }
+
+        private void TextBox_SearchBox_TextChanged(object sender, TextChangedEventArgs e)
+        {
+            if (_suppressSearchTextChanged) return;
+
+            TextBlock_NoSearchResults.Visibility = Visibility.Collapsed;
+            _searchDebounceTimer?.Stop();
+            _searchSeq++;
+            try { _searchCts?.Cancel(); } catch { }
+
+            string keyword = TextBox_SearchBox.Text?.Trim() ?? string.Empty;
+            if (keyword.Length == 0)
+            {
+                Search_ListView.ItemsSource = null;
+                return;
+            }
+
+            EnsureSearchDebounceTimer();
+            _searchDebounceTimer.Start();
+        }
+
+        private void TextBox_SearchBox_KeyDown(object sender, KeyRoutedEventArgs e)
+        {
+            if (e.Key == Windows.System.VirtualKey.Enter)
+            {
+                RunSearchNow();
+                e.Handled = true;
+            }
+        }
+
+        private void EnsureSearchDebounceTimer()
+        {
+            if (_searchDebounceTimer != null) return;
+            _searchDebounceTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(0.5) };
+            _searchDebounceTimer.Tick += (s, ev) =>
+            {
+                _searchDebounceTimer.Stop();
+                string keyword = TextBox_SearchBox.Text?.Trim() ?? string.Empty;
+                if (keyword.Length > 0) _ = RunSearchAsync(keyword);
+            };
+        }
+
+        private void RunSearchNow()
+        {
+            EnsureSearchDebounceTimer();
+            _searchDebounceTimer.Stop();
+            string keyword = TextBox_SearchBox.Text?.Trim() ?? string.Empty;
+            if (keyword.Length == 0)
+            {
+                _searchSeq++;
+                try { _searchCts?.Cancel(); } catch { }
+                Search_ListView.ItemsSource = null;
+                TextBlock_NoSearchResults.Visibility = Visibility.Collapsed;
+                return;
+            }
+            _ = RunSearchAsync(keyword);
+        }
+
+        private async Task RunSearchAsync(string keyword)
+        {
+            keyword = keyword?.Trim() ?? string.Empty;
+            if (keyword.Length == 0 || string.IsNullOrEmpty(_groupId)) return;
+
+            var messagesSnap = _allMessages;
+            var deletedSnap = new HashSet<string>(_locallyDeletedIds, StringComparer.OrdinalIgnoreCase);
+            string groupId = _groupId;
+
+            _searchCts?.Dispose();
+            var cts = new CancellationTokenSource();
+            _searchCts = cts;
+            int seq = ++_searchSeq;
+
+            try
+            {
+                var matched = await Task.Run(() =>
+                {
+                    var list = new List<Class_ChatMessage>();
+                    foreach (var m in messagesSnap)
+                    {
+                        if (m == null || m.IsSpacer || m.IsStaged || m.IsFailedHint) continue;
+                        if (!string.IsNullOrEmpty(m.ToChatGroupId) &&
+                            !string.Equals(m.ToChatGroupId, groupId, StringComparison.OrdinalIgnoreCase))
+                            continue;
+                        if (!LocalChatSearchEngine.IsMessageVisible(m.MessageStatus, m.MessageId, groupId, deletedSnap)) continue;
+                        if (LocalChatSearchEngine.TryMatchTextOrFile(m.MessageType, m.MessageContentJson, keyword, out _, out _))
+                            list.Add(m);
+                    }
+                    // 最新命中的在前（与文件 Tab 的上新下旧一致）
+                    return list.OrderByDescending(m => m.MessageSentUtc)
+                               .ThenByDescending(m => m.MessageId ?? string.Empty, StringComparer.Ordinal)
+                               .ToList();
+                }, cts.Token);
+
+                if (seq != _searchSeq || cts.IsCancellationRequested) return;
+
+                var displayItems = matched.Select(BuildDisplayCopy).ToList();
+                Search_ListView.ItemsSource = displayItems;
+                TextBlock_NoSearchResults.Visibility = displayItems.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+                _ = Dispatcher.RunAsync(CoreDispatcherPriority.Low, () => Search_ListView.SelectedIndex = -1);
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("SearchChatHistoryView RunSearchAsync error: " + ex);
+            }
+        }
+
+        // 构造独立的 Class_ChatMessage 展示副本（绝不改动缓存/聊天页共享的实例字段）
+        private Class_ChatMessage BuildDisplayCopy(Class_ChatMessage src)
+        {
+            var copy = new Class_ChatMessage
+            {
+                MessageId = src.MessageId,
+                MessageSentUtc = src.MessageSentUtc,
+                FromUserId = src.FromUserId,
+                ToChatGroupId = string.IsNullOrEmpty(src.ToChatGroupId) ? _groupId : src.ToChatGroupId,
+                MessageType = src.MessageType,
+                MessageContentJson = src.MessageContentJson,
+                MessageQuoteMessageId = src.MessageQuoteMessageId,
+                MessageStatus = src.MessageStatus,
+                ReadMembers = src.ReadMembers,
+                FromUserNickName = src.FromUserNickName
+            };
+
+            string senderName = src.FromUserId;
+            try { senderName = _senderNameResolver?.Invoke(src.FromUserId, src.FromUserNickName) ?? src.FromUserId; } catch { }
+            copy.IsFromSelf = string.Equals(src.FromUserId, _currentUserId, StringComparison.OrdinalIgnoreCase);
+            if (copy.IsFromSelf && !string.IsNullOrEmpty(_currentUserName))
+                senderName = _currentUserName;
+            copy.SenderName = senderName;
+            copy.ShowAvatar = true;
+            copy.ShowTime = true;
+            // 自己的消息始终显示 DisplayName（不受单聊/群聊影响）；他人按群聊显示
+            copy.ShowSenderName = copy.IsFromSelf || (!_isContactType && copy.ShowAvatar);
+            copy.DisplayTime = FormatBubbleTime(src.MessageSentUtc);
+            if (!string.IsNullOrEmpty(src.FromUserId) && _userImageMap.TryGetValue(src.FromUserId, out var img))
+                copy.SenderImage = img;
+
+            switch (src.MessageType)
+            {
+                case "Text":
+                    copy.DisplayContent = src.MessageContentJson ?? string.Empty;
+                    break;
+                case "DynamicFontSizeText":
+                    try
+                    {
+                        var parts = JsonSerializer.Deserialize<List<Class_DynamicFontSizeText>>(src.MessageContentJson ?? "[]");
+                        copy.DisplayContent = parts != null ? string.Join("\n", parts.Select(p => p.Text)) : (src.MessageContentJson ?? string.Empty);
+                    }
+                    catch { copy.DisplayContent = src.MessageContentJson ?? string.Empty; }
+                    break;
+                case "Photo":
+                    copy.DisplayContent = "[图片]";
+                    break;
+                default:
+                    if (IsFileMessageForTab(src))
+                    {
+                        var entries = CloudFileService.ParseEntries(src.MessageContentJson);
+                        copy.FileEntries = entries ?? new List<Class_FileInMessage>();
+                        var first = copy.FileEntries.FirstOrDefault();
+                        if (first == null)
+                        {
+                            copy.FileId = string.Empty;
+                            copy.FileName = "[文件]";
+                            copy.FileSizeText = string.Empty;
+                            copy.FileTypeText = string.Empty;
+                            copy.FileIcon = CloudFileService.GetFileIcon(string.Empty, string.Empty);
+                        }
+                        else
+                        {
+                            copy.FileId = first.FileId;
+                            copy.FileName = copy.FileEntries.Count > 1 ? $"{first.FileName} 等 {copy.FileEntries.Count} 个文件" : first.FileName;
+                            copy.FileSizeText = CloudFileService.FormatFileSize(first.FileSize);
+                            var ext = CloudFileService.GetExtension(first.FileName, first.FileType);
+                            copy.FileTypeText = string.IsNullOrEmpty(ext) ? string.Empty : "." + ext;
+                            copy.FileIcon = CloudFileService.GetFileIcon(first.FileName, first.FileType);
+                        }
+                        copy.DisplayContent = "[" + (src.MessageType ?? "File") + "]";
+                    }
+                    else
+                    {
+                        copy.DisplayContent = src.MessageContentJson ?? string.Empty;
+                    }
+                    break;
+            }
+
+            copy.ShowQuote = !string.IsNullOrEmpty(src.MessageQuoteMessageId);
+            copy.QuoteDisplayText = copy.ShowQuote ? BuildQuoteDisplayTextForId(src.MessageQuoteMessageId) : string.Empty;
+
+            return copy;
+        }
+
+        private string BuildQuoteDisplayTextForId(string quoteMessageId)
+        {
+            if (string.IsNullOrEmpty(quoteMessageId) || !_messageById.TryGetValue(quoteMessageId, out var target) || target == null)
+                return "原消息不可用";
+
+            string sender = target.FromUserId;
+            try { sender = _senderNameResolver?.Invoke(target.FromUserId, target.FromUserNickName) ?? target.FromUserId; } catch { }
+            if (target.MessageStatus == "recalled" || target.MessageStatus == "deleted")
+                return $"{sender}: [消息已撤回]";
+
+            string preview;
+            switch (target.MessageType)
+            {
+                case "Photo":
+                case "MultiPhotos":
+                    preview = "[图片]";
+                    break;
+                case "File":
+                case "MultiFiles":
+                case "Voice":
+                    preview = "[文件]";
+                    break;
+                case "ChatHistory":
+                    preview = "[消息记录]";
+                    break;
+                case "DynamicFontSizeText":
+                    preview = LocalChatSearchEngine.TryExtractTextBody(target.MessageType, target.MessageContentJson) ?? target.MessageContentJson ?? string.Empty;
+                    break;
+                default:
+                    preview = target.MessageContentJson ?? string.Empty;
+                    break;
+            }
+            return $"{sender}: {NormalizeSingleLineLocal(preview)}";
+        }
+
+        private static string NormalizeSingleLineLocal(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return string.Empty;
+            return text.Replace("\r\n", " ").Replace('\r', ' ').Replace('\n', ' ').Trim();
+        }
+
+        private static string FormatBubbleTime(long utcSeconds)
+        {
+            try
+            {
+                var dt = DateTimeOffset.FromUnixTimeSeconds(utcSeconds).ToLocalTime();
+                var now = DateTimeOffset.Now;
+                if (dt.Date == now.Date) return dt.ToString("HH:mm");
+                if (dt.Date == now.Date.AddDays(-1)) return "昨天 " + dt.ToString("HH:mm");
+                return dt.ToString("MM/dd HH:mm");
+            }
+            catch { return string.Empty; }
+        }
+
+        // ===== 点击跳转定位（复用 ChatContentView 与“引用·定位”相同逻辑） =====
+
+        private void Search_ListView_ItemClick(object sender, ItemClickEventArgs e)
+        {
+            if (e.ClickedItem is Class_ChatMessage msg && !string.IsNullOrEmpty(msg.MessageId))
+            {
+                _ = JumpToMessageAsync(msg.MessageId);
+            }
+
+            _ = Dispatcher.RunAsync(CoreDispatcherPriority.Low, () =>
+            {
+                if (!ReferenceEquals(sender, FilesPanel_ListView)) Search_ListView.SelectedIndex = -1;
+                if (!ReferenceEquals(sender, Search_ListView)) FilesPanel_ListView.SelectedIndex = -1;
+            });
+        }
+
+        private static Class_ChatMessage GetMessageOf(PhotoGridItem item) => item?.MessageInternal;
+
+        private void GridView_Photos_ItemClick(object sender, ItemClickEventArgs e)
+        {
+            string messageId = (e.ClickedItem as PhotoGridItem)?.MessageId
+                ?? (e.ClickedItem as Class_ChatMessage)?.MessageId;
+            if (!string.IsNullOrEmpty(messageId))
+            {
+                _ = JumpToMessageAsync(messageId);
+            }
+            _ = Dispatcher.RunAsync(CoreDispatcherPriority.Low, () => GridView_Photos.SelectedIndex = -1);
+        }
+
+        private void PhotoMenu_Locate_Click(object sender, RoutedEventArgs e)
+        {
+            string messageId = (sender as MenuFlyoutItem)?.Tag as string;
+            if (string.IsNullOrEmpty(messageId) && sender is FrameworkElement fe)
+            {
+                // 兜底：通过 MenuFlyout.Target（ContextFlyout 依附的 Grid）的 DataContext 取消息
+                var flyout = (fe as MenuFlyoutItem)?.Parent as MenuFlyout;
+                if (flyout?.Target is FrameworkElement targetEl)
+                    messageId = (targetEl.DataContext as PhotoGridItem)?.MessageId ?? messageId;
+            }
+            if (!string.IsNullOrEmpty(messageId))
+                _ = JumpToMessageAsync(messageId);
+
+            _ = Dispatcher.RunAsync(CoreDispatcherPriority.Low, () => GridView_Photos.SelectedIndex = -1);
+        }
+
+        private async Task JumpToMessageAsync(string messageId)
+        {
+            if (_isJumping || string.IsNullOrEmpty(messageId) || string.IsNullOrEmpty(_groupId)) return;
+            _isJumping = true;
+            try
+            {
+                var nav = GetNavPage();
+                Task closeTask = this.IsInSheet() ? Sheet.Close() : Task.CompletedTask;
+
+                if (nav != null)
+                    await nav.OpenChatAndLocateMessageAsync(_groupId, messageId);
+
+                await closeTask;
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("SearchChatHistoryView JumpToMessageAsync error: " + ex);
+            }
+            finally
+            {
+                _isJumping = false;
+            }
+        }
+
+        private NavPage GetNavPage()
+        {
+            var rootFrame = Window.Current?.Content as Frame;
+            var mainPage = rootFrame?.Content as MainPage;
+            var mainFrame = mainPage?.FindName("MainFrame") as Frame;
+            return mainFrame?.Content as NavPage;
+        }
     }
 }
