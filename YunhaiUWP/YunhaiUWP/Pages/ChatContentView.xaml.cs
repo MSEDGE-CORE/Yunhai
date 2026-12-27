@@ -1132,94 +1132,142 @@ namespace YunhaiUWP.Pages
         /// </summary>
         internal async Task<Image> EnsurePhotoBubbleImageVisibleAsync(string messageId)
         {
+            if (string.IsNullOrEmpty(messageId)) return null;
             var msg = FindMessageById(messageId);
-            if (msg == null)
-            {
-                // Trace.WriteLine($"[PhotoPreview] [PhotoBubble] EnsureVisible: message not in _messages, id={messageId}");
-                return null;
-            }
+            if (msg == null) return null;
 
             if (msg.PhotoImage == null)
             {
                 try { await LoadPhotoImageAsync(msg); } catch (Exception ex) { /* Trace.WriteLine("[PhotoPreview] [PhotoBubble] LoadPhotoImageAsync ex: " + ex.Message); */ }
             }
-            if (msg.PhotoImage == null)
-            {
-                // Trace.WriteLine($"[PhotoPreview] [PhotoBubble] EnsureVisible: PhotoImage still null, id={messageId}");
-                return null;
-            }
+            if (msg.PhotoImage == null) return null;
 
-            if (!IsElementVisibleChain(ChatContent_ListView))
-            {
-                // Trace.WriteLine($"[PhotoPreview] [PhotoBubble] EnsureVisible: ChatContent_ListView not visible (owner detached/hidden?), id={messageId}");
-                return null;
-            }
+            if (!IsElementVisibleChain(ChatContent_ListView)) return null;
 
+            // 与 SearchChatHistoryView / CombinedChatContentView 一致：无动画 ChangeView 精确落位 + 稳定校验，
+            // 避免反复 ScrollIntoView 被判“已可见”no-op 或不断重启平滑滚动动画。
+            // 这里可见区按亚克力顶栏底栏的实际边界计算，保证目标完整落在两者之间。
             var sv = FindScrollViewer(ChatContent_ListView);
-            if (sv == null || sv.ActualHeight < 10)
+            Windows.Foundation.Point? lastPos = null;
+            for (int attempt = 0; attempt < 40; attempt++)
             {
-                // Trace.WriteLine($"[PhotoPreview] [PhotoBubble] EnsureVisible: ScrollViewer invalid, id={messageId}, svHeight={sv?.ActualHeight ?? 0}");
-                return null;
-            }
+                ChatContent_ListView.UpdateLayout();
+                var container = ChatContent_ListView.ContainerFromItem(msg) as DependencyObject;
+                var image = container != null ? FindPhotoImageInTree(container, msg) : null;
 
-            Windows.Foundation.Point? lastTopLeft = null;
-            bool scrolledThisRound = false;
-            for (int attempt = 0; attempt < 36; attempt++)
-            {
-                var container = ChatContent_ListView.ContainerFromItem(msg) as ListViewItem;
-                if (container == null)
+                double visibleTop = 0, visibleBottom = double.MaxValue;
+                bool hasVisibleBounds = false;
+                if (Grid_TopTitleBar != null && Grid_BottomSendMessageBar != null
+                    && TryGetBoundsInWindow(Grid_TopTitleBar, out _, out double topBarY, out _, out double topBarH)
+                    && TryGetBoundsInWindow(Grid_BottomSendMessageBar, out _, out double bottomBarY, out _, out _))
                 {
-                    ChatContent_ListView.ScrollIntoView(msg, ScrollIntoViewAlignment.Leading);
-                    ChatContent_ListView.UpdateLayout();
-                    lastTopLeft = null;
-                    scrolledThisRound = true;
+                    visibleTop = topBarY + topBarH;
+                    visibleBottom = bottomBarY;
+                    hasVisibleBounds = visibleBottom - visibleTop > 20;
                 }
-                else
-                {
-                    var image = FindPhotoImageInTree(container, msg);
-                    if (image != null && image.Source != null && image.ActualWidth > 2 && image.ActualHeight > 2
-                        && TryGetBoundsInWindow(image, out var ix, out var iy, out var iw, out var ih)
-                        && TryGetBoundsInWindow(sv, out var svx, out var svy, out var svw, out var svh))
-                    {
-                        // 必须完整落在 ListView 的 ScrollViewer 可视范围内，避免部分遮挡导致衔接矩形错误
-                        bool fullyVisible = ix >= svx - 1 && iy >= svy + 1
-                            && ix + iw <= svx + svw + 1 && iy + ih <= svy + svh - 1;
 
-                        if (fullyVisible)
+                double svy = 0, svh = 0;
+                bool hasSvBounds = sv != null && sv.ActualHeight > 10
+                    && TryGetBoundsInWindow(sv, out _, out svy, out _, out svh);
+                if (!hasVisibleBounds && hasSvBounds)
+                {
+                    // 顶栏/底栏坐标不可得时退回设计值：顶栏 86px（Margin -1）、底栏取实际高度
+                    visibleTop = svy + 85;
+                    visibleBottom = svy + svh - (Grid_BottomSendMessageBar?.ActualHeight ?? 0);
+                    hasVisibleBounds = visibleBottom - visibleTop > 20;
+                }
+
+                if (image != null && image.Source != null && image.ActualWidth > 2 && image.ActualHeight > 2
+                    && TryGetBoundsInWindow(image, out double ix, out double iy, out _, out double ih))
+                {
+                    double topBound = hasVisibleBounds ? visibleTop + 2 : 0;
+                    double bottomBound = hasVisibleBounds ? visibleBottom - 2 : double.MaxValue;
+                    double minTop = topBound + 4;
+                    double maxBottom = bottomBound - 8;
+                    // 目标图像本身高于可见区时，不可能完整落入；按与可见区的有效交集判定，
+                    // 避免上下边界互相冲突来回滚动、或顶部被顶栏挡住且已到滚动极限时超时返回 null 变成无动画。
+                    bool tallerThanViewport = hasVisibleBounds && ih > (bottomBound - topBound + 2);
+                    bool fullyVisible;
+                    if (!hasVisibleBounds)
+                    {
+                        fullyVisible = true;
+                    }
+                    else if (tallerThanViewport)
+                    {
+                        double deltaToTop = iy - minTop;
+                        bool aligned = Math.Abs(deltaToTop) <= 8;
+                        bool atScrollLimit = hasSvBounds && Math.Abs(
+                            Math.Max(0, Math.Min(sv.ScrollableHeight, sv.VerticalOffset + deltaToTop)) - sv.VerticalOffset) <= 0.1;
+                        double overlap = Math.Max(0, Math.Min(iy + ih, bottomBound) - Math.Max(iy, topBound));
+                        fullyVisible = (aligned || atScrollLimit)
+                            && overlap >= Math.Min(ih, bottomBound - topBound) * 0.5;
+                    }
+                    else
+                    {
+                        fullyVisible = iy >= topBound - 1 && iy + ih <= bottomBound + 1;
+                    }
+
+                    if (fullyVisible)
+                    {
+                        if (lastPos.HasValue
+                            && Math.Abs(lastPos.Value.X - ix) < 0.5
+                            && Math.Abs(lastPos.Value.Y - iy) < 0.5)
                         {
-                            if (lastTopLeft.HasValue
-                                && Math.Abs(lastTopLeft.Value.X - ix) < 0.5
-                                && Math.Abs(lastTopLeft.Value.Y - iy) < 0.5
-                                && !scrolledThisRound)
-                            {
-                                // Trace.WriteLine($"[PhotoPreview] [PhotoBubble] EnsureVisible ok attempt={attempt}, pos=({ix:F1},{iy:F1}), size={iw:F1}x{ih:F1}, id={messageId}");
-                                return image;
-                            }
-                            lastTopLeft = new Windows.Foundation.Point(ix, iy);
-                            if (!scrolledThisRound)
-                            {
-                                // 等一帧确认不是惯性滚动中间帧
-                                await Task.Delay(25);
-                                continue;
-                            }
-                            scrolledThisRound = false;
+                            return image;
+                        }
+                        lastPos = new Windows.Foundation.Point(ix, iy);
+                        await Task.Delay(40);
+                        continue;
+                    }
+
+                    lastPos = null;
+                    if (hasVisibleBounds && hasSvBounds)
+                    {
+                        double delta = 0;
+                        if (tallerThanViewport)
+                        {
+                            // 无条件把顶部对齐到 minTop：既拉下被顶栏挡住的顶部，也拉上位置偏下导致交集不足的目标，
+                            // 使可见交集最大化；不再尝试把底部拉进视口。
+                            delta = iy - minTop;
                         }
                         else
                         {
-                            lastTopLeft = null;
-                            ChatContent_ListView.ScrollIntoView(msg, ScrollIntoViewAlignment.Leading);
-                            ChatContent_ListView.UpdateLayout();
-                            scrolledThisRound = true;
+                            if (iy < minTop)
+                                delta = iy - minTop;
+                            else if (iy + ih > maxBottom)
+                                delta = (iy + ih) - maxBottom;
+                        }
+
+                        if (Math.Abs(delta) > 0.5)
+                        {
+                            double newOffset = Math.Max(0, Math.Min(sv.ScrollableHeight, sv.VerticalOffset + delta));
+                            if (Math.Abs(newOffset - sv.VerticalOffset) > 0.1)
+                            {
+                                sv.ChangeView(null, newOffset, null, true);
+                            }
+                            else
+                            {
+                                // 已到滚动极限，不再重复发无效 ChangeView，下一帧确认位置稳定后返回
+                                lastPos = new Windows.Foundation.Point(ix, iy);
+                            }
                         }
                     }
                     else
                     {
-                        lastTopLeft = null;
+                        ChatContent_ListView.ScrollIntoView(msg, ScrollIntoViewAlignment.Leading);
                     }
                 }
-                await Task.Delay(30);
+                else
+                {
+                    lastPos = null;
+                    if (container == null)
+                    {
+                        // 虚拟化容器尚未实例化时才用 ScrollIntoView 把它拉出来
+                        ChatContent_ListView.ScrollIntoView(msg);
+                    }
+                }
+                await Task.Delay(40);
             }
-            // Trace.WriteLine($"[PhotoPreview] [PhotoBubble] EnsureVisible timed out after retries, id={messageId}");
             return null;
         }
 

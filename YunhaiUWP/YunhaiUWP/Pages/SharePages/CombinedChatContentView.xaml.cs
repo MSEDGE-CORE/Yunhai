@@ -362,16 +362,42 @@ namespace YunhaiUWP.Pages.SharePages
                 var container = Search_ListView.ContainerFromItem(msg) as DependencyObject;
                 var image = container != null ? FindPhotoImageInTree(container, msg) : null;
 
-                double svx = 0, svy = 0;
+                // 目标区域按窗口坐标限定在 y=52 到窗口 ActualHeight 以内（避开顶部 52px 栏）
+                double visibleTop = 52;
+                double visibleBottom = (Window.Current?.Content as FrameworkElement)?.ActualHeight ?? double.MaxValue;
+                bool hasVisibleBounds = visibleBottom - visibleTop > 20;
                 bool hasSvBounds = sv != null && sv.ActualHeight > 10
-                    && TryGetBoundsInWindow(sv, out svx, out svy, out _, out _);
+                    && TryGetBoundsInWindow(sv, out _, out _, out _, out _);
 
                 if (image != null && image.Source != null && image.ActualWidth > 2 && image.ActualHeight > 2
                     && TryGetBoundsInWindow(image, out double ix, out double iy, out _, out double ih))
                 {
-                    double topBound = hasSvBounds ? svy + 2 : 0;
-                    double bottomBound = hasSvBounds ? svy + sv.ActualHeight - 2 : double.MaxValue;
-                    bool fullyVisible = !hasSvBounds || (iy >= topBound - 1 && iy + ih <= bottomBound + 1);
+                    double topBound = hasVisibleBounds ? visibleTop + 2 : 0;
+                    double bottomBound = hasVisibleBounds ? visibleBottom - 2 : double.MaxValue;
+                    double minTop = topBound + 4;
+                    double maxBottom = bottomBound - 8;
+                    // 目标图像高于窗口可见区时无法完整落入；按与可见区的有效交集判定，
+                    // 避免上下边界互相冲突来回滚动、或顶部被顶栏挡住且已到滚动极限时超时返回 null 变成无动画。
+                    bool tallerThanViewport = hasVisibleBounds && ih > (bottomBound - topBound + 2);
+                    bool fullyVisible;
+                    if (!hasVisibleBounds)
+                    {
+                        fullyVisible = true;
+                    }
+                    else if (tallerThanViewport)
+                    {
+                        double deltaToTop = iy - minTop;
+                        bool aligned = Math.Abs(deltaToTop) <= 8;
+                        bool atScrollLimit = hasSvBounds && Math.Abs(
+                            Math.Max(0, Math.Min(sv.ScrollableHeight, sv.VerticalOffset + deltaToTop)) - sv.VerticalOffset) <= 0.1;
+                        double overlap = Math.Max(0, Math.Min(iy + ih, bottomBound) - Math.Max(iy, topBound));
+                        fullyVisible = (aligned || atScrollLimit)
+                            && overlap >= Math.Min(ih, bottomBound - topBound) * 0.5;
+                    }
+                    else
+                    {
+                        fullyVisible = iy >= topBound - 1 && iy + ih <= bottomBound + 1;
+                    }
 
                     if (fullyVisible)
                     {
@@ -387,14 +413,21 @@ namespace YunhaiUWP.Pages.SharePages
                     }
 
                     lastPos = null;
-                    // 用无动画 ChangeView 精确滚动到可视区，避免反复 ScrollIntoView 被判“已可见”或重启平滑滚动。
-                    if (hasSvBounds)
+                    // 用无动画 ChangeView 精确滚动到 y=52..ActualHeight 可视区，
+                    // 避免反复 ScrollIntoView 被判“已可见”或重启平滑滚动。
+                    if (hasVisibleBounds && hasSvBounds)
                     {
-                        double relY = iy - svy;
-                        double viewportH = sv.ViewportHeight > 10 ? sv.ViewportHeight : sv.ActualHeight;
                         double delta = 0;
-                        if (relY < 4) delta = relY - 4;
-                        else if (relY + ih > viewportH - 8) delta = (relY + ih) - (viewportH - 8);
+                        if (tallerThanViewport)
+                        {
+                            // 无条件把顶部对齐到 minTop，最大化可见交集，避免交集不足时 delta=0 超时变无动画
+                            delta = iy - minTop;
+                        }
+                        else
+                        {
+                            if (iy < minTop) delta = iy - minTop;
+                            else if (iy + ih > maxBottom) delta = (iy + ih) - maxBottom;
+                        }
 
                         if (Math.Abs(delta) > 0.5)
                         {

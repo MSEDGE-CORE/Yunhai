@@ -1070,7 +1070,7 @@ namespace YunhaiUWP.Pages
             PhotoToolbarTranslate.Y = 72;
 
             var storyboard = new Storyboard();
-            AddToolbarTranslateAnimation(storyboard, 72, 0, beginSeconds: 0.3);
+            AddToolbarTranslateAnimation(storyboard, 72, 0, beginSeconds: 0.4);
             _toolbarSlideStoryboard = storyboard;
             storyboard.Begin();
         }

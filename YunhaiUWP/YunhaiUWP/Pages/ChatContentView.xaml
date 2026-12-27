@@ -928,7 +928,8 @@ HorizontalAlignment="Left" Visibility="Collapsed">
                          HorizontalAlignment="Stretch"
                          VerticalAlignment="Stretch"/>
 
-        <Grid Margin="0,-1,0,0"
+        <Grid x:Name="Grid_TopTitleBar"
+              Margin="0,-1,0,0"
               Height="86"
               Background="{ThemeResource SystemControlAltHighAcrylicElementBrush}"
               HorizontalAlignment="Stretch"

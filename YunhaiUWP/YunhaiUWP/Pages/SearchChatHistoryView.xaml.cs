@@ -883,7 +883,25 @@ namespace YunhaiUWP.Pages
                     // 可见区判断按 ScrollViewer 自身视口上下边界即可，不要重复叠加 64px 顶栏偏移（否则首行永远差几像素不达标）。
                     double topBound = hasSvBounds ? svy + 2 : 0;
                     double bottomBound = hasSvBounds ? svy + sv.ActualHeight - 2 : double.MaxValue;
-                    bool fullyVisible = !hasSvBounds || (iy >= topBound - 1 && iy + ih <= bottomBound + 1);
+                    double minTop = topBound + 4;
+                    double maxBottom = bottomBound - 8;
+                    // 目标图像高于可见区时无法完整落入；按与可见区的有效交集判定，
+                    // 避免上下边界互相冲突来回滚动、或顶部被顶栏挡住且已到滚动极限时超时返回 null 变成无动画。
+                    bool tallerThanViewport = hasSvBounds && ih > (bottomBound - topBound + 2);
+                    bool fullyVisible;
+                    if (!hasSvBounds)
+                    {
+                        fullyVisible = true;
+                    }
+                    else if (tallerThanViewport)
+                    {
+                        double overlap = Math.Max(0, Math.Min(iy + ih, bottomBound) - Math.Max(iy, topBound));
+                        fullyVisible = overlap >= Math.Min(ih, bottomBound - topBound) * 0.6;
+                    }
+                    else
+                    {
+                        fullyVisible = iy >= topBound - 1 && iy + ih <= bottomBound + 1;
+                    }
 
                     if (fullyVisible)
                     {
@@ -897,17 +915,20 @@ namespace YunhaiUWP.Pages
 
                     lastPos = null;
                     // 关键修复：不再每 30ms 反复 ScrollIntoView（既会被判定“已可见”而不动，也会不断重启平滑滚动动画）。
-                    // 直接对内部 ScrollViewer 做无动画 ChangeView，把格子精确移到 [72, ViewportHeight-10] 的清晰区。
+                    // 直接对内部 ScrollViewer 做无动画 ChangeView，把格子精确移到可见清晰区。
                     if (hasSvBounds)
                     {
-                        double relY = iy - svy;
-                        double viewportH = sv.ViewportHeight > 10 ? sv.ViewportHeight : sv.ActualHeight;
-                        double minTopRel = 4;
                         double delta = 0;
-                        if (relY < minTopRel)
-                            delta = relY - minTopRel;
-                        else if (relY + ih > viewportH - 8)
-                            delta = (relY + ih) - (viewportH - 8);
+                        if (tallerThanViewport)
+                        {
+                            // 无条件把顶部对齐到 minTop，最大化可见交集，避免交集不足时 delta=0 超时变无动画
+                            delta = iy - minTop;
+                        }
+                        else
+                        {
+                            if (iy < minTop) delta = iy - minTop;
+                            else if (iy + ih > maxBottom) delta = (iy + ih) - maxBottom;
+                        }
 
                         if (Math.Abs(delta) > 0.5)
                         {
