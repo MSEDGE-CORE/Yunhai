@@ -1177,6 +1177,8 @@ namespace YunhaiUWP
             //清除内存前记下当前账号邮箱，供退出后登录页回填服务与邮箱
             var app = Application.Current as App;
             var lastEmail = app?.CurrentUserInfo?.UserEmail ?? string.Empty;
+            var lastUserId = app?.CurrentUserInfo?.UserId ?? string.Empty;
+            MessageToastService.ClearNotified(lastUserId);
             app.CurrentUserInfo = null;
             app.ChatList = null;
             app.ContactInfoList = null;

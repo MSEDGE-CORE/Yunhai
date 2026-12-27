@@ -10,6 +10,7 @@ using System.Runtime.InteropServices.WindowsRuntime;
 using System.Threading.Tasks;
 using Windows.ApplicationModel;
 using Windows.ApplicationModel.Activation;
+using Windows.ApplicationModel.Background;
 using Windows.Globalization.Collation;
 using Windows.Storage;
 using Windows.Storage.Streams;
@@ -20,6 +21,7 @@ using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Media;
 using Windows.UI.Xaml.Media.Imaging;
 using Windows.UI.Xaml.Navigation;
+using Windows.UI.Notifications;
 using YunhaiUWP.Helpers;
 
 namespace YunhaiUWP
@@ -456,6 +458,35 @@ namespace YunhaiUWP
 
         public Frame RootFrame;
 
+        /// <summary>NavPage 前台 1s 消息循环是否活跃；后台任务据此决定是否跳过本轮。</summary>
+        public static volatile bool IsForegroundMessageLoopActive;
+
+        /// <summary>Toast 点击启动参数（冷启动时由 NavPage 构造消费，热启动时由事件分发）。</summary>
+        public static string PendingToastLaunchArguments;
+        public static event Action<string> ToastLaunchRequested;
+
+        private static string _lastToastLaunchArgs;
+        private static long _lastToastLaunchTicks;
+
+        public static void RaiseToastLaunchRequested(string args)
+        {
+            if (string.IsNullOrEmpty(args)) return;
+            MessageToastService.ParseLaunchArguments(args, out var chatId, out var msgId);
+            if (string.IsNullOrEmpty(chatId) || string.IsNullOrEmpty(msgId)) return;
+
+            // ToastNotification.Activated 与 OnActivated 可能同时触发，短时间窗内去重，避免重复定位滚动
+            var now = DateTime.UtcNow.Ticks;
+            if (string.Equals(args, _lastToastLaunchArgs, StringComparison.Ordinal) &&
+                TimeSpan.FromTicks(now - _lastToastLaunchTicks).TotalMilliseconds < 800) return;
+            _lastToastLaunchArgs = args;
+            _lastToastLaunchTicks = now;
+
+            if (ToastLaunchRequested == null)
+                PendingToastLaunchArguments = args;
+            else
+                ToastLaunchRequested?.Invoke(args);
+        }
+
         /// <inheritdoc/>
         protected override void OnLaunched(LaunchActivatedEventArgs e)
         {
@@ -490,7 +521,48 @@ namespace YunhaiUWP
                 Window.Current.Activate();
 
                 GetSettings();
+                RaiseToastLaunchRequested(e.Arguments);
+                _ = BackgroundMessageSyncService.RegisterBackgroundTaskAsync();
             }
+        }
+
+        /// <summary>
+        /// Toast 点击激活入口：UWP 无论应用是否在前台，点击 Toast 均走 ToastNotification 激活，
+        /// 不会进入 OnLaunched，因此必须在此把 launch 参数分发给 NavPage。
+        /// </summary>
+        protected override void OnActivated(IActivatedEventArgs e)
+        {
+            base.OnActivated(e);
+            if (e == null || e.Kind != ActivationKind.ToastNotification) return;
+
+            var toastArgs = e as ToastNotificationActivatedEventArgs;
+            if (Window.Current.Content is not Frame frame)
+            {
+                frame = new Frame();
+                frame.NavigationFailed += OnNavigationFailed;
+                Window.Current.Content = frame;
+            }
+            RootFrame = frame;
+
+            if (RootFrame.Content == null)
+                RootFrame.Navigate(typeof(MainPage), toastArgs?.Argument);
+
+            Window.Current.Activate();
+            GetSettings();
+            RaiseToastLaunchRequested(toastArgs?.Argument);
+        }
+
+        /// <inheritdoc/>
+        protected override void OnBackgroundActivated(BackgroundActivatedEventArgs args)
+        {
+            base.OnBackgroundActivated(args);
+            var deferral = args.TaskInstance.GetDeferral();
+            _ = Task.Run(async () =>
+            {
+                try { await BackgroundMessageSyncService.RunBackgroundRoundAsync().ConfigureAwait(false); }
+                catch (Exception ex) { Debug.WriteLine("OnBackgroundActivated error: " + ex); }
+                finally { deferral.Complete(); }
+            });
         }
 
         private void GetSettings()
@@ -595,7 +667,7 @@ namespace YunhaiUWP
         {
             var deferral = e.SuspendingOperation.GetDeferral();
 
-            // TODO: Save application state and stop any background activity
+            IsForegroundMessageLoopActive = false;
             deferral.Complete();
         }
 

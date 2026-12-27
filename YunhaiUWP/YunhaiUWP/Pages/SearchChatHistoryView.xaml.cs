@@ -715,6 +715,9 @@ namespace YunhaiUWP.Pages
                     preview = "[图片]";
                     break;
                 case "File":
+                    var quotedFileName = LocalChatSearchEngine.TryExtractFileNames("File", target.MessageContentJson)?.FirstOrDefault();
+                    preview = string.IsNullOrWhiteSpace(quotedFileName) ? "[文件]" : $"[文件] {quotedFileName}";
+                    break;
                 case "MultiFiles":
                 case "Voice":
                     preview = "[文件]";

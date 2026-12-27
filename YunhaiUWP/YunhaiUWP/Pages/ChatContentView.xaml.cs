@@ -18,6 +18,7 @@ using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Input;
 using Windows.UI.Xaml.Media.Imaging;
 using Windows.UI.Xaml.Navigation;
+using YunhaiUWP.Helpers;
 
 namespace YunhaiUWP.Pages
 {
@@ -831,6 +832,9 @@ namespace YunhaiUWP.Pages
                             chatItem.UnreadMsgCount = Math.Max(0, chatItem.UnreadMsgCount - succeededIds.Count);
                     });
 
+                    // 页面内已读成功：清除对应消息的系统 Toast
+                    MessageToastService.RemoveToastsForMessages(succeededIds);
+
                     try
                     {
                         var fallback = _messages.Where(m => !m.IsStaged && !m.IsSpacer).ToList();
@@ -1167,6 +1171,9 @@ namespace YunhaiUWP.Pages
                     preview = "[图片]";
                     break;
                 case "File":
+                    var quotedFileName = LocalChatSearchEngine.TryExtractFileNames("File", target.MessageContentJson)?.FirstOrDefault();
+                    preview = string.IsNullOrWhiteSpace(quotedFileName) ? "[文件]" : $"[文件] {quotedFileName}";
+                    break;
                 case "MultiFiles":
                 case "Voice":
                     preview = "[文件]";

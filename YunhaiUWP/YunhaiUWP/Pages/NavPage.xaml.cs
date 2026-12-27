@@ -593,93 +593,14 @@ namespace YunhaiUWP.Pages
             }
         }
 
-        // 会话列表预览只展示第一行：裁掉第一个换行（含 \r \n \r\n）及其后全部内容。
-        private static string TruncateRecentMsgAtNewline(string text)
-        {
-            if (string.IsNullOrEmpty(text)) return text;
-            int idx = text.IndexOfAny(new[] { '\r', '\n' });
-            return idx >= 0 ? text.Substring(0, idx) : text;
-        }
-
+        // 会话列表预览只展示第一行：与前后台 Toast 共用 MessageTextFormatter，保证显示文本完全一致。
         private static string FormatRecentMsg(string messageType, string messageContent, string fromUserId, string toChatGroupType, List<string> toChatGroupMembers, string currentUserId, ObservableCollection<Class_ContactInfo> contactList, string currentUserName, Dictionary<string, string> cachedMyNickName, string toChatGroupId, string fromUserNickName)
         {
-            return TruncateRecentMsgAtNewline(FormatRecentMsgCore(messageType, messageContent, fromUserId, toChatGroupType, toChatGroupMembers, currentUserId, contactList, currentUserName, cachedMyNickName, toChatGroupId, fromUserNickName));
-        }
-
-        private static string FormatRecentMsgCore(string messageType, string messageContent, string fromUserId, string toChatGroupType, List<string> toChatGroupMembers, string currentUserId, ObservableCollection<Class_ContactInfo> contactList, string currentUserName, Dictionary<string, string> cachedMyNickName, string toChatGroupId, string fromUserNickName)
-        {
-            if (string.IsNullOrEmpty(messageContent) && messageType != "Tickle") return "[消息已撤回]";
-            string senderName = null;
-            if (toChatGroupType == "Group" && !string.IsNullOrEmpty(fromUserId))
-            {
-                if (string.Equals(fromUserId, currentUserId, StringComparison.OrdinalIgnoreCase))
-                {
-                    if (toChatGroupId != null && cachedMyNickName != null && cachedMyNickName.TryGetValue(toChatGroupId, out var nick) && !string.IsNullOrEmpty(nick))
-                        senderName = nick;
-                    else
-                        senderName = currentUserName ?? fromUserId;
-                }
-                else
-                {
-                    var contact = contactList?.FirstOrDefault(c => c.ContactId == fromUserId);
-                    if (contact != null)
-                        senderName = !string.IsNullOrEmpty(contact.RemarkForContact) ? contact.RemarkForContact : (!string.IsNullOrEmpty(fromUserNickName) ? fromUserNickName : (contact.ContactName ?? fromUserId));
-                    else if (!string.IsNullOrEmpty(fromUserNickName))
-                        senderName = fromUserNickName;
-                    else if (TryGetCachedUserName(fromUserId, out var cachedUserName))
-                        senderName = cachedUserName;
-                    else
-                        senderName = fromUserId;
-                }
-            }
-            switch (messageType)
-            {
-                case "system": return $"[{messageContent}]";
-                case "Photo": var photoText = "[图片]"; return senderName != null ? $"{senderName}: {photoText}" : photoText;
-                case "File": var fileText = "[文件]"; return senderName != null ? $"{senderName}: {fileText}" : fileText;
-                case "Voice": var voiceText = "[语音]"; return senderName != null ? $"{senderName}: {voiceText}" : voiceText;
-                case "VideoCall": var vcText = "[视频通话]"; return senderName != null ? $"{senderName}: {vcText}" : vcText;
-                case "VoiceCall": var acText = "[语音通话]"; return senderName != null ? $"{senderName}: {acText}" : acText;
-                case "MultiFiles": var mfText = "[多文件]"; return senderName != null ? $"{senderName}: {mfText}" : mfText;
-                case "MultiPhotos": var mpText = "[多图片]"; return senderName != null ? $"{senderName}: {mpText}" : mpText;
-                case "LinkCard": var lcText = "[链接卡片]"; return senderName != null ? $"{senderName}: {lcText}" : lcText;
-                case "Group": var grpText = "[群组消息]"; return senderName != null ? $"{senderName}: {grpText}" : grpText;
-                case "ChatHistory": var histText = "[聊天记录]"; return senderName != null ? $"{senderName}: {histText}" : histText;
-                case "GroupNotice": var noticeText = "[群公告]"; return senderName != null ? $"{senderName}: {noticeText}" : noticeText;
-                case "Tickle":
-                    var tickledName = GetDisplayName(messageContent, contactList);
-                    var isTickleSelf = string.Equals(messageContent, currentUserId, StringComparison.OrdinalIgnoreCase);
-                    if (string.Equals(fromUserId, currentUserId, StringComparison.OrdinalIgnoreCase))
-                    {
-                        return isTickleSelf ? "你拍了拍自己" : $"你拍了拍{tickledName ?? messageContent}";
-                    }
-                    if (isTickleSelf)
-                    {
-                        return $"{senderName ?? GetDisplayName(fromUserId, contactList)}拍了拍你";
-                    }
-                    return $"{senderName ?? GetDisplayName(fromUserId, contactList)}拍了拍{tickledName ?? messageContent}";
-                case "DynamicFontSizeText":
-                    string dynText;
-                    try
-                    {
-                        var parts = System.Text.Json.JsonSerializer.Deserialize<List<Class_DynamicFontSizeText>>(messageContent ?? "[]");
-                        dynText = parts != null ? string.Join("", parts.Select(p => p.Text)) : "[动态字号文本]";
-                    }
-                    catch { dynText = "[动态字号文本]"; }
-                    return senderName != null ? $"{senderName}: {dynText}" : dynText;
-                default:
-                    var text = messageContent ?? "";
-                    return senderName != null ? $"{senderName}: {text}" : text;
-            }
-        }
-
-        private static string GetDisplayName(string userId, ObservableCollection<Class_ContactInfo> contactList)
-        {
-            if (string.IsNullOrEmpty(userId)) return userId;
-            var contact = contactList?.FirstOrDefault(c => c.ContactId == userId);
-            if (contact != null)
-                return !string.IsNullOrEmpty(contact.RemarkForContact) ? contact.RemarkForContact : (contact.ContactName ?? userId);
-            return userId;
+            return MessageTextFormatter.FormatRecentMsg(
+                messageType, messageContent, fromUserId, toChatGroupType, toChatGroupMembers,
+                currentUserId, contactList, currentUserName, cachedMyNickName, toChatGroupId,
+                fromUserNickName,
+                uid => TryGetCachedUserName(uid, out var name) ? name : null);
         }
 
         internal static string FormatRequestTime(long requestUtc, int handledStatus = 0, string direction = "received")
@@ -1611,6 +1532,8 @@ namespace YunhaiUWP.Pages
                         }
                         catch { }
                     }
+                    // 手动标已读：同步清除对应消息 Toast
+                    MessageToastService.RemoveToastsForMessages(unreadMsgs.Select(m => m.MessageId));
                 }
             }
 
@@ -1809,11 +1732,120 @@ namespace YunhaiUWP.Pages
 
             StartMessageReceiveLoop();
 
+            SubscribeToastLaunch();
+
             // 登录完成进入 Nav 后，后台检查更新（自动更新开启时）；有更新则弹 Sheet 进“关于”并直接下载
             _ = AutoCheckForUpdateAsync();
 
             //
             Window.Current.CoreWindow.Dispatcher.AcceleratorKeyActivated += Dispatcher_AcceleratorKeyActivated;
+        }
+
+        protected override void OnNavigatedTo(NavigationEventArgs e)
+        {
+            base.OnNavigatedTo(e);
+            SubscribeToastLaunch();
+        }
+
+        private void SubscribeToastLaunch()
+        {
+            App.ToastLaunchRequested -= OnToastLaunchRequested;
+            App.ToastLaunchRequested += OnToastLaunchRequested;
+            if (string.IsNullOrEmpty(App.PendingToastLaunchArguments)) return;
+
+            var launchArgs = App.PendingToastLaunchArguments;
+            App.PendingToastLaunchArguments = null;
+            if (IsLoaded)
+            {
+                _ = DispatchToastLaunchAsync(launchArgs);
+            }
+            else
+            {
+                void OnLoaded(object sender, RoutedEventArgs e)
+                {
+                    Loaded -= OnLoaded;
+                    _ = DispatchToastLaunchAsync(launchArgs);
+                }
+                Loaded += OnLoaded;
+            }
+        }
+
+        private async void OnToastLaunchRequested(string args) => await DispatchToastLaunchAsync(args);
+
+        private async Task DispatchToastLaunchAsync(string args)
+        {
+            try
+            {
+                // ToastNotification.Activated / OnActivated 回调可能不在 UI 线程，OpenChatAndLocateMessageAsync 需要 UI 线程
+                if (!Dispatcher.HasThreadAccess)
+                {
+                    await Dispatcher.RunAsync(CoreDispatcherPriority.Normal, async () => await DispatchToastLaunchAsync(args));
+                    return;
+                }
+
+                MessageToastService.ParseLaunchArguments(args, out var chatId, out var msgId);
+                if (string.IsNullOrEmpty(chatId) || string.IsNullOrEmpty(msgId)) return;
+
+                // 冷启动时前台缓存可能尚未拉到该消息，等待缓存就绪再定位（最多约 3 秒）
+                for (int i = 0; i < 20; i++)
+                {
+                    await Dispatcher.RunAsync(CoreDispatcherPriority.Low, () => { });
+                    bool ready = false;
+                    lock (_cachedMessagesPerGroup)
+                        if (_cachedMessagesPerGroup.TryGetValue(chatId, out var cache) && cache != null &&
+                            cache.Any(m => string.Equals(m.MessageId, msgId, StringComparison.OrdinalIgnoreCase)))
+                            ready = true;
+                    if (ready) break;
+                    await Task.Delay(150);
+                }
+                await OpenChatAndLocateMessageAsync(chatId, msgId);
+            }
+            catch (Exception ex) { Debug.WriteLine("DispatchToastLaunchAsync error: " + ex); }
+        }
+
+        private static List<MessageToastItem> ToMessageToastItems(IEnumerable<ChatMessageDto> messages)
+        {
+            return (messages ?? Enumerable.Empty<ChatMessageDto>()).Select(m => new MessageToastItem
+            {
+                MessageId = m.MessageId,
+                MessageSentUtc = m.MessageSentUtc,
+                FromUserId = m.FromUserId,
+                ToChatGroupId = m.ToChatGroupId,
+                MessageType = m.MessageType,
+                MessageContent = m.MessageContent,
+                MessageStatus = m.MessageStatus,
+                ReadMembers = m.ReadMembers,
+                ToChatGroupName = m.ToChatGroupName,
+                ToChatGroupType = m.ToChatGroupType,
+                ToChatGroupMembers = m.ToChatGroupMembers,
+                FromUserNickName = m.FromUserNickName
+            }).ToList();
+        }
+
+        private MessageToastContext BuildMessageToastContext()
+        {
+            var app = Application.Current as App;
+            var context = new MessageToastContext
+            {
+                CurrentUserId = app?.CurrentUserInfo?.UserId ?? string.Empty,
+                CurrentUserName = app?.CurrentUserInfo?.UserName ?? string.Empty,
+                Contacts = app?.ContactInfoList?.ToList() ?? new List<Class_ContactInfo>(),
+                MyNickNames = new Dictionary<string, string>(_cachedMyNickName, StringComparer.OrdinalIgnoreCase),
+                CachedUserNames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase),
+                ChatNames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase),
+                DoNotDisturb = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
+            };
+            lock (_userNameCacheLock)
+                foreach (var kv in _nonFriendUserNameCache)
+                    context.CachedUserNames[kv.Key] = kv.Value;
+            if (app?.ChatList != null)
+                foreach (var c in app.ChatList)
+                {
+                    if (string.IsNullOrEmpty(c.ChatId)) continue;
+                    if (!string.IsNullOrEmpty(c.ChatName)) context.ChatNames[c.ChatId] = c.ChatName;
+                    context.DoNotDisturb[c.ChatId] = c.DoNotDisturb;
+                }
+            return context;
         }
 
         private static bool _autoUpdatePrompted;
@@ -2373,6 +2405,7 @@ namespace YunhaiUWP.Pages
 
         protected override void OnNavigatedFrom(NavigationEventArgs e)
         {
+            App.ToastLaunchRequested -= OnToastLaunchRequested;
             _timeRefreshTimer?.Stop();
             StopMessageReceiveLoop();
             base.OnNavigatedFrom(e);
@@ -2455,6 +2488,7 @@ namespace YunhaiUWP.Pages
         {
             try
             {
+                App.IsForegroundMessageLoopActive = true;
 
                 _messageLoopCts?.Cancel();
                 _messageLoopCts = new CancellationTokenSource();
@@ -3026,6 +3060,13 @@ namespace YunhaiUWP.Pages
                                         }
                                     }
 
+                                    // 4.5) 前台实时 Toast：与会话列表共用显示文本和去重，不写后台游标
+                                    try
+                                    {
+                                        await MessageToastService.ShowForMessagesAsync(syncUserId, ToMessageToastItems(messages), BuildMessageToastContext()).ConfigureAwait(false);
+                                    }
+                                    catch (Exception exToast) { Debug.WriteLine("Foreground message toast error: " + exToast); }
+
                                     // 5) 消息缓存、ChatList 均已落盘后，推进并持久化游标（LastServerUtc 仅在新版有效响应时更新）
                                     lock (_syncStateLock)
                                     {
@@ -3063,6 +3104,7 @@ namespace YunhaiUWP.Pages
 
         private void StopMessageReceiveLoop()
         {
+            App.IsForegroundMessageLoopActive = false;
             try
             {
                 _messageLoopCts?.Cancel();
@@ -3512,6 +3554,26 @@ namespace YunhaiUWP.Pages
             ContentOutline.Opacity = 1;
         }
 
+        /// <summary>切换到 ChatContentView 时同步两个列表的选中项：ChatList 选中对应 group，ContactList 取消选中。</summary>
+        private void SelectChatListForGroup(string groupId)
+        {
+            int idx = -1;
+            var chatList = (Application.Current as App)?.ChatList;
+            if (chatList != null && !string.IsNullOrEmpty(groupId))
+            {
+                for (int i = 0; i < chatList.Count; i++)
+                {
+                    if (string.Equals(chatList[i]?.ChatId, groupId, StringComparison.OrdinalIgnoreCase))
+                    {
+                        idx = i;
+                        break;
+                    }
+                }
+            }
+            ChatList_ListView.SelectedIndex = idx;
+            ContactList_ListView.SelectedIndex = -1;
+        }
+
         public void ContentContainerNavigator(Type PageType = null, String str = "")
         {
             //此处实现后台管理。
@@ -3523,6 +3585,9 @@ namespace YunhaiUWP.Pages
             // 窄屏退场动画进行中点击新页面：先停掉退场、移除正在滑出的旧页并复位位移，
             // 后续按“空容器打开新页”重新播 ShowContentStory，避免旧页残留或把新页一起滑走
             CancelContentHideAnimation(removeFrame: true);
+
+            if (PageType == typeof(ChatContentView))
+                SelectChatListForGroup(str);
 
             // 当前显示的已是目标会话时直接返回，避免重复 Clear 重建消息列表和连续滚动导致闪烁
             if (PageType == typeof(ChatContentView) &&
@@ -3983,6 +4048,8 @@ namespace YunhaiUWP.Pages
         public async Task OpenChatAndLocateMessageAsync(string groupId, string messageId)
         {
             if (string.IsNullOrEmpty(groupId) || string.IsNullOrEmpty(messageId)) return;
+
+            SelectChatListForGroup(groupId);
 
             var currentFrame = ContentContainer.Children.Count > 0 ? ContentContainer.Children[0] as Frame : null;
             var currentChat = currentFrame?.Content as ChatContentView;
