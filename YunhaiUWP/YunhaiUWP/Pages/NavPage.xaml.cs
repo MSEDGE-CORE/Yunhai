@@ -67,18 +67,67 @@ namespace YunhaiUWP.Pages
     {
         public bool IsPhotoPreviewOpen => PhotoPreviewLayer != null && PhotoPreviewLayer.IsOpen;
 
-        public Task ShowPhotoPreviewAsync(ChatContentView owner, IReadOnlyList<Class_ChatMessage> messages, int startIndex)
+        /// <summary>分栏视图开启且窗口足够宽时才启用左右分栏；关闭时始终按窄屏单栏布局。</summary>
+        private bool IsSplitViewActive => GeneralSettings.SplitViewEnabled && ActualWidth >= 700;
+
+        /// <summary>设置页切换分栏开关后立即刷新当前布局；由分栏切到单栏时播放窄屏内容入场动画。</summary>
+        public void RefreshSplitViewLayout(bool animate = false)
         {
-            return PhotoPreviewLayer != null
-                ? PhotoPreviewLayer.OpenAsync(owner, messages, startIndex)
-                : Task.CompletedTask;
+            bool wasSplit = IsSplitViewActive;
+            Page_SizeChanged(null, null);
+
+            if (animate && wasSplit && !IsSplitViewActive &&
+                ContentContainer.Children.Count > 0 &&
+                !_isContentShowAnimating && !_isContentHideAnimating)
+            {
+                StartContentShowAnimation();
+            }
         }
 
-        public Task ShowSinglePhotoPreviewAsync(ImageSource source, string imageBase64 = null, FrameworkElement animationSource = null)
+        public async Task ShowPhotoPreviewAsync(ChatContentView owner, IReadOnlyList<Class_ChatMessage> messages, int startIndex)
         {
-            return PhotoPreviewLayer != null
-                ? PhotoPreviewLayer.OpenSingleImageAsync(source, imageBase64, animationSource)
-                : Task.CompletedTask;
+            if (messages == null || messages.Count == 0) return;
+
+            int mode = GeneralSettings.DefaultOpenPhoto;
+            if (mode == 1) // 新窗口
+            {
+                var args = await PhotoLaunchHelper.BuildWindowArgsAsync(messages, startIndex);
+                if (args.Items.Count > 0)
+                {
+                    await PhotoWindowPage.OpenAsync(args);
+                    return;
+                }
+            }
+            else if (mode == 2) // 系统默认应用
+            {
+                if (await PhotoLaunchHelper.LaunchSystemViewerAsync(messages, startIndex)) return;
+            }
+
+            if (PhotoPreviewLayer != null)
+                await PhotoPreviewLayer.OpenAsync(owner, messages, startIndex);
+        }
+
+        public async Task ShowSinglePhotoPreviewAsync(ImageSource source, string imageBase64 = null, FrameworkElement animationSource = null)
+        {
+            if (source == null) return;
+
+            int mode = GeneralSettings.DefaultOpenPhoto;
+            if (mode == 1) // 新窗口
+            {
+                var args = await PhotoLaunchHelper.BuildSingleImageWindowArgsAsync(source, imageBase64);
+                if (args.Items.Count > 0)
+                {
+                    await PhotoWindowPage.OpenAsync(args);
+                    return;
+                }
+            }
+            else if (mode == 2) // 系统默认应用
+            {
+                if (await PhotoLaunchHelper.LaunchSystemViewerForSingleImageAsync(imageBase64)) return;
+            }
+
+            if (PhotoPreviewLayer != null)
+                await PhotoPreviewLayer.OpenSingleImageAsync(source, imageBase64, animationSource);
         }
 
         public Task ClosePhotoPreviewAsync(bool animated = true)
@@ -3188,7 +3237,7 @@ namespace YunhaiUWP.Pages
 
         private void RefreshNavMainListGridVisibility()
         {
-            if (ActualWidth >= 700)
+            if (IsSplitViewActive)
             {
                 NavMainListGrid.Visibility = Visibility.Visible;
             }
@@ -3466,7 +3515,7 @@ namespace YunhaiUWP.Pages
 
         private void Page_SizeChanged(object sender, SizeChangedEventArgs e)
         {
-            if (ActualWidth >= 700) // Wide Split
+            if (IsSplitViewActive) // Wide Split
             {
                 // 窗口拉宽进入分栏时取消未播完的窄屏 Show/Hide 动画，保留当前页面并复位位移
                 CancelContentHideAnimation(removeFrame: false);
@@ -3651,7 +3700,7 @@ namespace YunhaiUWP.Pages
                 if (cv != null) cv.SetActive(false);
             }
 
-            if (ContentContainer.Children.Count == 0 && ActualWidth < 700)
+            if (ContentContainer.Children.Count == 0 && !IsSplitViewActive)
             {
                 StartContentShowAnimation();
             }
@@ -4164,7 +4213,7 @@ namespace YunhaiUWP.Pages
                     // 返回 1 才关闭聊天页；返回 0 表示已由内部（如 SideView）消费本次返回
                     if (chatView.TryGoBack() == 1)
                     {
-                        if (ActualWidth < 700)
+                        if (!IsSplitViewActive)
                         {
                             StartContentHideAnimation(currentContent);
                             return;
@@ -4178,7 +4227,7 @@ namespace YunhaiUWP.Pages
                 }
                 else
                 {
-                    if (ActualWidth < 700)
+                    if (!IsSplitViewActive)
                     {
                         StartContentHideAnimation(currentContent);
                         return;

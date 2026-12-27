@@ -60,7 +60,7 @@
     <Grid HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Margin="0,0,0,0">
         <Grid Opacity="0.1" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="{ThemeResource SolidBackgroundFillColorSecondaryBrush}"/>
 
-        <Grid Name="NavMainListGrid" MaxWidth="1000" HorizontalAlignment="Left" VerticalAlignment="Stretch">
+        <Grid Name="NavMainListGrid" HorizontalAlignment="Left" VerticalAlignment="Stretch">
             <Grid.RenderTransform>
                 <TranslateTransform x:Name="NavMainListGridTranslate" X="0" Y="0"/>
             </Grid.RenderTransform>

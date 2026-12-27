@@ -15,65 +15,16 @@
             <StackPanel Margin="20,12,20,12">
 
                 <Grid Margin="0,2">
-                    <controls:SettingsCard  Margin="0,0" FontFamily="HarmonyOS Sans SC"  IsClickEnabled="False" Header="通知" HeaderIcon="{ui:FontIcon Glyph=&#xE90C;}"  />
-                    <ToggleSwitch FontFamily="HarmonyOS Sans SC" Name="Switch_SplitView" Toggled="Switch_SplitView_Toggled" IsOn="True" Margin="0,0,-52,0" VerticalAlignment = "Center" HorizontalAlignment = "Right" />
+                    <controls:SettingsCard  Margin="0,0" FontFamily="HarmonyOS Sans SC"  IsClickEnabled="False" Header="通知" HeaderIcon="{ui:FontIcon Glyph=&#xE8BD;}"  />
+                    <ToggleSwitch FontFamily="HarmonyOS Sans SC" Name="Switch_MainNotification" Toggled="Switch_MainNotification_Toggled" IsOn="True" Margin="0,0,-60,0" VerticalAlignment = "Center" HorizontalAlignment = "Right" />
 
                 </Grid>
-                <Grid Height="8"/>
-                <TextBlock FontFamily="HarmonyOS Sans SC" Margin="4,2" Text="聊天页输入框 控制"  FontWeight="Bold"/>
-                <Grid Margin="0,2" >
-                    <controls:SettingsCard  FontFamily="HarmonyOS Sans SC"  IsClickEnabled="False" Header="Enter"   />
-                    <ComboBox FontFamily="HarmonyOS Sans SC"  Name = "ComboBox_Enter" SelectedIndex="1" SelectionChanged="ComboBox_Enter_SelectionChanged" Width="150" Margin="0,0,26,0" VerticalAlignment = "Center" HorizontalAlignment = "Right" >
-                        <x:String>换行</x:String>
-                        <x:String>发送</x:String>
-                        <!--默认-->
-                        <x:String>暂存发送</x:String>
-                    </ComboBox>
-                </Grid>
-                <Grid Margin="0,2" >
-                    <controls:SettingsCard  FontFamily="HarmonyOS Sans SC"  IsClickEnabled="False" Header="Shift + Enter"  />
-                    <ComboBox FontFamily="HarmonyOS Sans SC"  Name = "ComboBox_Shift_Enter" SelectedIndex="0"  SelectionChanged="ComboBox_Shift_Enter_SelectionChanged" Width="150" Margin="0,0,26,0" VerticalAlignment = "Center" HorizontalAlignment = "Right" >
-                        <x:String>换行</x:String>
-                        <!--默认-->
-                        <x:String>发送</x:String>
-                        <x:String>暂存发送</x:String>
-                    </ComboBox>
-                </Grid>
-                <Grid Margin="0,2" >
-                    <controls:SettingsCard   FontFamily="HarmonyOS Sans SC"  IsClickEnabled="False" Header="Enter"   />
-                    <ComboBox FontFamily="HarmonyOS Sans SC"  Name = "ComboBox_Control_Enter" SelectedIndex="2"  SelectionChanged="ComboBox_Control_Enter_SelectionChanged" Width="150" Margin="0,0,26,0" VerticalAlignment = "Center" HorizontalAlignment = "Right" >
-                        <x:String>换行</x:String>
-                        <x:String>发送</x:String>
-                        <x:String>暂存发送</x:String>
-                        <!--默认-->
-                    </ComboBox>
-                </Grid>
-                <Grid Height="8"/>
-                <TextBlock FontFamily="HarmonyOS Sans SC" Margin="4,2" Text="图片预览"  FontWeight="Bold"/>
-                <Grid Margin="0,2" >
-                    <controls:SettingsCard   FontFamily="HarmonyOS Sans SC"  IsClickEnabled="False" Header="默认预览方式"  HeaderIcon="{ui:FontIcon Glyph=&#xE7C5;}"  />
-                    <ComboBox FontFamily="HarmonyOS Sans SC"  Name = "ComboBox_DefaultOpenPhoto" SelectedIndex="0"  SelectionChanged="ComboBox_DefaultOpenPhoto_SelectionChanged" Width="150" Margin="0,0,26,0" VerticalAlignment = "Center" HorizontalAlignment = "Right" >
-                        <x:String>主窗口</x:String>
-                        <x:String>新窗口</x:String>
-                        <x:String>系统</x:String>
-                    </ComboBox>
-                </Grid>
-                <Grid Margin="0,2" >
-                    <controls:SettingsCard IsClickEnabled="False" VerticalAlignment="Stretch" VerticalContentAlignment="Stretch" HorizontalAlignment="Stretch" />
+                <Grid Name="Grid_BackgroundNotification" Margin="0,2">
+                    <controls:SettingsCard  Margin="0,0" FontFamily="HarmonyOS Sans SC"  IsClickEnabled="False" Header="后台通知" HeaderIcon="{ui:FontIcon Glyph=&#xE89B;}"  />
+                <ToggleSwitch FontFamily="HarmonyOS Sans SC" Name="Switch_BackgroundNotification" Toggled="Switch_BackgroundNotification_Toggled" IsOn="True" Margin="0,0,-60,0" VerticalAlignment = "Center" HorizontalAlignment = "Right" />
 
-                    <controls:SettingsCard FontFamily="HarmonyOS Sans SC" Background="Transparent" BorderBrush="Transparent" IsClickEnabled="False" VerticalAlignment="Top"  Header="退出预览 控制"  HeaderIcon="{ui:FontIcon Glyph=&#xE944;}">
-
-                    </controls:SettingsCard>
-
-                    <FontIcon Visibility="Collapsed" FontFamily="Segoe Fluent Icons" Glyph="&#xE011;" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,28,30,0" FontSize="12" />
-
-                    <StackPanel Orientation="Vertical" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,16,-20,16">
-                        <CheckBox Content="Escape" IsChecked="True" Margin="0,0,10,0" IsEnabled="False" />
-                        <CheckBox Content="Space" IsChecked="True" Margin="0,0,6,0"  />
-                        <CheckBox Content="下滑"  IsChecked="True" />
-                        <CheckBox Content="单击" IsChecked="True" />
-                    </StackPanel>
                 </Grid>
+                
                 <Grid Height="8"/>
 
             </StackPanel>

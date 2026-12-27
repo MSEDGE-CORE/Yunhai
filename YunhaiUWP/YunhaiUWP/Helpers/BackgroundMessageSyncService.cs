@@ -31,7 +31,8 @@ namespace YunhaiUWP.Helpers
 
         public static async Task RegisterBackgroundTaskAsync()
         {
-            if (!MessageToastService.BackgroundMessageEnabled)
+            if (!MessageToastService.BackgroundMessageEnabled ||
+                !MessageToastService.ForegroundBackgroundMessageNotificationEnabled)
             {
                 UnregisterBackgroundTask();
                 return;

@@ -41,6 +41,13 @@ namespace YunhaiUWP.Controls
         public bool CanSwipe { get; set; }
     }
 
+    /// <summary>Raised during a fit-size vertical drag to ask whether downward dismissal is enabled.</summary>
+    public sealed class PhotoDismissQueryEventArgs : EventArgs
+    {
+        /// <summary>Set by the owner to false to keep the photo pinned at Y=0 during a downward drag.</summary>
+        public bool CanDismiss { get; set; } = true;
+    }
+
     /// <summary>Raised when a downward swipe at fit size wants to return to the gallery.</summary>
     public sealed class PhotoDismissEventArgs : EventArgs
     {
@@ -83,6 +90,7 @@ namespace YunhaiUWP.Controls
         private double _gestureTotalY;
         private double _dismissRawOffsetY;
         private double _dismissOffsetY;
+        private bool _dismissSwipeAllowed = true;
         private bool _dismissHandled;
         private bool _dismissAccepted;
 
@@ -140,6 +148,9 @@ namespace YunhaiUWP.Controls
 
         /// <summary>Raised during a fit-size horizontal drag to query whether an adjacent photo exists.</summary>
         public event EventHandler<PhotoSwipeQueryEventArgs> SwipeAvailabilityRequested;
+
+        /// <summary>Raised during a fit-size vertical drag to query whether downward dismissal is enabled.</summary>
+        public event EventHandler<PhotoDismissQueryEventArgs> DismissAvailabilityRequested;
 
         /// <summary>Raised at the end of a downward fit-size swipe; set Accepted when leaving the viewer.</summary>
         public event EventHandler<PhotoDismissEventArgs> DismissRequested;
@@ -839,6 +850,12 @@ namespace YunhaiUWP.Controls
 
         private void EvaluateDismiss(double velocityY)
         {
+            if (!_dismissSwipeAllowed)
+            {
+                _dismissRawOffsetY = 0;
+                _dismissOffsetY = 0;
+                return;
+            }
             _dismissHandled = true;
             _dismissAccepted = false;
             if (_dismissRawOffsetY <= 0.5)
@@ -1002,6 +1019,7 @@ namespace YunhaiUWP.Controls
             _gestureTotalY = 0;
             _dismissRawOffsetY = 0;
             _dismissOffsetY = 0;
+            _dismissSwipeAllowed = true;
             _dismissHandled = false;
             _dismissAccepted = false;
             if (_snapBackStoryboard != null)
@@ -1176,8 +1194,9 @@ namespace YunhaiUWP.Controls
                 }
                 else
                 {
-                    _dismissRawOffsetY = _gestureTotalY;
-                    _dismissOffsetY = _dismissRawOffsetY > 0
+                    _dismissSwipeAllowed = CanDismissSwipe();
+                    _dismissRawOffsetY = _dismissSwipeAllowed ? _gestureTotalY : 0;
+                    _dismissOffsetY = _dismissSwipeAllowed && _dismissRawOffsetY > 0
                         ? ApplySwipeResistance(_dismissRawOffsetY, 0.2)
                         : 0;
                     UpdateTransforms();
@@ -1200,15 +1219,31 @@ namespace YunhaiUWP.Controls
             {
                 if (Math.Abs(translation.Y) > 0.0001)
                 {
-                    // 下滑同样带 0.2 的阻尼衰减位移，松手未达到关闭阈值时回弹。
-                    _dismissRawOffsetY += translation.Y;
-                    _dismissOffsetY = _dismissRawOffsetY > 0
-                        ? ApplySwipeResistance(_dismissRawOffsetY, 0.2)
-                        : 0;
+                    // 下滑退出被禁用时，图片保持固定在 Y=0，不跟随手指下拉。
+                    if (_dismissSwipeAllowed)
+                    {
+                        // 下滑同样带 0.2 的阻尼衰减位移，松手未达到关闭阈值时回弹。
+                        _dismissRawOffsetY += translation.Y;
+                        _dismissOffsetY = _dismissRawOffsetY > 0
+                            ? ApplySwipeResistance(_dismissRawOffsetY, 0.2)
+                            : 0;
+                    }
+                    else
+                    {
+                        _dismissRawOffsetY = 0;
+                        _dismissOffsetY = 0;
+                    }
                     UpdateTransforms();
                 }
             }
             e.Handled = true;
+        }
+
+        private bool CanDismissSwipe()
+        {
+            var args = new PhotoDismissQueryEventArgs();
+            DismissAvailabilityRequested?.Invoke(this, args);
+            return args.CanDismiss;
         }
     }
 }

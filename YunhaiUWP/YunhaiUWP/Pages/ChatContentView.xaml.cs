@@ -2145,21 +2145,37 @@ namespace YunhaiUWP.Pages
                 var ShiftDown = Window.Current.CoreWindow.GetKeyState(Windows.System.VirtualKey.Shift).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
                 if (ControlDown)
                 {
-                    // Ctrl+Enter：暂存发送（把当前输入框内容放入暂存区）
                     e.Handled = true;
-                    StageInputText();
+                    ApplyInputKeyAction(GeneralSettings.ControlEnterAction);
                 }
-                else if(ShiftDown)
+                else if (ShiftDown)
                 {
                     e.Handled = true;
-                    TextBox_InputMessage.Text += "\n";
-                    TextBox_InputMessage.Select(TextBox_InputMessage.Text.Length, 0);
+                    ApplyInputKeyAction(GeneralSettings.ShiftEnterAction);
                 }
                 else
                 {
                     e.Handled = true;
-                    _ = FlushAndSendAsync();
+                    ApplyInputKeyAction(GeneralSettings.EnterAction);
                 }
+            }
+        }
+
+        // 0 = 换行，1 = 发送，2 = 暂存发送
+        private void ApplyInputKeyAction(int action)
+        {
+            switch (action)
+            {
+                case 0:
+                    TextBox_InputMessage.Text += "\n";
+                    TextBox_InputMessage.Select(TextBox_InputMessage.Text.Length, 0);
+                    break;
+                case 1:
+                    _ = FlushAndSendAsync();
+                    break;
+                case 2:
+                    StageInputText();
+                    break;
             }
         }
 

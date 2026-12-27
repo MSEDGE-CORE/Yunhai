@@ -19,7 +19,6 @@ using Windows.UI.ViewManagement;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Controls.Primitives;
-using Windows.UI.Xaml.Media.Animation;
 using Windows.UI.Xaml.Media.Imaging;
 using Windows.UI.Xaml.Media;
 using Windows.UI.Xaml.Navigation;
@@ -323,7 +322,6 @@ namespace YunhaiUWP.Pages
             if (MenuButton_OpenInNewWindow != null)
                 MenuButton_OpenInNewWindow.Visibility = Visibility.Collapsed;
             UpdateToolbarActions();
-            StartToolbarSlideIn();
         }
 
         private bool _nativeFlipButtonsHidden;
@@ -398,7 +396,6 @@ namespace YunhaiUWP.Pages
 
         private void PhotoWindowPage_Unloaded(object sender, RoutedEventArgs e)
         {
-            _toolbarSlideStoryboard?.Stop();
             this.ActualThemeChanged -= PhotoWindowPage_ActualThemeChanged;
             PhotoFlipView.LayoutUpdated -= PhotoFlipView_LayoutUpdated;
             try
@@ -422,6 +419,7 @@ namespace YunhaiUWP.Pages
                 case VirtualKey.Space:
                     // 工具栏按钮聚焦时把空格留给按钮本身，避免误关窗口。
                     if (FocusManager.GetFocusedElement() is ButtonBase) break;
+                    if (!GeneralSettings.ExitOnSpace) break;
                     CloseWindow();
                     args.Handled = true;
                     break;
@@ -477,9 +475,25 @@ namespace YunhaiUWP.Pages
             }
         }
 
+        private void PhotoView_DismissAvailabilityRequested(object sender, PhotoDismissQueryEventArgs e)
+        {
+            e.CanDismiss = GeneralSettings.ExitOnSwipeDown;
+        }
+
         private void PhotoView_DismissRequested(object sender, PhotoDismissEventArgs e)
         {
+            if (!GeneralSettings.ExitOnSwipeDown)
+            {
+                e.Accepted = false;
+                return;
+            }
             e.Accepted = true;
+            CloseWindow();
+        }
+
+        private void PhotoView_SingleTapped(object sender, EventArgs e)
+        {
+            if (!GeneralSettings.ExitOnTap) return;
             CloseWindow();
         }
 
@@ -580,46 +594,6 @@ namespace YunhaiUWP.Pages
         // ------------------------------------------------------------------
         // Toolbar
         // ------------------------------------------------------------------
-
-        private Storyboard? _toolbarSlideStoryboard;
-
-        private void StartToolbarSlideIn()
-        {
-            if (PhotoToolbarTranslate == null) return;
-            try
-            {
-                _toolbarSlideStoryboard?.Stop();
-                PhotoToolbarTranslate.Y = 72;
-
-                var animation = new DoubleAnimationUsingKeyFrames
-                {
-                    Duration = new Duration(TimeSpan.FromSeconds(0.5)),
-                    EnableDependentAnimation = true
-                };
-                animation.KeyFrames.Add(new EasingDoubleKeyFrame
-                {
-                    KeyTime = KeyTime.FromTimeSpan(TimeSpan.Zero),
-                    Value = 72
-                });
-                animation.KeyFrames.Add(new EasingDoubleKeyFrame
-                {
-                    KeyTime = KeyTime.FromTimeSpan(TimeSpan.FromSeconds(0.5)),
-                    Value = 0,
-                    EasingFunction = new PowerEase { EasingMode = EasingMode.EaseOut, Power = 6 }
-                });
-
-                var storyboard = new Storyboard();
-                storyboard.Children.Add(animation);
-                Storyboard.SetTarget(animation, PhotoToolbarTranslate);
-                Storyboard.SetTargetProperty(animation, "Y");
-                _toolbarSlideStoryboard = storyboard;
-                storyboard.Begin();
-            }
-            catch
-            {
-                PhotoToolbarTranslate.Y = 0;
-            }
-        }
 
         private void UpdateToolbarActions()
         {

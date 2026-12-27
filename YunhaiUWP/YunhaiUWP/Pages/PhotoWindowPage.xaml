@@ -25,7 +25,10 @@
                     <controls:PhotoView Source="{x:Bind Source, Mode=OneWay}"
                                         SwipeAvailabilityRequested="PhotoView_SwipeAvailabilityRequested"
                                         SwipeRequested="PhotoView_SwipeRequested"
+                                        DismissAvailabilityRequested="PhotoView_DismissAvailabilityRequested"
                                         DismissRequested="PhotoView_DismissRequested"
+                                        IsTapToDismissEnabled="True"
+                                        SingleTapped="PhotoView_SingleTapped"
                                         HorizontalAlignment="Stretch"
                                         VerticalAlignment="Stretch" />
                 </DataTemplate>
@@ -33,10 +36,6 @@
         </FlipView>
 
         <Grid Name="Grid_PhotoToolbar" HorizontalAlignment="Stretch" VerticalAlignment="Bottom"  CornerRadius="8" Margin="0,0,0,16">
-            <Grid.RenderTransform>
-                <TranslateTransform x:Name="PhotoToolbarTranslate" Y="0" />
-            </Grid.RenderTransform>
-
             <StackPanel HorizontalAlignment="Center" Orientation="Horizontal">
                 <Grid  VerticalAlignment="Bottom" Background="{ThemeResource SystemControlAltHighAcrylicElementBrush}" CornerRadius="8" Margin="0,0,8,0">
                     <Button IsEnabled="False" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" CornerRadius="8" Background="Transparent"/>

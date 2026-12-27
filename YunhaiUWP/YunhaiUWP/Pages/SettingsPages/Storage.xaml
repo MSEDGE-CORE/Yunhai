@@ -11,6 +11,36 @@
     xmlns:ui="using:CommunityToolkit.WinUI">
 
     <Grid>
+        <ScrollViewer CanContentRenderOutsideBounds="True" Padding="0,52,0,0" HorizontalAlignment="Stretch" VerticalScrollBarVisibility="Hidden" HorizontalScrollMode="Disabled" ZoomMode="Disabled">
+            <StackPanel Margin="20,12,20,12">
 
+                <Grid Margin="0,2">
+                    <controls:SettingsCard Name="Card_TotalSize" Margin="0,0" FontFamily="HarmonyOS Sans SC"  IsClickEnabled="False" Header="空间占用" HeaderIcon="{ui:FontIcon Glyph=&#xEDA2;}"  Description=" " />
+
+                </Grid>
+                <Grid Margin="0,2">
+                    <controls:SettingsCard Name="Card_TempSize" Margin="0,0" FontFamily="HarmonyOS Sans SC"  IsClickEnabled="False" Header="临时文件" HeaderIcon="{ui:FontIcon Glyph=&#xE8A5;}" Description=" "/>
+                    <Button Name="Button_ClearTemp" Click="Button_ClearTemp_Click" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,26,0" FontFamily="HarmonyOS Sans SC" Content="清理"/>
+                </Grid>
+                <Grid Margin="0,2">
+                    <controls:SettingsCard Name="Card_DownloadsSize" Margin="0,0" FontFamily="HarmonyOS Sans SC"  IsClickEnabled="False" Header="下载的图片和文件" HeaderIcon="{ui:FontIcon Glyph=&#xE8B7;}" Description=" "/>
+                    <Button Name="Button_ManageDownloads" Click="Button_ManageDownloads_Click" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,26,0" FontFamily="HarmonyOS Sans SC" Content="管理"/>
+                </Grid>
+                <Grid Margin="0,2">
+                    <controls:SettingsCard Name="Card_ChatContentSize" Margin="0,0" FontFamily="HarmonyOS Sans SC"  IsClickEnabled="False" Header="聊天内容" HeaderIcon="{ui:FontIcon Glyph=&#xE8BD;}" Description=" "/>
+                </Grid>
+                <Grid Margin="0,2">
+                    <controls:SettingsCard Name="Card_OtherUsersSize" Margin="0,0" FontFamily="HarmonyOS Sans SC"  IsClickEnabled="False" Header="其他用户的数据" HeaderIcon="{ui:FontIcon Glyph=&#xE77B;}" Description=" "/>
+                    <Button Name="Button_ManageOtherUsers" Click="Button_ManageOtherUsers_Click" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,26,0" FontFamily="HarmonyOS Sans SC" Content="管理"/><!--切换页面，slidefromright-->
+                </Grid>
+                <Grid Height="8"/>
+                <Grid Margin="0,2">
+                    <controls:SettingsCard  Margin="0,0" FontFamily="HarmonyOS Sans SC"  IsClickEnabled="False" Header="重置应用环境" HeaderIcon="{ui:FontIcon Glyph=&#xE777;}" Description="删除应用的所有存储"/>
+                    <Button Name="Button_Reset" Click="Button_Reset_Click" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,26,0" FontFamily="HarmonyOS Sans SC" Content="重置"/>
+                </Grid>
+                <Grid Height="8"/>
+
+            </StackPanel>
+        </ScrollViewer>
     </Grid>
 </Page>

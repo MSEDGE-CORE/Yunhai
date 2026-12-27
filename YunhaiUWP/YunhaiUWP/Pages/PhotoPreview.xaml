@@ -31,6 +31,7 @@
                                             SingleTapped="PhotoView_SingleTapped"
                                             SwipeAvailabilityRequested="PhotoView_SwipeAvailabilityRequested"
                                             SwipeRequested="PhotoView_SwipeRequested"
+                                            DismissAvailabilityRequested="PhotoView_DismissAvailabilityRequested"
                                             DismissRequested="PhotoView_DismissRequested"
                                             HorizontalAlignment="Stretch"
                                             VerticalAlignment="Stretch" />

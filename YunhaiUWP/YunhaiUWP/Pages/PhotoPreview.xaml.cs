@@ -339,7 +339,8 @@ namespace YunhaiUWP.Pages
             _isOpen = false;
             SetSystemBackButtonVisibility(false);
             UpdateNavigationButtons();
-            Grid_PhotoStage.Visibility = Visibility.Collapsed;
+            // 延迟折叠舞台，等待返回 ConnectedAnimation 启动后再隐藏；generation 校验避免延迟期间重新打开被误折叠。
+            _ = CollapsePhotoStageAfterDelayAsync(generation);
             Grid_PhotoBackground.Opacity = 0;
 
             Task toolbarSlideTask = Task.CompletedTask;
@@ -411,6 +412,13 @@ namespace YunhaiUWP.Pages
             _ownerView = null;
             _isClosing = false;
             UpdateToolbarActions();
+        }
+
+        private async Task CollapsePhotoStageAfterDelayAsync(int generation)
+        {
+            await Task.Delay(100);
+            if (generation != _openGeneration) return;
+            Grid_PhotoStage.Visibility = Visibility.Collapsed;
         }
 
         private static void SetSystemBackButtonVisibility(bool visible)
@@ -666,9 +674,14 @@ namespace YunhaiUWP.Pages
             e.Accepted = _currentIndex != before;
         }
 
+        private void PhotoView_DismissAvailabilityRequested(object sender, PhotoDismissQueryEventArgs e)
+        {
+            e.CanDismiss = GeneralSettings.ExitOnSwipeDown;
+        }
+
         private void PhotoView_DismissRequested(object sender, PhotoDismissEventArgs e)
         {
-            if (!_isOpen || _isClosing)
+            if (!_isOpen || _isClosing || !GeneralSettings.ExitOnSwipeDown)
             {
                 e.Accepted = false;
                 return;
@@ -680,7 +693,7 @@ namespace YunhaiUWP.Pages
 
         private void PhotoView_SingleTapped(object sender, EventArgs e)
         {
-            if (!_isOpen || _isClosing) return;
+            if (!_isOpen || _isClosing || !GeneralSettings.ExitOnTap) return;
             _ = CloseAsync(animated: true);
         }
 
@@ -739,6 +752,7 @@ namespace YunhaiUWP.Pages
                     return true;
                 case VirtualKey.Space:
                     if (FocusManager.GetFocusedElement() is ButtonBase) return false;
+                    if (!GeneralSettings.ExitOnSpace) return false;
                     _ = CloseAsync(animated: true);
                     return true;
                 case VirtualKey.Left:
@@ -825,7 +839,7 @@ namespace YunhaiUWP.Pages
             PhotoToolbarTranslate.Y = 72;
 
             var storyboard = new Storyboard();
-            AddToolbarTranslateAnimation(storyboard, 72, 0, beginSeconds: 0.5);
+            AddToolbarTranslateAnimation(storyboard, 72, 0, beginSeconds: 0.3);
             _toolbarSlideStoryboard = storyboard;
             storyboard.Begin();
         }
@@ -833,15 +847,9 @@ namespace YunhaiUWP.Pages
         private Task PlayToolbarSlideOutAsync()
         {
             StopToolbarSlide();
-            PhotoToolbarTranslate.Y = 0;
-
-            var completion = new TaskCompletionSource<bool>();
-            var storyboard = new Storyboard();
-            AddToolbarTranslateAnimation(storyboard, 0, 72);
-            storyboard.Completed += (_, _) => completion.TrySetResult(true);
-            _toolbarSlideStoryboard = storyboard;
-            storyboard.Begin();
-            return completion.Task;
+            // 向下移出时长 0s：立即移到隐藏位置，不使用零时长 Storyboard（避免 Completed 不触发导致 CloseAsync 卡住）。
+            PhotoToolbarTranslate.Y = 72;
+            return Task.CompletedTask;
         }
 
         private void UpdateBackgroundMenuText()
