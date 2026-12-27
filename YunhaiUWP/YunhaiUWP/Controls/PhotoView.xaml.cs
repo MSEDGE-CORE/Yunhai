@@ -93,6 +93,10 @@ namespace YunhaiUWP.Controls
         private bool _dismissSwipeAllowed = true;
         private bool _dismissHandled;
         private bool _dismissAccepted;
+        // 转场前把缩放/位移烘焙进布局尺寸后，记录原始适应尺寸，ResetView/ApplyBaseLayout 时还原
+        private bool _isVisualBakedIntoLayout;
+        private double _bakedBaseWidth;
+        private double _bakedBaseHeight;
 
         private const double SwipeInertiaDeceleration = 0.006;
         private const double DismissThresholdRatio = 0.25;
@@ -426,6 +430,13 @@ namespace YunhaiUWP.Controls
 
         private void ApplyBaseLayout()
         {
+            // 返回转场中（缩放/平移已烘焙进布局）若再触发布局重算（Root_SizeChanged / ImageOpened / NaturalSizeChanged），
+            // 不要用适应尺寸覆盖掉烘焙后的宽高与位置，否则画面会突然缩回适应尺寸并错位；等 ResetView/RefreshPhoto 还原。
+            if (_isVisualBakedIntoLayout)
+            {
+                return;
+            }
+
             var viewportWidth = Root.ActualWidth;
             var viewportHeight = Root.ActualHeight;
             if (viewportWidth <= 1 || viewportHeight <= 1)
@@ -458,6 +469,7 @@ namespace YunhaiUWP.Controls
 
             PhotoImage.Width = layoutWidth;
             PhotoImage.Height = layoutHeight;
+            _isVisualBakedIntoLayout = false;
             _rotatedWidth = quarterTurn ? layoutHeight : layoutWidth;
             _rotatedHeight = quarterTurn ? layoutWidth : layoutHeight;
 
@@ -489,6 +501,12 @@ namespace YunhaiUWP.Controls
 
         public void ResetView()
         {
+            if (_isVisualBakedIntoLayout)
+            {
+                PhotoImage.Width = _bakedBaseWidth;
+                PhotoImage.Height = _bakedBaseHeight;
+                _isVisualBakedIntoLayout = false;
+            }
             PhotoImage.Margin = new Thickness(0);
             SnapSwipeBackImmediately();
             _suppressZoomLink = true;
@@ -510,33 +528,73 @@ namespace YunhaiUWP.Controls
         }
 
         /// <summary>
-        /// 在 ConnectedAnimation 转场前复位缩放、平移、旋转和下拉位移：
-        /// UWP ConnectedAnimation 按布局矩形计算起止位置、忽略 RenderTransform，
-        /// 若带着手势变换去启动会导致目标位置与画面不一致（衔接错位）。
+        /// 转场前不要直接清掉缩放/位置：把当前视觉变换（放大 Scale、平移 Offset、下拉位移）
+        /// 烘焙进 PhotoImage 的布局尺寸（Width/Height = 适应尺寸 × zoom）和 Margin 平移，
+        /// 再把 RenderTransform 归零。画面原地完全不动，且 ConnectedAnimation 按布局矩形起跳时
+        /// 起点就是当前的放大比例与位置（UWP ConnectedAnimation 会忽略 RenderTransform）。
         /// </summary>
-        public void ResetForTransition()
+        private void BakeTransformIntoLayout()
         {
-            ImageRotation = 0;
-            ResetView();
-            ApplyBaseLayout();
+            double zoom = Math.Clamp(Zoom, MinZoom, MaxZoom);
+            double translateX = PhotoTranslate != null ? PhotoTranslate.X : 0;
+            double translateY = PhotoTranslate != null ? PhotoTranslate.Y : 0;
+
+            double baseW = PhotoImage.Width > 1 ? PhotoImage.Width : PhotoImage.ActualWidth;
+            double baseH = PhotoImage.Height > 1 ? PhotoImage.Height : PhotoImage.ActualHeight;
+            if (baseW <= 1 || baseH <= 1)
+            {
+                return;
+            }
+            if (_isVisualBakedIntoLayout)
+            {
+                // 已经烘焙过（例如重复调用），避免在已放大尺寸上再次乘 zoom
+                baseW = _bakedBaseWidth;
+                baseH = _bakedBaseHeight;
+            }
+
+            _bakedBaseWidth = baseW;
+            _bakedBaseHeight = baseH;
+
+            // 停掉回弹动画并清掉手势位移/缩放/Offset（旋转保留，不影响缩放与位置）
+            SnapSwipeBackImmediately();
+            _suppressZoomLink = true;
+            try
+            {
+                if (Math.Abs(Zoom - 1.0) > 0.0001)
+                {
+                    SetValue(ZoomProperty, 1.0);
+                }
+            }
+            finally
+            {
+                _suppressZoomLink = false;
+            }
+            SetOffsetsInternal(0, 0, 1.0);
+
+            // 缩放 → 布局宽高；平移 → Margin（Top/Bottom、Left/Right 正负相抵，中心平移而尺寸不变）
+            PhotoImage.Width = baseW * zoom;
+            PhotoImage.Height = baseH * zoom;
+            PhotoImage.Margin = Math.Abs(translateX) > 0.01 || Math.Abs(translateY) > 0.01
+                ? new Thickness(translateX, translateY, -translateX, -translateY)
+                : new Thickness(0);
+            _isVisualBakedIntoLayout = true;
+
+            UpdateTransforms();
+            PhotoImage.UpdateLayout();
         }
 
         /// <summary>
-        /// 下滑达到阈值松手关闭时调用：保持当前下拉后的 Y 位置，不闪回 Y=0。
-        /// 先把当前 RenderTransform 的纵向位移读出来复位，再以 Margin(Top=+dy, Bottom=-dy) 写回布局位置
-        /// （不改变 ActualHeight/ActualWidth，画面原地不动），从而忽略 RenderTransform 的
-        /// ConnectedAnimation 也能从松手位置直接起跳。
+        /// 普通返回（Esc / 返回按钮 / 点击 / 单击）转场前调用：不改动任何属性，
+        /// 直接保留当前的 RenderTransform（缩放/平移/下拉位移），不闪回适应尺寸居中态。
         /// </summary>
+        public void ResetForTransition()
+        {
+        }
+
+        /// <summary>下滑达到阈值松手关闭时调用：仅此路径把当前缩放/位置/松手 Y 烘焙进布局，避免闪回。</summary>
         public void ResetForDismissTransition()
         {
-            double keepY = PhotoTranslate != null ? PhotoTranslate.Y : 0;
-            ImageRotation = 0;
-            ResetView();
-            ApplyBaseLayout();
-            PhotoImage.Margin = Math.Abs(keepY) > 0.01
-                ? new Thickness(0, keepY, 0, -keepY)
-                : new Thickness(0);
-            PhotoImage.UpdateLayout();
+            BakeTransformIntoLayout();
         }
 
         public void SetZoomAt(Point viewportPoint, double targetZoom)

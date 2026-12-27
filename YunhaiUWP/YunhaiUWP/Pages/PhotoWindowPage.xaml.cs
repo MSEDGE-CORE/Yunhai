@@ -76,69 +76,6 @@ namespace YunhaiUWP.Pages
     /// </summary>
     public sealed partial class PhotoWindowPage : Page
     {
-        /// <summary>
-        /// 新 CoreApplicationView 的 UI 线程默认没有 SynchronizationContext，
-        /// await 后会回到线程池，导致 BitmapImage 等 UI 对象在错误线程创建。
-        /// 这里显式把续体投递回该视图的 CoreDispatcher。
-        /// </summary>
-        private sealed class CoreDispatcherSynchronizationContext : SynchronizationContext
-        {
-            private readonly CoreDispatcher _dispatcher;
-
-            public CoreDispatcherSynchronizationContext(CoreDispatcher dispatcher)
-            {
-                _dispatcher = dispatcher;
-            }
-
-            public override void Post(SendOrPostCallback d, object state)
-            {
-                try
-                {
-                    _ = _dispatcher.RunAsync(CoreDispatcherPriority.Normal, () => d(state));
-                }
-                catch
-                {
-                }
-            }
-
-            public override void Send(SendOrPostCallback d, object state)
-            {
-                if (_dispatcher.HasThreadAccess)
-                {
-                    d(state);
-                    return;
-                }
-
-                using var wait = new ManualResetEventSlim(false);
-                Exception? error = null;
-                _ = _dispatcher.RunAsync(CoreDispatcherPriority.Normal, () =>
-                {
-                    try
-                    {
-                        d(state);
-                    }
-                    catch (Exception ex)
-                    {
-                        error = ex;
-                    }
-                    finally
-                    {
-                        wait.Set();
-                    }
-                });
-                wait.Wait();
-                if (error != null)
-                {
-                    throw error;
-                }
-            }
-
-            public override SynchronizationContext CreateCopy()
-            {
-                return new CoreDispatcherSynchronizationContext(_dispatcher);
-            }
-        }
-
         private const int FirstPhotoIndex = 2;
 
         private readonly ObservableCollection<PhotoWindowItem> _items = new ObservableCollection<PhotoWindowItem>();
@@ -259,36 +196,103 @@ namespace YunhaiUWP.Pages
             catch { }
         }
 
-        public static async Task OpenAsync(PhotoWindowLaunchArgs args)
+        public static async Task<bool> OpenAsync(PhotoWindowLaunchArgs args)
         {
-            if (args == null || args.Items.Count == 0) return;
+            if (args == null || args.Items.Count == 0) return false;
 
             try
             {
+                int mainViewId = ApplicationView.GetForCurrentView().Id;
                 var newView = CoreApplication.CreateNewView();
                 int newViewId = 0;
+                int appViewId = 0;
 
                 await newView.Dispatcher.RunAsync(CoreDispatcherPriority.Normal, () =>
                 {
-                    SynchronizationContext.SetSynchronizationContext(
-                        new CoreDispatcherSynchronizationContext(newView.Dispatcher));
-
-                    var applicationView = ApplicationView.GetForCurrentView();
-                    newViewId = applicationView.Id;
-                    applicationView.Title = "照片";
+                    // CsWinRT 2.x 的 ASTA 调用控制只识别 Windows.System.DispatcherQueueSynchronizationContext；
+                    // 装自定义 CoreDispatcherSynchronizationContext 会导致 WinRT 调用被拦截抛 0x80070057。
+                    var queue = DispatcherQueue.GetForCurrentThread();
+                    if (queue != null)
+                    {
+                        SynchronizationContext.SetSynchronizationContext(
+                            new DispatcherQueueSynchronizationContext(queue));
+                    }
 
                     var frame = new Frame();
-                    frame.Navigate(typeof(PhotoWindowPage), args);
+                    try { frame.Navigate(typeof(PhotoWindowPage), args); }
+                    catch (Exception navEx) { Trace.WriteLine("[PhotoWindow] OpenAsync navigate error: " + navEx); }
                     Window.Current.Content = frame;
+                    // 必须先激活新窗口，再取视图 Id；否则未激活视图可能拿到主视图 Id 或 0。
                     Window.Current.Activate();
+
+                    var applicationView = ApplicationView.GetForCurrentView();
+                    appViewId = applicationView.Id;
+                    try
+                    {
+                        var coreWindow = CoreWindow.GetForCurrentThread();
+                        if (coreWindow != null)
+                            newViewId = ApplicationView.GetApplicationViewIdForWindow(coreWindow);
+                    }
+                    catch (Exception idEx)
+                    {
+                        Trace.WriteLine("[PhotoWindow] GetApplicationViewIdForWindow error: " + idEx);
+                    }
+                    if (newViewId == 0) newViewId = appViewId;
+                    applicationView.Title = "照片";
+                    // 用户点 X 关闭独立窗口时，显式结束新视图的消息循环，避免内容被并回主窗口。
+                    applicationView.Consolidated += (view, e) =>
+                    {
+                        try { CoreWindow.GetForCurrentThread()?.Close(); } catch { }
+                    };
+                    Trace.WriteLine("[PhotoWindow] OpenAsync newViewId=" + newViewId
+                        + ", appViewId=" + appViewId + ", mainViewId=" + mainViewId);
                 });
 
-                await ApplicationViewSwitcher.TryShowAsStandaloneAsync(newViewId);
+                // 注意：ApplicationView.Id 允许为负数（本机主视图 -1312565、新视图 -1902155），
+                // 不能按 <= 0 判无效；0 只是尚未取到 Id 的哨兵值。
+                if (newViewId == 0 || newViewId == mainViewId)
+                {
+                    Trace.WriteLine("[PhotoWindow] OpenAsync invalid newViewId=" + newViewId
+                        + ", mainViewId=" + mainViewId);
+                    await CloseNewViewAsync(newView);
+                    return false;
+                }
+
+                // TryShowAsStandaloneAsync 只能在主 ASTA 线程调用；不要在两次尝试之间 await Task.Delay，
+                // 否则续体会落到线程池而失去 ASTA 上下文。
+                bool shown = await ApplicationViewSwitcher.TryShowAsStandaloneAsync(newViewId);
+                if (!shown && appViewId != 0 && appViewId != newViewId && appViewId != mainViewId)
+                    shown = await ApplicationViewSwitcher.TryShowAsStandaloneAsync(appViewId, ViewSizePreference.Default);
+                if (!shown)
+                    shown = await ApplicationViewSwitcher.TryShowAsStandaloneAsync(newViewId, ViewSizePreference.Default);
+                Trace.WriteLine("[PhotoWindow] OpenAsync TryShowAsStandaloneAsync(" + newViewId
+                    + ", appViewId=" + appViewId + ")=" + shown);
+                if (!shown)
+                {
+                    await CloseNewViewAsync(newView);
+                }
+                return shown;
             }
             catch (Exception ex)
             {
-                Debug.WriteLine("PhotoWindowPage.OpenAsync error: " + ex);
+                Trace.WriteLine("[PhotoWindow] OpenAsync error: " + ex);
+                return false;
             }
+        }
+
+        private static async Task CloseNewViewAsync(CoreApplicationView newView)
+        {
+            try
+            {
+                if (newView?.Dispatcher != null)
+                {
+                    await newView.Dispatcher.RunAsync(CoreDispatcherPriority.Normal, () =>
+                    {
+                        try { Window.Current?.Close(); } catch { }
+                    });
+                }
+            }
+            catch { }
         }
 
         protected override void OnNavigatedTo(NavigationEventArgs e)
@@ -299,6 +303,7 @@ namespace YunhaiUWP.Pages
 
         private void PhotoWindowPage_Loaded(object sender, RoutedEventArgs e)
         {
+            EnsureViewSynchronizationContext();
             SetupTitleBar();
 
             // 标题栏返回按钮在这个独立窗口中无意义，隐藏之。
@@ -343,6 +348,69 @@ namespace YunhaiUWP.Pages
         }
 
         private bool _nativeFlipButtonsHidden;
+
+        /// <summary>
+        /// 独立视图的 UI 线程没有安装 CoreDispatcherSynchronizationContext 时，
+        /// await 之后的续体会落到线程池，导致 BitmapImage 等 UI 对象构造抛 0x8001010E。
+        /// 在页面自己的 UI 线程（非主视图 ASTA 调用链）上补装本视图的上下文。
+        /// </summary>
+        private CoreDispatcher? _viewDispatcher;
+
+        private void EnsureViewSynchronizationContext()
+        {
+            try
+            {
+                _viewDispatcher = CoreWindow.GetForCurrentThread()?.Dispatcher;
+                // CsWinRT 2.x 对 CreateNewView 创建的次级视图不会安装 SynchronizationContext，
+                // 且 ASTA 调用控制只识别 Windows.System.DispatcherQueueSynchronizationContext
+                // （主窗口默认就是它）。装 CoreDispatcherSynchronizationContext 会导致
+                // PhotoFlipView.SelectedIndex 等 WinRT 调用被拦截并抛 0x80070057。
+                var queue = DispatcherQueue.GetForCurrentThread();
+                if (queue != null)
+                {
+                    // 无条件覆盖，防止 OpenAsync 或其他地方残留不被 CsWinRT 识别的旧上下文。
+                    SynchronizationContext.SetSynchronizationContext(
+                        new DispatcherQueueSynchronizationContext(queue));
+                }
+                Trace.WriteLine("[PhotoWindow] Loaded syncCtx=" + (SynchronizationContext.Current?.GetType().Name ?? "null")
+                    + ", hasDispatcher=" + (_viewDispatcher != null));
+            }
+            catch (Exception ex)
+            {
+                Trace.WriteLine("[PhotoWindow] EnsureViewSynchronizationContext error: " + ex);
+            }
+        }
+
+        private async Task RunOnViewUiThreadAsync(Func<Task> action)
+        {
+            var dispatcher = _viewDispatcher;
+            if (dispatcher == null || dispatcher.HasThreadAccess)
+            {
+                await action();
+                return;
+            }
+
+            var tcs = new TaskCompletionSource<bool>();
+            async Task RunCoreAsync()
+            {
+                try { await action(); tcs.TrySetResult(true); }
+                catch (Exception ex) { tcs.TrySetException(ex); }
+            }
+
+            // RunAsync 回调必须保持同步（非 async），否则 CsWinRT 会在异步回调返回时清掉
+            // 次级视图的 SynchronizationContext，后续 await 又落回线程池。
+            await dispatcher.RunAsync(CoreDispatcherPriority.Normal, () =>
+            {
+                var queue = DispatcherQueue.GetForCurrentThread();
+                if (queue != null)
+                {
+                    SynchronizationContext.SetSynchronizationContext(
+                        new DispatcherQueueSynchronizationContext(queue));
+                }
+                _ = RunCoreAsync();
+            });
+            await tcs.Task;
+        }
 
         private void PhotoFlipView_LayoutUpdated(object sender, object e)
         {
@@ -467,15 +535,25 @@ namespace YunhaiUWP.Pages
             int index = PhotoFlipView.SelectedIndex;
             if (index < FirstPhotoIndex)
             {
-                // 第 0、1 项是透明占位，不可翻到；弹回最后一张有效图片。
-                _isSyncingSelection = true;
-                try
+                // 第 0、1 项是透明占位，不可翻到；弹回当前有效图片。
+                if (_items.Count > FirstPhotoIndex)
                 {
-                    PhotoFlipView.SelectedIndex = _currentIndex >= FirstPhotoIndex ? _currentIndex : FirstPhotoIndex;
-                }
-                finally
-                {
-                    _isSyncingSelection = false;
+                    int fallback = _currentIndex >= FirstPhotoIndex
+                        ? Math.Min(_currentIndex, _items.Count - 1)
+                        : FirstPhotoIndex;
+                    _isSyncingSelection = true;
+                    try
+                    {
+                        PhotoFlipView.SelectedIndex = fallback;
+                    }
+                    catch (Exception ex)
+                    {
+                        Trace.WriteLine("[PhotoWindow] SelectionChanged rollback error: " + ex);
+                    }
+                    finally
+                    {
+                        _isSyncingSelection = false;
+                    }
                 }
                 return;
             }
@@ -528,8 +606,9 @@ namespace YunhaiUWP.Pages
 
         private void PhotoView_SingleTapped(object sender, EventArgs e)
         {
-            if (!GeneralSettings.ExitOnTap) return;
-            CloseWindow();
+            // 独立窗口始终禁用「单击返回」，不受 General 设置里的「单击」开关影响；
+            // 主窗口预览页 PhotoPreview 仍按 GeneralSettings.ExitOnTap 处理。
+            return;
         }
 
         private static void CloseWindow()
@@ -548,65 +627,70 @@ namespace YunhaiUWP.Pages
             try
             {
                 var seed = item.Seed;
-                BitmapImage? bitmap = null;
+                // BitmapImage / InMemoryRandomAccessStream / item.Source 全部必须在新视图自己的
+                // ASTA UI 线程上创建和赋值；否则 await 续体落到线程池会抛 RPC_E_WRONG_THREAD (0x8001010E)。
+                await RunOnViewUiThreadAsync(async () =>
+                {
+                    BitmapImage? bitmap = null;
 
-                if (seed.ImageBytes != null && seed.ImageBytes.Length > 0)
-                {
-                    using var memoryStream = new InMemoryRandomAccessStream();
-                    await memoryStream.WriteAsync(seed.ImageBytes.AsBuffer());
-                    memoryStream.Seek(0);
-                    var bmp = new BitmapImage();
-                    await bmp.SetSourceAsync(memoryStream);
-                    bitmap = bmp;
-                }
-                else
-                {
-                    var sourceFile = seed.LocalFile ?? seed.StagedLocalFile;
-                    if (sourceFile != null)
+                    if (seed.ImageBytes != null && seed.ImageBytes.Length > 0)
                     {
-                        using (var stream = await sourceFile.OpenReadAsync())
-                        {
-                            var bmp = new BitmapImage();
-                            await bmp.SetSourceAsync(stream);
-                            bitmap = bmp;
-                        }
-                    }
-                else if (!string.IsNullOrEmpty(seed.MessageContentJson))
-                {
-                    if (CloudFileService.IsLegacyBase64(seed.MessageContentJson))
-                    {
-                        var bytes = await Task.Run(() => Convert.FromBase64String(seed.MessageContentJson));
-                        using var stream = new InMemoryRandomAccessStream();
-                        await stream.WriteAsync(bytes.AsBuffer());
-                        stream.Seek(0);
+                        using var memoryStream = new InMemoryRandomAccessStream();
+                        await memoryStream.WriteAsync(seed.ImageBytes.AsBuffer());
+                        memoryStream.Seek(0);
                         var bmp = new BitmapImage();
-                        await bmp.SetSourceAsync(stream);
+                        await bmp.SetSourceAsync(memoryStream);
                         bitmap = bmp;
                     }
                     else
                     {
-                        // 每个窗口有独立 UI 线程，不能复用主窗口线程上的 BitmapImage，
-                        // 这里用消息数据的深拷贝重新加载。
-                        var msg = new Class_ChatMessage
+                        var sourceFile = seed.LocalFile ?? seed.StagedLocalFile;
+                        if (sourceFile != null)
                         {
-                            MessageId = seed.MessageId,
-                            MessageType = "Photo",
-                            MessageContentJson = seed.MessageContentJson
-                        };
-                        await ChatContentView.LoadPhotoImageAsync(msg);
-                        bitmap = msg.PhotoImage;
+                            using (var stream = await sourceFile.OpenReadAsync())
+                            {
+                                var bmp = new BitmapImage();
+                                await bmp.SetSourceAsync(stream);
+                                bitmap = bmp;
+                            }
+                        }
+                        else if (!string.IsNullOrEmpty(seed.MessageContentJson))
+                        {
+                            if (CloudFileService.IsLegacyBase64(seed.MessageContentJson))
+                            {
+                                var bytes = await Task.Run(() => Convert.FromBase64String(seed.MessageContentJson));
+                                using var stream = new InMemoryRandomAccessStream();
+                                await stream.WriteAsync(bytes.AsBuffer());
+                                stream.Seek(0);
+                                var bmp = new BitmapImage();
+                                await bmp.SetSourceAsync(stream);
+                                bitmap = bmp;
+                            }
+                            else
+                            {
+                                // 每个窗口有独立 UI 线程，不能复用主窗口线程上的 BitmapImage，
+                                // 这里用消息数据的深拷贝重新加载。
+                                var msg = new Class_ChatMessage
+                                {
+                                    MessageId = seed.MessageId,
+                                    MessageType = "Photo",
+                                    MessageContentJson = seed.MessageContentJson
+                                };
+                                await ChatContentView.LoadPhotoImageAsync(msg);
+                                bitmap = msg.PhotoImage;
+                            }
+                        }
                     }
-                }
-                }
 
-                if (bitmap != null)
-                {
-                    item.Source = bitmap;
-                }
+                    if (bitmap != null)
+                    {
+                        item.Source = bitmap;
+                    }
+                });
             }
             catch (Exception ex)
             {
-                Debug.WriteLine("PhotoWindowPage.EnsureItemLoadedAsync error: " + ex);
+                Trace.WriteLine("[PhotoWindow] EnsureItemLoadedAsync error: " + ex);
             }
             finally
             {
@@ -711,30 +795,33 @@ namespace YunhaiUWP.Pages
             if (seed == null) return;
             try
             {
-                var file = await TryResolveLocalFileAsync(seed);
-                if (file != null)
+                await RunOnViewUiThreadAsync(async () =>
                 {
-                    var dp = new DataPackage();
-                    dp.SetStorageItems(new IStorageItem[] { file });
-                    try { dp.SetBitmap(RandomAccessStreamReference.CreateFromFile(file)); } catch { }
-                    Clipboard.SetContent(dp);
-                    Clipboard.Flush();
-                    return;
-                }
+                    var file = await TryResolveLocalFileAsync(seed);
+                    if (file != null)
+                    {
+                        var dp = new DataPackage();
+                        dp.SetStorageItems(new IStorageItem[] { file });
+                        try { dp.SetBitmap(RandomAccessStreamReference.CreateFromFile(file)); } catch { }
+                        Clipboard.SetContent(dp);
+                        Clipboard.Flush();
+                        return;
+                    }
 
-                var bytes = await ReadSeedBytesAsync(seed);
-                if (bytes == null || bytes.Length == 0) return;
-                using var stream = new InMemoryRandomAccessStream();
-                await stream.WriteAsync(bytes.AsBuffer());
-                stream.Seek(0);
-                var bitmapDp = new DataPackage();
-                bitmapDp.SetBitmap(RandomAccessStreamReference.CreateFromStream(stream));
-                Clipboard.SetContent(bitmapDp);
-                Clipboard.Flush();
+                    var bytes = await ReadSeedBytesAsync(seed);
+                    if (bytes == null || bytes.Length == 0) return;
+                    using var stream = new InMemoryRandomAccessStream();
+                    await stream.WriteAsync(bytes.AsBuffer());
+                    stream.Seek(0);
+                    var bitmapDp = new DataPackage();
+                    bitmapDp.SetBitmap(RandomAccessStreamReference.CreateFromStream(stream));
+                    Clipboard.SetContent(bitmapDp);
+                    Clipboard.Flush();
+                });
             }
             catch (Exception ex)
             {
-                Debug.WriteLine("PhotoWindowPage.Button_Copy_Click error: " + ex);
+                Trace.WriteLine("[PhotoWindow] Button_Copy_Click error: " + ex);
             }
         }
 
@@ -742,20 +829,30 @@ namespace YunhaiUWP.Pages
         {
             var seed = CurrentItem?.Seed;
             if (seed == null) return;
-            if (!string.IsNullOrEmpty(seed.MessageContentJson))
+            try
             {
-                await FileSaveAsHelper.SaveAsync(new Class_ChatMessage
+                await RunOnViewUiThreadAsync(async () =>
                 {
-                    MessageId = seed.MessageId,
-                    MessageContentJson = seed.MessageContentJson,
-                    StagedLocalFile = seed.StagedLocalFile
-                });
-                return;
-            }
+                    if (!string.IsNullOrEmpty(seed.MessageContentJson))
+                    {
+                        await FileSaveAsHelper.SaveAsync(new Class_ChatMessage
+                        {
+                            MessageId = seed.MessageId,
+                            MessageContentJson = seed.MessageContentJson,
+                            StagedLocalFile = seed.StagedLocalFile
+                        });
+                        return;
+                    }
 
-            var bytes = await ReadSeedBytesAsync(seed);
-            if (bytes == null || bytes.Length == 0) return;
-            await FileSaveAsHelper.SaveBytesAsync(bytes, "avatar", DetectImageExtension(bytes));
+                    var bytes = await ReadSeedBytesAsync(seed);
+                    if (bytes == null || bytes.Length == 0) return;
+                    await FileSaveAsHelper.SaveBytesAsync(bytes, "avatar", DetectImageExtension(bytes));
+                });
+            }
+            catch (Exception ex)
+            {
+                Trace.WriteLine("[PhotoWindow] Button_SaveAs_Click error: " + ex);
+            }
         }
 
         private static async Task<StorageFile?> TryResolveLocalFileAsync(PhotoWindowSeed seed)

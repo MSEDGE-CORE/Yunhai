@@ -94,8 +94,7 @@ namespace YunhaiUWP.Pages
                 var args = await PhotoLaunchHelper.BuildWindowArgsAsync(messages, startIndex);
                 if (args.Items.Count > 0)
                 {
-                    await PhotoWindowPage.OpenAsync(args);
-                    return;
+                    if (await PhotoWindowPage.OpenAsync(args)) return;
                 }
             }
             else if (mode == 2) // 系统默认应用
@@ -125,8 +124,7 @@ namespace YunhaiUWP.Pages
                 var args = await PhotoLaunchHelper.BuildWindowArgsAsync(messages, startIndex);
                 if (args.Items.Count > 0)
                 {
-                    await PhotoWindowPage.OpenAsync(args);
-                    return;
+                    if (await PhotoWindowPage.OpenAsync(args)) return;
                 }
             }
             else if (mode == 2) // 系统默认应用
@@ -149,8 +147,7 @@ namespace YunhaiUWP.Pages
                 var args = await PhotoLaunchHelper.BuildSingleImageWindowArgsAsync(source, imageBase64);
                 if (args.Items.Count > 0)
                 {
-                    await PhotoWindowPage.OpenAsync(args);
-                    return;
+                    if (await PhotoWindowPage.OpenAsync(args)) return;
                 }
             }
             else if (mode == 2) // 系统默认应用

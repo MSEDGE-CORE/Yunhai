@@ -27,7 +27,7 @@
                                         SwipeRequested="PhotoView_SwipeRequested"
                                         DismissAvailabilityRequested="PhotoView_DismissAvailabilityRequested"
                                         DismissRequested="PhotoView_DismissRequested"
-                                        IsTapToDismissEnabled="True"
+                                        IsTapToDismissEnabled="False"
                                         SingleTapped="PhotoView_SingleTapped"
                                         HorizontalAlignment="Stretch"
                                         VerticalAlignment="Stretch" />

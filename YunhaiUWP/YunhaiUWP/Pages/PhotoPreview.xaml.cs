@@ -464,7 +464,7 @@ namespace YunhaiUWP.Pages
                             }
                         }
 
-                        // 下滑返回保持松手 Y（把纵向位移转入布局 Margin）；普通返回清掉缩放/旋转/下拉位移
+                        // 返回时保持当前缩放、位置和下拉位移（烘焙进布局，不闪回适应尺寸/居中）
                         if (preserveSwipeY)
                             view.ResetForDismissTransition();
                         else
@@ -1183,8 +1183,8 @@ namespace YunhaiUWP.Pages
                 startSeed.ImageBytes = await ReadFileBytesAsync(startSeed.LocalFile);
             }
 
-            await PhotoWindowPage.OpenAsync(args);
-            await CloseAsync(animated: false);
+            if (await PhotoWindowPage.OpenAsync(args))
+                await CloseAsync(animated: false);
         }
 
         // ------------------------------------------------------------------
