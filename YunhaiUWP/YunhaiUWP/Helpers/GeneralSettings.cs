@@ -19,6 +19,11 @@ namespace YunhaiUWP.Helpers
         private const string KeyExitSwipeDown = "general_exitSwipeDown";
         private const string KeyExitTap = "general_exitTap";
 
+        /// <summary>Enter / Shift+Enter / Control+Enter 的默认动作（1=发送，0=换行，2=暂存发送）。</summary>
+        public const int DefaultEnterAction = 1;
+        public const int DefaultShiftEnterAction = 0;
+        public const int DefaultControlEnterAction = 2;
+
         private static ApplicationDataContainer Settings => ApplicationData.Current.LocalSettings;
 
         private static bool ReadBool(string key, bool defaultValue)
@@ -66,19 +71,19 @@ namespace YunhaiUWP.Helpers
 
         public static int EnterAction
         {
-            get => ReadInt(KeyEnter, 1, 0, 2);
+            get => ReadInt(KeyEnter, DefaultEnterAction, 0, 2);
             set => Write(KeyEnter, Math.Clamp(value, 0, 2));
         }
 
         public static int ShiftEnterAction
         {
-            get => ReadInt(KeyShiftEnter, 0, 0, 2);
+            get => ReadInt(KeyShiftEnter, DefaultShiftEnterAction, 0, 2);
             set => Write(KeyShiftEnter, Math.Clamp(value, 0, 2));
         }
 
         public static int ControlEnterAction
         {
-            get => ReadInt(KeyControlEnter, 2, 0, 2);
+            get => ReadInt(KeyControlEnter, DefaultControlEnterAction, 0, 2);
             set => Write(KeyControlEnter, Math.Clamp(value, 0, 2));
         }
 

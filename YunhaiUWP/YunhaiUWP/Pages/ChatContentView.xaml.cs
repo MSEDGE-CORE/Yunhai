@@ -1575,7 +1575,7 @@ namespace YunhaiUWP.Pages
                 var dlg = new ContentDialog
                 {
                     Title = "撤回失败",
-                    Content = string.IsNullOrWhiteSpace(reason) ? "撤回失败" : reason,
+                    //Content = string.IsNullOrWhiteSpace(reason) ? "撤回失败" : reason,
                     CloseButtonText = "关闭"
                 };
                 await dlg.ShowAsync();
@@ -1675,7 +1675,7 @@ namespace YunhaiUWP.Pages
             var confirmDlg = new ContentDialog
             {
                 Title = "撤回消息",
-                Content = "确定撤回？",
+                //Content = "确定撤回？",
                 PrimaryButtonText = "撤回",
                 CloseButtonText = "取消",
                 DefaultButton = ContentDialogButton.Close,
@@ -1701,7 +1701,7 @@ namespace YunhaiUWP.Pages
             var dlg = new ContentDialog
             {
                 Title = "删除消息",
-                Content = "此操作不可撤销",
+                //Content = "将删除聊天内容",
                 CloseButtonText = "取消",
                 PrimaryButtonText = "删除",
                 DefaultButton = ContentDialogButton.Close,
@@ -1796,7 +1796,7 @@ namespace YunhaiUWP.Pages
             var dlg = new ContentDialog
             {
                 Title = "删除消息",
-                Content = "此操作不可撤销",
+                //Content = "将删除聊天内容",
                 CloseButtonText = "取消",
                 PrimaryButtonText = "删除",
                 DefaultButton = ContentDialogButton.Close,

@@ -79,7 +79,7 @@ namespace YunhaiUWP.Pages.SharePages
                     await new ContentDialog
                     {
                         Title = "转发失败",
-                        Content = error,
+                        //Content = error,
                         CloseButtonText = "确定"
                     }.ShowAsync();
                     return;

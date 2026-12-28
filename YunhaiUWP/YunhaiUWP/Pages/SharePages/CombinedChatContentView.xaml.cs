@@ -29,6 +29,8 @@ namespace YunhaiUWP.Pages.SharePages
     public sealed partial class CombinedChatContentView : Page
     {
         private readonly ObservableCollection<Class_ChatMessage> _items = new ObservableCollection<Class_ChatMessage>();
+        // 仅用于按 MessageQuoteMessageId 解析原消息预览，不参与任何搜索索引
+        private readonly Dictionary<string, Class_ChatMessage> _messageById = new Dictionary<string, Class_ChatMessage>(StringComparer.OrdinalIgnoreCase);
         private CombinedChatContentViewArgs _args;
 
         public CombinedChatContentView()
@@ -64,9 +66,16 @@ namespace YunhaiUWP.Pages.SharePages
 
             Sheet.SetTitle(string.IsNullOrWhiteSpace(title) ? "聊天内容" : title);
             _items.Clear();
+            _messageById.Clear();
             if (source == null) return;
             foreach (var m in source)
             {
+                if (m != null && !string.IsNullOrEmpty(m.MessageId) && !_messageById.ContainsKey(m.MessageId))
+                    _messageById[m.MessageId] = m;
+            }
+            foreach (var m in source)
+            {
+                if (m == null) continue;
                 var copy = CloneForDisplay(m);
                 PrepareDisplay(copy);
                 _items.Add(copy);
@@ -133,6 +142,52 @@ namespace YunhaiUWP.Pages.SharePages
                     msg.DisplayContent = msg.MessageContentJson ?? "";
                     break;
             }
+
+            msg.ShowQuote = !string.IsNullOrEmpty(msg.MessageQuoteMessageId);
+            msg.QuoteDisplayText = msg.ShowQuote ? BuildQuoteDisplayTextForId(msg.MessageQuoteMessageId) : string.Empty;
+        }
+
+        private string BuildQuoteDisplayTextForId(string quoteMessageId)
+        {
+            if (string.IsNullOrEmpty(quoteMessageId) || !_messageById.TryGetValue(quoteMessageId, out var target) || target == null)
+                return "原消息不可用";
+
+            string sender = ResolveName(target.FromUserId, target.FromUserNickName);
+            if (target.MessageStatus == "recalled" || target.MessageStatus == "deleted")
+                return $"{sender}: [消息已撤回]";
+
+            string preview;
+            switch (target.MessageType)
+            {
+                case "Photo":
+                case "MultiPhotos":
+                    preview = "[图片]";
+                    break;
+                case "File":
+                    var quotedFileName = LocalChatSearchEngine.TryExtractFileNames("File", target.MessageContentJson)?.FirstOrDefault();
+                    preview = string.IsNullOrWhiteSpace(quotedFileName) ? "[文件]" : $"[文件] {quotedFileName}";
+                    break;
+                case "MultiFiles":
+                case "Voice":
+                    preview = "[文件]";
+                    break;
+                case "ChatHistory":
+                    preview = ChatHistoryHelper.DisplayPlaceholder;
+                    break;
+                case "DynamicFontSizeText":
+                    preview = LocalChatSearchEngine.TryExtractTextBody(target.MessageType, target.MessageContentJson) ?? target.MessageContentJson ?? string.Empty;
+                    break;
+                default:
+                    preview = target.MessageContentJson ?? string.Empty;
+                    break;
+            }
+            return $"{sender}: {NormalizeSingleLineLocal(preview)}";
+        }
+
+        private static string NormalizeSingleLineLocal(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return string.Empty;
+            return text.Replace("\r\n", " ").Replace('\r', ' ').Replace('\n', ' ').Trim();
         }
 
         private static string ResolveName(string userId) => ResolveName(userId, null);

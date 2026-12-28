@@ -98,7 +98,7 @@ namespace YunhaiUWP.Pages.SettingsPages
             var dialog = new ContentDialog
             {
                 Title = "重置应用环境",
-                Content = "删除应用的所有存储？",
+                //Content = "删除应用的所有存储？",
                 PrimaryButtonText = "重置",
                 CloseButtonText = "取消",
                 DefaultButton = ContentDialogButton.Close

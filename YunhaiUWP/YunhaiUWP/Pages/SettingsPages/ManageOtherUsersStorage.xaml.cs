@@ -92,7 +92,7 @@ namespace YunhaiUWP.Pages.SettingsPages
             var dialog = new ContentDialog
             {
                 Title = "删除用户",
-                Content = "确定删除？",
+                //Content = "将删除用户本地数据",
                 PrimaryButtonText = "删除",
                 CloseButtonText = "取消",
                 DefaultButton = ContentDialogButton.Close

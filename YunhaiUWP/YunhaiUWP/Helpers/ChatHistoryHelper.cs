@@ -241,8 +241,6 @@ namespace YunhaiUWP.Helpers
                     }
                     catch { }
                     break;
-                case "Photo":
-                case "MultiPhotos":
                 case "File":
                 case "Voice":
                 case "MultiFiles":
@@ -250,6 +248,10 @@ namespace YunhaiUWP.Helpers
                     if (entries != null && fileNames != null)
                         foreach (var e in entries)
                             if (!string.IsNullOrWhiteSpace(e.FileName)) fileNames.Add(e.FileName);
+                    break;
+                case "Photo":
+                case "MultiPhotos":
+                    // 图片类型不参与搜索：文件名不作为可搜索内容（不匹配、也不计入搜索结果）
                     break;
                 case "ChatHistory":
                     var nested = Parse(contentJson);

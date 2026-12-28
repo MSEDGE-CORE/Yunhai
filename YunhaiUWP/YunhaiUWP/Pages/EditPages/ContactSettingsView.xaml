@@ -15,8 +15,8 @@
             <StackPanel Margin="20,12,20,12">
                 <Grid Height="8"/>
                 <TextBlock Name="UserName" HorizontalAlignment="Center"  FontFamily="HarmonyOS Sans SC"  FontSize="24" FontWeight="Bold" TextWrapping="WrapWholeWords" Margin="24,0,24,4" />
-                <TextBlock Name="UserKeyName" HorizontalAlignment="Center"  FontFamily="HarmonyOS Sans SC"  FontSize="16" FontWeight="Medium" TextWrapping="WrapWholeWords" Margin="24,0,24,4" Opacity="0.8"/>
-                <TextBlock Name="UserCustomText" HorizontalAlignment="Center"  FontFamily="HarmonyOS Sans SC"  FontSize="16" FontWeight="Medium" TextWrapping="WrapWholeWords" Margin="24,0,24,4" Opacity="0.8"/>
+                <TextBlock Name="UserKeyName" HorizontalAlignment="Center"  FontFamily="HarmonyOS Sans SC"  FontSize="12" FontWeight="Medium" TextWrapping="WrapWholeWords" Margin="24,0,24,4" Opacity="0.8"/>
+                <TextBlock Name="UserCustomText" HorizontalAlignment="Center"  FontFamily="HarmonyOS Sans SC"  FontSize="12" FontWeight="Medium" TextWrapping="WrapWholeWords" Margin="24,0,24,4" Opacity="0.8"/>
                 <Grid Height="16"/>
                 <Grid Margin="0,2">
                     <controls:SettingsCard IsClickEnabled="False" VerticalAlignment="Stretch" VerticalContentAlignment="Stretch" HorizontalAlignment="Stretch" />

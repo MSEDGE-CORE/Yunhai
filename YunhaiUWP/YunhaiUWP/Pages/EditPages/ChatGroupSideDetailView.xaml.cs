@@ -220,7 +220,7 @@ namespace YunhaiUWP.Pages.EditPages
             var dialog = new ContentDialog
             {
                 Title = "退出群聊",
-                Content = "确定要退出此群聊吗？",
+                //Content = "确定退出群聊？",
                 PrimaryButtonText = "退出",
                 CloseButtonText = "取消",
                 DefaultButton = ContentDialogButton.Close

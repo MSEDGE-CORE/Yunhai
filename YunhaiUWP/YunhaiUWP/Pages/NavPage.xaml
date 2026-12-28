@@ -142,7 +142,9 @@
                                         </MenuFlyoutItem>
                                         <MenuFlyoutSeparator/>
                                         <MenuFlyoutItem FontFamily="HarmonyOS Sans SC" Name="Menu_MyAccount" Text="" Click="Menu_MyAccount_Click">
-
+                                            <MenuFlyoutItem.Icon>
+                                                <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE168;" />
+                                            </MenuFlyoutItem.Icon>
                                         </MenuFlyoutItem>
                                         <MenuFlyoutItem FontFamily="HarmonyOS Sans SC" Text="设置" Click="Menu_Settings_Click" Name="Menu_Settings">
                                             <MenuFlyoutItem.Icon>
@@ -254,7 +256,9 @@
                                         </MenuFlyoutItem>
                                         <MenuFlyoutSeparator/>
                                         <MenuFlyoutItem FontFamily="HarmonyOS Sans SC" Name="Menu2_MyAccount" Text="" Click="Menu_MyAccount_Click">
-
+                                            <MenuFlyoutItem.Icon>
+                                                <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE168;" />
+                                            </MenuFlyoutItem.Icon>
                                         </MenuFlyoutItem>
                                         <MenuFlyoutItem FontFamily="HarmonyOS Sans SC" Text="设置" Click="Menu_Settings_Click" Name="Menu2_Settings">
                                             <MenuFlyoutItem.Icon>
@@ -333,7 +337,9 @@
                                         </MenuFlyoutItem>
                                         <MenuFlyoutSeparator/>
                                         <MenuFlyoutItem FontFamily="HarmonyOS Sans SC" Name="Menu3_MyAccount" Text="" Click="Menu_MyAccount_Click">
-
+                                            <MenuFlyoutItem.Icon>
+                                                <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE168;" />
+                                            </MenuFlyoutItem.Icon>
                                         </MenuFlyoutItem>
                                         <MenuFlyoutItem FontFamily="HarmonyOS Sans SC" Text="设置" Click="Menu_Settings_Click" Name="Menu3_Settings">
                                             <MenuFlyoutItem.Icon>

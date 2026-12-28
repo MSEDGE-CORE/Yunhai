@@ -20,8 +20,8 @@
                 </Grid>
                 <TextBlock Name="RemarkForUser" HorizontalAlignment="Center" FontFamily="HarmonyOS Sans SC" FontSize="24" FontWeight="Bold" TextWrapping="WrapWholeWords" Margin="24,0,24,4" Visibility="Collapsed"/>
                 <TextBlock Name="UserName" HorizontalAlignment="Center"  FontFamily="HarmonyOS Sans SC"  FontSize="24" FontWeight="Bold" TextWrapping="WrapWholeWords" Margin="24,0,24,4" />
-                <TextBlock Name="UserKeyName" HorizontalAlignment="Center"  FontFamily="HarmonyOS Sans SC"  FontSize="16" FontWeight="Medium" TextWrapping="WrapWholeWords" Margin="24,0,24,4" Opacity="0.8"/>
-                <TextBlock Name="UserCustomText" HorizontalAlignment="Center"  FontFamily="HarmonyOS Sans SC"  FontSize="16" FontWeight="Medium" TextWrapping="WrapWholeWords" Margin="24,0,24,4" Opacity="0.8"/>
+                <TextBlock Name="UserKeyName" HorizontalAlignment="Center"  FontFamily="HarmonyOS Sans SC"  FontSize="12" FontWeight="Medium" TextWrapping="WrapWholeWords" Margin="24,0,24,4" Opacity="0.8"/>
+                <TextBlock Name="UserCustomText" HorizontalAlignment="Center"  FontFamily="HarmonyOS Sans SC"  FontSize="12" FontWeight="Medium" TextWrapping="WrapWholeWords" Margin="24,0,24,4" Opacity="0.8"/>
                 <StackPanel Name="Grid_ActionForContact" Orientation="Horizontal" HorizontalAlignment="Center" Margin="24,16,24,4" >
                     <Button Margin="2,0,2,0" Height="48" CornerRadius="24" Name="Button_GoToChat" Click="Button_GoToChat_Click"  Visibility="Collapsed">
                         <StackPanel Orientation="Horizontal">

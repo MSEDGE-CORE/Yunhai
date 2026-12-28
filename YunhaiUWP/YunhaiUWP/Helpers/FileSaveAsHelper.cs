@@ -127,7 +127,7 @@ namespace YunhaiUWP.Helpers
                 await new ContentDialog
                 {
                     Title = "另存为",
-                    Content = message,
+                    //Content = message,
                     CloseButtonText = "确定"
                 }.ShowAsync();
             }

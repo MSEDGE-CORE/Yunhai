@@ -52,7 +52,7 @@
                                     Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                                     Visibility="{x:Bind IsTextType, Converter={StaticResource BoolToVis}, Mode=OneWay}">
                                 <TextBlock Text="{x:Bind DisplayContent, Mode=OneWay}"
-                                           FontSize="16" Margin="12,8,12,8" TextWrapping="Wrap"
+                                           FontSize="14" Margin="12,8,12,8" TextWrapping="Wrap"
                                            IsTextSelectionEnabled="True"
                                            FontFamily="HarmonyOS Sans SC">
                                     <TextBlock.ContextFlyout>
@@ -73,7 +73,7 @@
                                     BorderThickness="0" Padding="0" Background="Transparent"
                                     Visibility="{x:Bind IsPhotoType, Converter={StaticResource BoolToVis}, Mode=OneWay}">
                                     <Image Source="{x:Bind PhotoImage, Mode=OneWay}"
-                                       MaxWidth="240" MaxHeight="320" Stretch="Uniform"/>
+                                       MaxWidth="240" MaxHeight="240" Stretch="Uniform"/>
                                     <Button VerticalAlignment="Stretch" Opacity="0.3" CanDrag="True" Tag="{x:Bind MessageId}" DragStarting="Bubble_DragStarting" Click="Button_PhotoBubble_Click" HorizontalAlignment="Stretch" Background="Transparent" BorderBrush="Transparent" BorderThickness="0" CornerRadius="8">
                                         <Button.ContextFlyout>
                                             <MenuFlyout Opening="MenuFlyout_Opening">
@@ -100,9 +100,12 @@
                                     <TextBlock Text="{x:Bind FileName, Mode=OneWay}"
                                                FontSize="14" TextTrimming="CharacterEllipsis"
                                                FontFamily="HarmonyOS Sans SC"/>
-                                    <TextBlock Text="{x:Bind FileSizeText, Mode=OneWay}"
-                                               FontSize="12" Opacity="0.6" Margin="0,4,0,0"
-                                               FontFamily="HarmonyOS Sans SC"/>
+                                    <Grid Height="4"/>
+                                    <StackPanel Orientation="Horizontal" MaxWidth="220">
+                                        <TextBlock FontFamily="HarmonyOS Sans SC" Text="{x:Bind FileTypeText, Mode=OneWay}" MaxWidth="110" FontSize="12" Opacity="0.5"/>
+                                        <Grid Height="4" Width="8"/>
+                                        <TextBlock FontFamily="HarmonyOS Sans SC" Text="{x:Bind FileSizeText, Mode=OneWay}" MaxWidth="110" FontSize="12" Opacity="0.5"/>
+                                    </StackPanel>
                                 </StackPanel>
                                 <Button Tag="{x:Bind MessageId}" CanDrag="True" DragStarting="Bubble_DragStarting" VerticalAlignment="Stretch" Opacity="0.6" HorizontalAlignment="Stretch" Background="Transparent" BorderBrush="Transparent" BorderThickness="0" CornerRadius="8">
                                     <Button.Flyout>
@@ -190,6 +193,19 @@
                                                Margin="0,4,0,0" FontFamily="HarmonyOS Sans SC"/>
                                 </StackPanel>
                             </Button>
+
+                            <!-- 引用（不含右键菜单；引用内容仅作展示，不参与搜索索引） -->
+                            <Grid CornerRadius="8" MaxWidth="360" Margin="0,0,0,4"
+                                  HorizontalAlignment="Left"
+                                  Visibility="{x:Bind ShowQuote, Converter={StaticResource BoolToVis}, Mode=OneWay}">
+                                <Grid CornerRadius="8" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="{ThemeResource SurfaceStrokeColorFlyoutBrush}">
+                                    <TextBlock Text="{x:Bind QuoteDisplayText, Mode=OneWay}"
+                                               FontSize="12" Margin="12,8,12,8"
+                                               TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
+                                               FontFamily="HarmonyOS Sans SC"
+                                               IsTextSelectionEnabled="True" MaxWidth="240"/>
+                                </Grid>
+                            </Grid>
 
                             <TextBlock Text="{x:Bind DisplayTime, Mode=OneWay}"
                                        FontSize="11" Opacity="0.5" Margin="4,4,0,0"

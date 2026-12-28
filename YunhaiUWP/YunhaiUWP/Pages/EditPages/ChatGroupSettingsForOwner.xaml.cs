@@ -222,7 +222,7 @@ namespace YunhaiUWP.Pages.EditPages
             var dialog = new ContentDialog
             {
                 Title = "解散群聊",
-                Content = "此操作不可撤销",
+                //Content = "此操作不可撤销",
                 PrimaryButtonText = "解散",
                 CloseButtonText = "取消",
                 DefaultButton = ContentDialogButton.Close,

@@ -29,31 +29,53 @@
 
                 </Grid>
                 <Grid Height="8"/>
-                <TextBlock FontFamily="HarmonyOS Sans SC" Margin="4,2" Text="聊天页输入框 控制"  FontWeight="Bold"/>
+                <TextBlock FontFamily="HarmonyOS Sans SC" Margin="4,2" Text="聊天页"  FontWeight="Bold"/>
+
                 <Grid Margin="0,2" >
-                    <controls:SettingsCard  FontFamily="HarmonyOS Sans SC"  IsClickEnabled="False" Header="Enter"   />
-                    <ComboBox FontFamily="HarmonyOS Sans SC"  Name = "ComboBox_Enter" SelectedIndex="1" SelectionChanged="ComboBox_Enter_SelectionChanged" Width="150" Margin="0,0,26,0" VerticalAlignment = "Center" HorizontalAlignment = "Right" >
-                        <x:String>换行</x:String>
-                        <x:String>发送</x:String> <!--默认-->
-                        <x:String>暂存发送</x:String>
-                    </ComboBox>
+                    <controls:SettingsCard IsClickEnabled="False" VerticalAlignment="Stretch" VerticalContentAlignment="Stretch" HorizontalAlignment="Stretch" />
+
+                    <controls:SettingsCard FontFamily="HarmonyOS Sans SC" Background="Transparent" BorderBrush="Transparent" IsClickEnabled="False" VerticalAlignment="Top"  Header="聊天页输入框 控制"  HeaderIcon="{ui:FontIcon Glyph=&#xE087;}">
+
+                    </controls:SettingsCard>
+                    <Button IsEnabled="False" HorizontalAlignment="Stretch" VerticalAlignment="Top" Height="1"   Margin="0,66,0,0" />
+
+                    <Button Name="Button_Reset_Enter" Content="还原" FontFamily="HarmonyOS Sans SC" Visibility="Collapsed" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,17,26,0"  Click="Button_Reset_Enter_Click" />
+                    <FontIcon Visibility="Collapsed" FontFamily="Segoe Fluent Icons" Glyph="&#xE011;" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,28,30,0" FontSize="12" />
+
+                    <StackPanel Orientation="Vertical" HorizontalAlignment="Stretch" VerticalAlignment="Center" Margin="0,60,0,-4" Spacing="-32">
+                        <Grid Margin="0,2" >
+                            <controls:SettingsCard Background="Transparent" BorderBrush="Transparent"  FontFamily="HarmonyOS Sans SC"  IsClickEnabled="False" Header="Enter"  HeaderIcon="{ui:FontIcon Glyph=&#xE751;}"  />
+                            
+                            <ComboBox FontFamily="HarmonyOS Sans SC"  Name = "ComboBox_Enter" SelectedIndex="1" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,26,0" SelectionChanged="ComboBox_Enter_SelectionChanged" Width="150"  >
+                                <x:String>换行</x:String>
+                                <x:String>发送</x:String>
+                                <!--默认-->
+                                <x:String>暂存发送</x:String>
+                            </ComboBox>
+                        </Grid>
+                        <Grid Margin="0,2" >
+                            <controls:SettingsCard Background="Transparent" BorderBrush="Transparent"  FontFamily="HarmonyOS Sans SC"  IsClickEnabled="False" Header="Shift + Enter"  HeaderIcon="{ui:FontIcon Glyph=&#xE752;}" />
+                            <ComboBox FontFamily="HarmonyOS Sans SC"  Name = "ComboBox_Shift_Enter" SelectedIndex="0"  SelectionChanged="ComboBox_Shift_Enter_SelectionChanged" Width="150" Margin="0,0,26,0" VerticalAlignment = "Center" HorizontalAlignment = "Right" >
+                                <x:String>换行</x:String>
+                                <!--默认-->
+                                <x:String>发送</x:String>
+                                <x:String>暂存发送</x:String>
+                            </ComboBox>
+                        </Grid>
+                        <Grid Margin="0,2" >
+                            <controls:SettingsCard   Background="Transparent" BorderBrush="Transparent" FontFamily="HarmonyOS Sans SC"  IsClickEnabled="False" Header="Control + Enter"  HeaderIcon="{ui:FontIcon Glyph=&#xE010;}"  />
+                            <ComboBox FontFamily="HarmonyOS Sans SC"  Name = "ComboBox_Control_Enter" SelectedIndex="2"  SelectionChanged="ComboBox_Control_Enter_SelectionChanged" Width="150" Margin="0,0,26,0" VerticalAlignment = "Center" HorizontalAlignment = "Right" >
+                                <x:String>换行</x:String>
+                                <x:String>发送</x:String>
+                                <x:String>暂存发送</x:String>
+                                <!--默认-->
+                            </ComboBox>
+                        </Grid>
+                    </StackPanel>
                 </Grid>
-                <Grid Margin="0,2" >
-                    <controls:SettingsCard  FontFamily="HarmonyOS Sans SC"  IsClickEnabled="False" Header="Shift + Enter"  />
-                    <ComboBox FontFamily="HarmonyOS Sans SC"  Name = "ComboBox_Shift_Enter" SelectedIndex="0"  SelectionChanged="ComboBox_Shift_Enter_SelectionChanged" Width="150" Margin="0,0,26,0" VerticalAlignment = "Center" HorizontalAlignment = "Right" >
-                        <x:String>换行</x:String> <!--默认-->
-                        <x:String>发送</x:String>
-                        <x:String>暂存发送</x:String>
-                    </ComboBox>
-                </Grid>
-                <Grid Margin="0,2" >
-                    <controls:SettingsCard   FontFamily="HarmonyOS Sans SC"  IsClickEnabled="False" Header="Enter"   />
-                    <ComboBox FontFamily="HarmonyOS Sans SC"  Name = "ComboBox_Control_Enter" SelectedIndex="2"  SelectionChanged="ComboBox_Control_Enter_SelectionChanged" Width="150" Margin="0,0,26,0" VerticalAlignment = "Center" HorizontalAlignment = "Right" >
-                        <x:String>换行</x:String>
-                        <x:String>发送</x:String>
-                        <x:String>暂存发送</x:String>  <!--默认-->
-                    </ComboBox>
-                </Grid>
+
+                
+                
                 <Grid Height="8"/>
                 <TextBlock FontFamily="HarmonyOS Sans SC" Margin="4,2" Text="图片预览"  FontWeight="Bold"/>
                 <Grid Margin="0,2" >

@@ -37,6 +37,7 @@ namespace YunhaiUWP.Pages.SettingsPages
             CheckBox_ExitSpace.IsChecked = GeneralSettings.ExitOnSpace;
             CheckBox_ExitSwipeDown.IsChecked = GeneralSettings.ExitOnSwipeDown;
             CheckBox_ExitTap.IsChecked = GeneralSettings.ExitOnTap;
+            UpdateResetEnterButtonVisibility();
             _loading = false;
         }
 
@@ -64,18 +65,21 @@ namespace YunhaiUWP.Pages.SettingsPages
         {
             if (_loading || ComboBox_Enter.SelectedIndex < 0) return;
             GeneralSettings.EnterAction = ComboBox_Enter.SelectedIndex;
+            UpdateResetEnterButtonVisibility();
         }
 
         private void ComboBox_Shift_Enter_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
             if (_loading || ComboBox_Shift_Enter.SelectedIndex < 0) return;
             GeneralSettings.ShiftEnterAction = ComboBox_Shift_Enter.SelectedIndex;
+            UpdateResetEnterButtonVisibility();
         }
 
         private void ComboBox_Control_Enter_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
             if (_loading || ComboBox_Control_Enter.SelectedIndex < 0) return;
             GeneralSettings.ControlEnterAction = ComboBox_Control_Enter.SelectedIndex;
+            UpdateResetEnterButtonVisibility();
         }
 
         private void Switch_SplitView_Toggled(object sender, RoutedEventArgs e)
@@ -110,6 +114,33 @@ namespace YunhaiUWP.Pages.SettingsPages
                 navPage?.RefreshSplitViewLayout(animate: true);
             }
             catch { }
+        }
+
+        private void UpdateResetEnterButtonVisibility()
+        {
+            bool isDefault = ComboBox_Enter.SelectedIndex == GeneralSettings.DefaultEnterAction
+                && ComboBox_Shift_Enter.SelectedIndex == GeneralSettings.DefaultShiftEnterAction
+                && ComboBox_Control_Enter.SelectedIndex == GeneralSettings.DefaultControlEnterAction;
+            Button_Reset_Enter.Visibility = isDefault ? Visibility.Collapsed : Visibility.Visible;
+        }
+
+        private void Button_Reset_Enter_Click(object sender, RoutedEventArgs e)
+        {
+            _loading = true;
+            try
+            {
+                GeneralSettings.EnterAction = GeneralSettings.DefaultEnterAction;
+                GeneralSettings.ShiftEnterAction = GeneralSettings.DefaultShiftEnterAction;
+                GeneralSettings.ControlEnterAction = GeneralSettings.DefaultControlEnterAction;
+                ComboBox_Enter.SelectedIndex = GeneralSettings.DefaultEnterAction;
+                ComboBox_Shift_Enter.SelectedIndex = GeneralSettings.DefaultShiftEnterAction;
+                ComboBox_Control_Enter.SelectedIndex = GeneralSettings.DefaultControlEnterAction;
+            }
+            finally
+            {
+                _loading = false;
+                UpdateResetEnterButtonVisibility();
+            }
         }
     }
 }

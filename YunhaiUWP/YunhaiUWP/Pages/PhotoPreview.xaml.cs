@@ -839,11 +839,24 @@ namespace YunhaiUWP.Pages
             }
             if (index >= _items.Count) return;
 
+            int previousIndex = _currentIndex;
             _currentIndex = index;
+            if (previousIndex != index)
+            {
+                ResetPhotoViewTransform(previousIndex);
+                ResetPhotoViewTransform(index);
+            }
             UpdateNavigationButtons();
             UpdateToolbarActions();
             _ = EnsureItemLoadedAsync(_items[index]);
             PreloadNeighbors(index);
+        }
+
+        /// <summary>立刻复位指定索引图片的缩放/平移/下拉位移等变换（切图时调用）。</summary>
+        private void ResetPhotoViewTransform(int index)
+        {
+            if (index < FirstPhotoIndex || index >= _items.Count) return;
+            FindPhotoViewForIndex(index)?.ResetView();
         }
 
         private void SelectIndex(int index)
@@ -851,11 +864,15 @@ namespace YunhaiUWP.Pages
             if (!_isOpen || index < FirstPhotoIndex || index >= _items.Count) return;
             if (index == _currentIndex && PhotoFlipView.SelectedIndex == index) return;
 
+            // 按下切换图片按钮 / 键盘左右时，立刻复位当前图片的缩放、平移与手势位移
+            ResetPhotoViewTransform(_currentIndex);
+
             _currentIndex = index;
             if (PhotoFlipView.SelectedIndex != index)
             {
                 PhotoFlipView.SelectedIndex = index;
             }
+            ResetPhotoViewTransform(index);
             UpdateNavigationButtons();
             UpdateToolbarActions();
             _ = EnsureItemLoadedAsync(_items[index]);

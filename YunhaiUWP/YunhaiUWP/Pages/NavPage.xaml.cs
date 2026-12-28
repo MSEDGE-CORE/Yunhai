@@ -1653,9 +1653,10 @@ namespace YunhaiUWP.Pages
             var dlg = new ContentDialog
             {
                 Title = "删除 " + (item.ChatName ?? item.ChatId),
-                Content = "聊天记录将从本地删除",
+                //Content = "将删除聊天内容",
                 CloseButtonText = "取消",
-                SecondaryButtonText = "删除"
+                SecondaryButtonText = "删除",
+                DefaultButton = ContentDialogButton.Close,
             };
             var result = await dlg.ShowAsync();
             if (result != ContentDialogResult.Secondary) return;

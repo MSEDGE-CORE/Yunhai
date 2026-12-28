@@ -110,12 +110,12 @@ namespace YunhaiUWP.Pages.EditPages
             var dialog = new ContentDialog
             {
                 Title = "移除成员",
-                Content = $"确定要将 {names} 移出群聊吗？",
+                //Content = $"确定要将 {names} 移出群聊吗？",
                 PrimaryButtonText = "移除",
                 CloseButtonText = "取消",
                 DefaultButton = ContentDialogButton.Close
             };
-            dialog.PrimaryButtonStyle = Application.Current.Resources["AccentButtonStyle"] as Style;
+            //dialog.PrimaryButtonStyle = Application.Current.Resources["AccentButtonStyle"] as Style;
             var result = await dialog.ShowAsync();
             if (result != ContentDialogResult.Primary) return;
 

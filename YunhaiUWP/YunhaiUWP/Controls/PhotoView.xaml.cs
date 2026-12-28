@@ -719,8 +719,9 @@ namespace YunhaiUWP.Controls
             }
             _wheelNavAccumulator += horizontalDelta;
 
-            const double WheelStep = 120.0;
-            if (Math.Abs(_wheelNavAccumulator) < WheelStep)
+            // 触控板横滑阈值取实际窗口宽度的一半
+            var wheelStep = Math.Max(Root.ActualWidth, 1) * 0.8;
+            if (Math.Abs(_wheelNavAccumulator) < wheelStep)
             {
                 return;
             }

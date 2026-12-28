@@ -19,7 +19,7 @@
                     </Grid>
                 </Grid>
                 <TextBlock Name="GroupName" HorizontalAlignment="Center"  FontFamily="HarmonyOS Sans SC"  FontSize="24" FontWeight="Bold" TextWrapping="WrapWholeWords" Margin="24,0,24,4" />
-                <TextBlock Name="GroupDescription" HorizontalAlignment="Center"  FontFamily="HarmonyOS Sans SC"  FontSize="16" FontWeight="Medium" TextWrapping="WrapWholeWords" Margin="24,0,24,4" Opacity="0.8"/>
+                <TextBlock Name="GroupDescription" HorizontalAlignment="Center"  FontFamily="HarmonyOS Sans SC"  FontSize="12" FontWeight="Medium" TextWrapping="WrapWholeWords" Margin="24,0,24,4" Opacity="0.8"/>
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,12,0,0">
                     <Grid CornerRadius="1000" Width="36" Height="36" VerticalAlignment="Top" HorizontalAlignment="Center" Margin="0">
                         <Image Name="ContactImage" HorizontalAlignment="Center" VerticalAlignment="Center" Stretch="UniformToFill"/>

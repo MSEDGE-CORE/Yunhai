@@ -71,7 +71,7 @@
                                           HorizontalAlignment="Right">
                                                 <Grid Background="{ThemeResource AccentFillColorDefaultBrush}" HorizontalAlignment="Right" VerticalAlignment="Stretch" Visibility="{x:Bind IsTextType, Converter={StaticResource BoolToVis}, Mode=OneWay}">
                                                     <TextBlock Text="{x:Bind DisplayContent, Mode=OneWay}"
-                                                       FontSize="16" MaxWidth="360"
+                                                       FontSize="14" MaxWidth="360"
                                                        TextWrapping="Wrap"
                                                        Foreground="{ThemeResource TextOnAccentFillColorPrimaryBrush}"
                                                        FontFamily="HarmonyOS Sans SC"
@@ -89,7 +89,7 @@
                                                                 <MenuFlyoutItem Text="引用" Click="MenuFlyout_Quote_Click" Tag="{x:Bind MessageId}">
 
                                                                     <MenuFlyoutItem.Icon>
-                                                                        <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE97A;" />
+                                                                        <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE0AB;" />
                                                                     </MenuFlyoutItem.Icon>
                                                                 </MenuFlyoutItem>
 
@@ -116,7 +116,7 @@
                                                 <Grid VerticalAlignment="Stretch"  HorizontalAlignment="Stretch" Visibility="{x:Bind IsPhotoType, Converter={StaticResource BoolToVis}, Mode=OneWay}" Background="Transparent" Tag="{x:Bind MessageId}" CanDrag="True" DragStarting="Bubble_DragStarting">
                                                     <StackPanel Orientation="Horizontal" Margin="0">
 
-                                                        <Grid BorderThickness="0" MinWidth="60" CornerRadius="8" MaxWidth="240"  MaxHeight="320" MinHeight="60" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,0,0">
+                                                        <Grid BorderThickness="0" MinWidth="60" CornerRadius="8" MaxWidth="240"  MaxHeight="240" MinHeight="60" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,0,0">
                                                             <Image Source="{x:Bind PhotoImage, Mode=OneWay}" Stretch="Uniform" />
                                                         </Grid>
 
@@ -141,7 +141,7 @@
                                                                 <MenuFlyoutItem Text="引用" FontFamily="HarmonyOS Sans SC" Click="MenuFlyout_Quote_Click" Tag="{x:Bind MessageId}">
 
                                                                     <MenuFlyoutItem.Icon>
-                                                                        <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE97A;" />
+                                                                        <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE0AB;" />
                                                                     </MenuFlyoutItem.Icon>
                                                                 </MenuFlyoutItem>
 
@@ -168,7 +168,7 @@
                                                     <Grid Margin="16,16,16,16">
 
                                                         <StackPanel Orientation="Vertical" VerticalAlignment="Top" Margin="0,0,0,0" MaxWidth="220">
-                                                            <TextBlock FontFamily="HarmonyOS Sans SC" Text="{x:Bind FileName, Mode=OneWay}" FontSize="16" TextTrimming="CharacterEllipsis"/>
+                                                            <TextBlock FontFamily="HarmonyOS Sans SC" Text="{x:Bind FileName, Mode=OneWay}" FontSize="14" TextTrimming="CharacterEllipsis"/>
                                                             <Grid Height="4"/>
                                                             <StackPanel Orientation="Horizontal"  MaxWidth="220">
                                                                 <TextBlock FontFamily="HarmonyOS Sans SC" Text="{x:Bind FileTypeText, Mode=OneWay}"  MaxWidth="110" FontSize="12" Opacity="0.5"/>
@@ -251,7 +251,7 @@
                                                                 <MenuFlyoutItem Text="引用" FontFamily="HarmonyOS Sans SC" Click="MenuFlyout_Quote_Click" Tag="{x:Bind MessageId}">
 
                                                                     <MenuFlyoutItem.Icon>
-                                                                        <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE97A;" />
+                                                                        <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE0AB;" />
                                                                     </MenuFlyoutItem.Icon>
                                                                 </MenuFlyoutItem>
 
@@ -300,7 +300,7 @@
                                                         <MenuFlyoutItem Text="引用" FontFamily="HarmonyOS Sans SC" Click="MenuFlyout_Quote_Click" Tag="{x:Bind MessageId}">
 
                                                             <MenuFlyoutItem.Icon>
-                                                                <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE97A;" />
+                                                                <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE0AB;" />
                                                             </MenuFlyoutItem.Icon>
                                                         </MenuFlyoutItem>
 
@@ -449,7 +449,7 @@ HorizontalAlignment="Right" Visibility="{x:Bind ShowQuote, Converter={StaticReso
 
                                         <Grid  HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" Visibility="{x:Bind IsTextType, Converter={StaticResource BoolToVis}, Mode=OneWay}">
                                             <TextBlock Text="{x:Bind DisplayContent, Mode=OneWay}"
-   FontSize="16" Margin="12,8,12,8"
+   FontSize="14" Margin="12,8,12,8"
    TextWrapping="Wrap"
    FontFamily="HarmonyOS Sans SC"
    IsTextSelectionEnabled="True">
@@ -467,7 +467,7 @@ HorizontalAlignment="Right" Visibility="{x:Bind ShowQuote, Converter={StaticReso
                                                         <MenuFlyoutItem Text="引用" FontFamily="HarmonyOS Sans SC" Click="MenuFlyout_Quote_Click" Tag="{x:Bind MessageId}">
 
                                                             <MenuFlyoutItem.Icon>
-                                                                <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE97A;" />
+                                                                <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE0AB;" />
                                                             </MenuFlyoutItem.Icon>
                                                         </MenuFlyoutItem>
 
@@ -493,7 +493,7 @@ HorizontalAlignment="Right" Visibility="{x:Bind ShowQuote, Converter={StaticReso
                                         <Grid VerticalAlignment="Stretch"  HorizontalAlignment="Stretch" Visibility="{x:Bind IsPhotoType, Converter={StaticResource BoolToVis}, Mode=OneWay}" Background="Transparent" Tag="{x:Bind MessageId}" CanDrag="True" DragStarting="Bubble_DragStarting">
                                             <StackPanel Orientation="Horizontal" Margin="0">
 
-                                                <Grid BorderThickness="0" CornerRadius="8" MinWidth="60" MaxWidth="240"  MaxHeight="320" MinHeight="60" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,0,0">
+                                                <Grid BorderThickness="0" CornerRadius="8" MinWidth="60" MaxWidth="240"  MaxHeight="240" MinHeight="60" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,0,0">
                                                     <Image Source="{x:Bind PhotoImage, Mode=OneWay}" Stretch="Uniform" />
                                                 </Grid>
 
@@ -518,7 +518,7 @@ HorizontalAlignment="Right" Visibility="{x:Bind ShowQuote, Converter={StaticReso
                                                         <MenuFlyoutItem Text="引用" Click="MenuFlyout_Quote_Click" Tag="{x:Bind MessageId}">
 
                                                             <MenuFlyoutItem.Icon>
-                                                                <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE97A;" />
+                                                                <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE0AB;" />
                                                             </MenuFlyoutItem.Icon>
                                                         </MenuFlyoutItem>
 
@@ -546,7 +546,7 @@ HorizontalAlignment="Right" Visibility="{x:Bind ShowQuote, Converter={StaticReso
                                             <Grid Margin="16,16,16,16">
 
                                                 <StackPanel Orientation="Vertical" VerticalAlignment="Top" Margin="0,0,0,0" MaxWidth="220">
-                                                    <TextBlock FontFamily="HarmonyOS Sans SC" Text="{x:Bind FileName, Mode=OneWay}" FontSize="16" TextTrimming="CharacterEllipsis"/>
+                                                    <TextBlock FontFamily="HarmonyOS Sans SC" Text="{x:Bind FileName, Mode=OneWay}" FontSize="14" TextTrimming="CharacterEllipsis"/>
                                                     <Grid Height="4"/>
                                                     <StackPanel Orientation="Horizontal"  MaxWidth="220">
                                                         <TextBlock FontFamily="HarmonyOS Sans SC" Text="{x:Bind FileTypeText, Mode=OneWay}"  MaxWidth="110" FontSize="12" Opacity="0.5"/>
@@ -631,7 +631,7 @@ HorizontalAlignment="Right" Visibility="{x:Bind ShowQuote, Converter={StaticReso
                                                         <MenuFlyoutItem Text="引用" FontFamily="HarmonyOS Sans SC" Click="MenuFlyout_Quote_Click" Tag="{x:Bind MessageId}">
 
                                                             <MenuFlyoutItem.Icon>
-                                                                <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE97A;" />
+                                                                <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE0AB;" />
                                                             </MenuFlyoutItem.Icon>
                                                         </MenuFlyoutItem>
 
@@ -681,7 +681,7 @@ HorizontalAlignment="Right" Visibility="{x:Bind ShowQuote, Converter={StaticReso
                                                         <MenuFlyoutItem Text="引用" FontFamily="HarmonyOS Sans SC" Click="MenuFlyout_Quote_Click" Tag="{x:Bind MessageId}">
 
                                                             <MenuFlyoutItem.Icon>
-                                                                <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE97A;" />
+                                                                <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE0AB;" />
                                                             </MenuFlyoutItem.Icon>
                                                         </MenuFlyoutItem>
 
@@ -745,7 +745,7 @@ HorizontalAlignment="Right" Visibility="{x:Bind ShowQuote, Converter={StaticReso
                         </StackPanel>
 
                         <TextBlock Text="{x:Bind RecalledText, Mode=OneWay}"
-                                    FontSize="14"
+                                    FontSize="12"
                                     Opacity="0.5"
                                     Margin="0,0,0,10"
                                     HorizontalAlignment="Center"
@@ -753,7 +753,7 @@ HorizontalAlignment="Right" Visibility="{x:Bind ShowQuote, Converter={StaticReso
                                     Visibility="{x:Bind IsRecalled, Converter={StaticResource BoolToVis}, Mode=OneWay}"/>
 
                          <TextBlock Text="{x:Bind TickleText, Mode=OneWay}"
-                                    FontSize="14"
+                                    FontSize="12"
                                     Opacity="0.5"
                                     Margin="0,0,0,10"
                                     HorizontalAlignment="Center"
