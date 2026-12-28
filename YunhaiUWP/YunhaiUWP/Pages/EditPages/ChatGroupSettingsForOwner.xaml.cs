@@ -118,18 +118,28 @@ namespace YunhaiUWP.Pages.EditPages
             }
 
             var groupInfo = app.ChatGroupInfo?.FirstOrDefault(g => g.ChatId == _chatGroupId);
+            // 有群备注时本地显示名（聊天页 header / 会话列表）仍应保留备注，不能被新群名覆盖
+            var remark = GetNavPage()?.GetCachedRemarkForGroup(_chatGroupId) ?? "";
+            if (string.IsNullOrEmpty(remark))
+            {
+                try
+                {
+                    var settings = await NavPage.FetchCustomizedChatGroupAsync(_chatGroupId);
+                    remark = settings?.RemarkForGroup ?? "";
+                }
+                catch { }
+            }
+            var displayName = !string.IsNullOrEmpty(remark) ? remark : newName;
             if (groupInfo != null)
             {
-                groupInfo.ChatName = newName;
+                groupInfo.ChatName = displayName;
                 groupInfo.ChatGroupDescription = newDesc;
             }
 
             var chatItem = app.ChatList?.FirstOrDefault(c => c.ChatId == _chatGroupId);
             if (chatItem != null)
             {
-                // 有群备注时列表仍显示备注，否则显示新群名
-                var remark = GetNavPage()?.GetCachedRemarkForGroup(_chatGroupId) ?? "";
-                chatItem.ChatName = !string.IsNullOrEmpty(remark) ? remark : newName;
+                chatItem.ChatName = displayName;
             }
 
             if (_selectedGroupImage != null && !string.IsNullOrEmpty(_selectedGroupImageBase64))

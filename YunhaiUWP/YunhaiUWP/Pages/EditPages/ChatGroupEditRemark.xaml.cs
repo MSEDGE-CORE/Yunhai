@@ -35,9 +35,19 @@ namespace YunhaiUWP.Pages.EditPages
         private async void LoadRemark()
         {
             if (string.IsNullOrEmpty(_chatGroupId)) return;
+            var navPage = GetNavPage();
+            // 先用内存缓存立即填充，避免等待网络期间文本框为空
+            var cached = navPage?.GetCachedRemarkForGroup(_chatGroupId) ?? "";
+            TextBox_NewRemark.Text = cached;
+
             var settings = await NavPage.FetchCustomizedChatGroupAsync(_chatGroupId);
-            if (settings != null && TextBox_NewRemark.FocusState == FocusState.Unfocused)
-                TextBox_NewRemark.Text = settings.RemarkForGroup ?? "";
+            if (settings == null) return;
+            var remark = settings.RemarkForGroup ?? "";
+            navPage?.SetCachedRemarkForGroup(_chatGroupId, remark);
+            // 服务端权威值到达时，仅当用户未修改且未聚焦文本框才覆盖，避免打断输入
+            if (TextBox_NewRemark.FocusState == FocusState.Unfocused &&
+                string.Equals(TextBox_NewRemark.Text, cached, StringComparison.Ordinal))
+                TextBox_NewRemark.Text = remark;
         }
 
         private async void Button_SaveChanges_Click(object sender, RoutedEventArgs e)
@@ -60,19 +70,15 @@ namespace YunhaiUWP.Pages.EditPages
             navPage?.SetCachedRemarkForGroup(_chatGroupId, remark);
 
             var chatItem = app.ChatList?.FirstOrDefault(c => c.ChatId == _chatGroupId);
-            if (chatItem != null)
+            var groupInfo = app.ChatGroupInfo?.FirstOrDefault(g => g.ChatId == _chatGroupId);
+            // 清空备注时回退到权威群名（不能读 groupInfo.ChatName，它现在可能就是旧备注）
+            var displayName = !string.IsNullOrEmpty(remark)
+                ? remark
+                : (await NavPage.FetchChatGroupDetailAsync(_chatGroupId))?.ChatGroupName;
+            if (!string.IsNullOrEmpty(displayName))
             {
-                if (!string.IsNullOrEmpty(remark))
-                {
-                    chatItem.ChatName = remark;
-                }
-                else
-                {
-                    // 清空备注时回退到权威群名，避免残留旧备注
-                    var detail = await NavPage.FetchChatGroupDetailAsync(_chatGroupId);
-                    var groupInfo = app.ChatGroupInfo?.FirstOrDefault(g => g.ChatId == _chatGroupId);
-                    chatItem.ChatName = detail?.ChatGroupName ?? groupInfo?.ChatName ?? chatItem.ChatName;
-                }
+                if (chatItem != null) chatItem.ChatName = displayName;
+                if (groupInfo != null) groupInfo.ChatName = displayName;
             }
 
             try
