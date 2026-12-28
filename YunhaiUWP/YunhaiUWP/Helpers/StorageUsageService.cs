@@ -195,6 +195,8 @@ namespace YunhaiUWP.Helpers
                 var values = ApplicationData.Current.LocalSettings.Values;
                 foreach (var key in new[]
                 {
+                    "bgServerMessageCursorUtc_" + userId,
+                    // 旧游标键仅作历史残留清理，不再读写
                     "bgMessageSyncLastUtc_" + userId,
                     "bgMessageSyncLastServerUtc_" + userId,
                     "messageToastNotified_" + userId

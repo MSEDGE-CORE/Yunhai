@@ -181,8 +181,8 @@ namespace YunhaiUWP.Pages
 
         // Cancellation token for message receive loop
         private CancellationTokenSource _messageLoopCts;
-        private long _lastMessageUtc = 0;
-        private long _lastServerUtc = -1;
+        // 新游标：只认服务端 thisServerUtc，-1 表示首次全量；不沿用旧的 _lastMessageUtc / _lastServerUtc
+        private long _serverMessageCursorUtc = -1;
         private bool _messageSyncStateLoaded = false;
         private readonly object _syncStateLock = new object();
         private readonly SemaphoreSlim _syncStateSaveSemaphore = new SemaphoreSlim(1, 1);
@@ -970,7 +970,7 @@ namespace YunhaiUWP.Pages
 
         // 新版拉取：带 LastServerUtc 走新版混型数组 [thisServerUtc, {msg}...]。
         // success=false 表示网络/HTTP/鉴权失败或空数组（服务端鉴权失败返 []），不能推进任何游标。
-        private async Task<(bool success, long? thisServerUtc, List<ChatMessageDto> messages)> FetchNewChatMessagesAsync(long lastUtc, long currentUtc, long lastServerUtc, bool containAlreadyReadUpdates = false)
+        private async Task<(bool success, long? thisServerUtc, List<ChatMessageDto> messages)> FetchNewChatMessagesAsync(long lastServerUtc, bool containAlreadyReadUpdates = false)
         {
             try
             {
@@ -990,7 +990,7 @@ namespace YunhaiUWP.Pages
                 handler.ServerCertificateCustomValidationCallback = System.Net.Http.HttpClientHandler.DangerousAcceptAnyServerCertificateValidator;
                 using var http = new System.Net.Http.HttpClient(handler);
                 var url = server.TrimEnd('/') + "/api/getNewChatMessages";
-                var req = new { UserId = app.CurrentUserInfo.UserId ?? string.Empty, Password = storedPwd, LastUtc = lastUtc, CurrentUtc = currentUtc, LastServerUtc = lastServerUtc, ContainAlreadyReadUpdates = containAlreadyReadUpdates };
+                var req = new { UserId = app.CurrentUserInfo.UserId ?? string.Empty, Password = storedPwd, LastServerUtc = lastServerUtc, ContainAlreadyReadUpdates = containAlreadyReadUpdates };
                 var json = System.Text.Json.JsonSerializer.Serialize(req, new System.Text.Json.JsonSerializerOptions { PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase });
                 using var content = new System.Net.Http.StringContent(json, System.Text.Encoding.UTF8, "application/json");
                 var resp = await http.PostAsync(url, content).ConfigureAwait(false);
@@ -2177,8 +2177,7 @@ namespace YunhaiUWP.Pages
                 lock (_syncStateLock)
                 {
                     if (_messageSyncStateLoaded) return;
-                    if (_lastMessageUtc <= 0 && st.lastMessageUtc > 0) _lastMessageUtc = st.lastMessageUtc;
-                    _lastServerUtc = st.lastServerUtc < 0 ? -1 : st.lastServerUtc;
+                    _serverMessageCursorUtc = st.serverMessageCursorUtc < 0 ? -1 : st.serverMessageCursorUtc;
                     foreach (var gid in st.historySyncedGroupIds)
                         if (!string.IsNullOrEmpty(gid)) _historySyncedGroupIds.Add(gid);
                     _messageSyncStateLoaded = true;
@@ -2194,15 +2193,14 @@ namespace YunhaiUWP.Pages
             await _syncStateSaveSemaphore.WaitAsync().ConfigureAwait(false);
             try
             {
-                long lastMsgUtc, lastServerUtc;
+                long serverMessageCursorUtc;
                 List<string> syncedIds;
                 lock (_syncStateLock)
                 {
-                    lastMsgUtc = _lastMessageUtc;
-                    lastServerUtc = _lastServerUtc;
+                    serverMessageCursorUtc = _serverMessageCursorUtc;
                     syncedIds = _historySyncedGroupIds.ToList();
                 }
-                await App.SaveMessageSyncStateAsync(userId, lastMsgUtc, lastServerUtc, syncedIds).ConfigureAwait(false);
+                await App.SaveMessageSyncStateAsync(userId, serverMessageCursorUtc, syncedIds).ConfigureAwait(false);
             }
             catch (Exception ex) { Debug.WriteLine("SaveSyncStateNowAsync error: " + ex); }
             finally { _syncStateSaveSemaphore.Release(); }
@@ -2623,7 +2621,7 @@ namespace YunhaiUWP.Pages
                 // Fire-and-forget loop on thread-pool; loop waits 1s after handler completes
                 _ = Task.Run(async () =>
                 {
-                    // 按账号恢复同步游标（LastMessageUtc / LastServerUtc / HistorySyncedGroupIds）；无记录保持 0 / -1 首次全量。
+                    // 按账号恢复同步游标（ServerMessageCursorUtc / HistorySyncedGroupIds）；无记录保持 -1 首次全量。
                     if (!string.IsNullOrEmpty(syncUserId))
                         await LoadMessageSyncStateOnceAsync(syncUserId).ConfigureAwait(false);
                     while (!token.IsCancellationRequested)
@@ -2981,12 +2979,10 @@ namespace YunhaiUWP.Pages
                             // 拉取新消息 + MDU 变更 → 合并缓存 → 落盘缓存 → 更新 ChatList → 最后落同步游标
                             try
                             {
-                                var currentUtc = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-                                var fetchFrom = _lastMessageUtc;
                                 long lastServerUtcSnapshot;
-                                lock (_syncStateLock) lastServerUtcSnapshot = _lastServerUtc;
+                                lock (_syncStateLock) lastServerUtcSnapshot = _serverMessageCursorUtc;
 
-                                var (ok, thisServerUtc, fetchedMessages) = await FetchNewChatMessagesAsync(fetchFrom, currentUtc, lastServerUtcSnapshot, false).ConfigureAwait(false);
+                                var (ok, thisServerUtc, fetchedMessages) = await FetchNewChatMessagesAsync(lastServerUtcSnapshot, false).ConfigureAwait(false);
 
                                 // 请求失败或鉴权失败（ok=false）时不推进任何游标，下一轮原游标重试
                                 if (ok)
@@ -3192,11 +3188,13 @@ namespace YunhaiUWP.Pages
                                     }
                                     catch (Exception exToast) { Debug.WriteLine("Foreground message toast error: " + exToast); }
 
-                                    // 5) 消息缓存、ChatList 均已落盘后，推进并持久化游标（LastServerUtc 仅在新版有效响应时更新）
-                                    lock (_syncStateLock)
+                                    // 5) 消息缓存、ChatList 均已落盘后，仅用服务端 thisServerUtc 推进新游标；旧版响应不推进
+                                    if (thisServerUtc.HasValue)
                                     {
-                                        _lastMessageUtc = Math.Max(_lastMessageUtc, currentUtc);
-                                        if (thisServerUtc.HasValue) _lastServerUtc = thisServerUtc.Value;
+                                        lock (_syncStateLock)
+                                        {
+                                            _serverMessageCursorUtc = Math.Max(_serverMessageCursorUtc, thisServerUtc.Value);
+                                        }
                                     }
                                     if (!string.IsNullOrEmpty(syncUserId))
                                         await SaveSyncStateNowAsync(syncUserId).ConfigureAwait(false);
@@ -3245,8 +3243,7 @@ namespace YunhaiUWP.Pages
                 lock (_syncStateLock)
                 {
                     _messageSyncStateLoaded = false;
-                    _lastServerUtc = -1;
-                    _lastMessageUtc = 0;
+                    _serverMessageCursorUtc = -1;
                     _historySyncedGroupIds.Clear();
                     _historyInFlightGroupIds.Clear();
                 }

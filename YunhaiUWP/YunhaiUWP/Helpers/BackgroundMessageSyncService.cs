@@ -16,14 +16,13 @@ namespace YunhaiUWP.Helpers
     /// <summary>
     /// TimeTrigger 进程内后台任务：
     /// 每轮直接用 /api/getNewChatMessages 探测当前用户连接状态并拉取新消息，只弹 Toast，不落盘消息缓存。
-    /// 后台游标独立存 LocalSettings，每轮与前台 MessageSync.dpapi 游标取大值，避免与前台重复通知或互相覆盖。
+    /// 后台游标独立存 LocalSettings（新服务端游标），每轮与前台 MessageSync.dpapi 的服务端游标取大值，避免重复通知或互相覆盖。
     /// </summary>
     public static class BackgroundMessageSyncService
     {
         public const string TaskName = "YunhaiMessageSync";
         private const int TriggerFreshnessMinutes = 15;
-        private const string LastUtcKeyPrefix = "bgMessageSyncLastUtc_";
-        private const string LastServerUtcKeyPrefix = "bgMessageSyncLastServerUtc_";
+        private const string ServerMessageCursorKeyPrefix = "bgServerMessageCursorUtc_";
 
         private static bool _registrationInFlight;
 
@@ -97,27 +96,23 @@ namespace YunhaiUWP.Helpers
                 var password = ReadPassword(login.UserEmail);
                 if (string.IsNullOrEmpty(password)) return;
 
-                // 游标：后台独立游标与前台游标取大值
+                // 游标：后台新服务端游标与前台服务端游标取大值（-1 表示尚未同步）
                 var foregroundState = await App.LoadMessageSyncFullStateAsync(user.UserId).ConfigureAwait(false);
-                var (bgLastUtc, bgLastServerUtc) = LoadBackgroundCursor(user.UserId);
-                long lastUtc = Math.Max(bgLastUtc, foregroundState.lastMessageUtc);
-                long fgLastServerUtc = foregroundState.lastServerUtc < 0 ? -1 : foregroundState.lastServerUtc;
-                long currentUtc = Math.Max(DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
-                    Math.Max(lastUtc, Math.Max(bgLastServerUtc, fgLastServerUtc)));
-                long lastServerUtc = bgLastServerUtc;
+                long bgCursor = LoadBackgroundCursor(user.UserId);
+                long fgCursor = foregroundState.serverMessageCursorUtc < 0 ? -1 : foregroundState.serverMessageCursorUtc;
+                long cursor = Math.Max(bgCursor, fgCursor);
 
                 // 同一接口完成「连接探测 + 鉴权 + 新消息拉取」；ok=false 时不推进任何游标
                 var (ok, thisServerUtc, messages) = await FetchNewChatMessagesAsync(
-                    server, user.UserId, password, lastUtc, currentUtc, lastServerUtc).ConfigureAwait(false);
+                    server, user.UserId, password, cursor).ConfigureAwait(false);
                 if (!ok) return;
 
                 var context = await BuildToastContextAsync(user).ConfigureAwait(false);
                 await MessageToastService.ShowForMessagesAsync(user.UserId, messages, context).ConfigureAwait(false);
 
                 // 仅写 LocalSettings 后台游标；绝不写 MessageSync.dpapi / ChatList.dpapi / ChatContent
-                long newLastUtc = Math.Max(lastUtc, thisServerUtc ?? currentUtc);
-                long newLastServerUtc = thisServerUtc ?? bgLastServerUtc;
-                SaveBackgroundCursor(user.UserId, newLastUtc, newLastServerUtc);
+                if (thisServerUtc.HasValue)
+                    SaveBackgroundCursor(user.UserId, thisServerUtc.Value);
             }
             catch (Exception ex) { Debug.WriteLine("RunBackgroundRoundAsync error: " + ex); }
         }
@@ -179,25 +174,22 @@ namespace YunhaiUWP.Helpers
 
         // ===== 后台游标（LocalSettings） =====
 
-        private static (long lastUtc, long lastServerUtc) LoadBackgroundCursor(string userId)
+        private static long LoadBackgroundCursor(string userId)
         {
             try
             {
                 var values = ApplicationData.Current.LocalSettings.Values;
-                long lastUtc = values.ContainsKey(LastUtcKeyPrefix + userId) && values[LastUtcKeyPrefix + userId] is long u ? u : 0;
-                long lastServerUtc = values.ContainsKey(LastServerUtcKeyPrefix + userId) && values[LastServerUtcKeyPrefix + userId] is long s ? s : -1;
-                return (lastUtc > 0 ? lastUtc : 0, lastServerUtc < 0 ? -1 : lastServerUtc);
+                var key = ServerMessageCursorKeyPrefix + userId;
+                return values.ContainsKey(key) && values[key] is long s && s >= 0 ? s : -1;
             }
-            catch { return (0, -1); }
+            catch { return -1; }
         }
 
-        private static void SaveBackgroundCursor(string userId, long lastUtc, long lastServerUtc)
+        private static void SaveBackgroundCursor(string userId, long cursor)
         {
             try
             {
-                var values = ApplicationData.Current.LocalSettings.Values;
-                values[LastUtcKeyPrefix + userId] = lastUtc;
-                values[LastServerUtcKeyPrefix + userId] = lastServerUtc < 0 ? -1 : lastServerUtc;
+                ApplicationData.Current.LocalSettings.Values[ServerMessageCursorKeyPrefix + userId] = cursor < 0 ? -1 : cursor;
             }
             catch (Exception ex) { Debug.WriteLine("SaveBackgroundCursor error: " + ex); }
         }
@@ -205,7 +197,7 @@ namespace YunhaiUWP.Helpers
         // ===== 请求与显示上下文 =====
 
         private static async Task<(bool ok, long? thisServerUtc, List<MessageToastItem> messages)> FetchNewChatMessagesAsync(
-            string server, string userId, string password, long lastUtc, long currentUtc, long lastServerUtc)
+            string server, string userId, string password, long lastServerUtc)
         {
             try
             {
@@ -217,8 +209,6 @@ namespace YunhaiUWP.Helpers
                 {
                     UserId = userId,
                     Password = password,
-                    LastUtc = lastUtc,
-                    CurrentUtc = currentUtc,
                     LastServerUtc = lastServerUtc,
                     ContainAlreadyReadUpdates = false
                 };
@@ -230,26 +220,21 @@ namespace YunhaiUWP.Helpers
 
                 using var doc = JsonDocument.Parse(respText);
                 var root = doc.RootElement;
-                // 鉴权失败时服务端返回 []（Program.cs:370），不推进游标
-                if (root.ValueKind != JsonValueKind.Array || root.GetArrayLength() == 0)
+                // 鉴权失败时服务端返回 []（不带游标）；旧版纯对象数组也不推进服务端游标
+                if (root.ValueKind != JsonValueKind.Array || root.GetArrayLength() == 0 ||
+                    root[0].ValueKind != JsonValueKind.Number)
                     return (false, null, null);
 
+                long ts = root[0].GetInt64();
                 var opts = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
-                if (root[0].ValueKind == JsonValueKind.Number)
+                var list = new List<MessageToastItem>();
+                for (int i = 1; i < root.GetArrayLength(); i++)
                 {
-                    long ts = root[0].GetInt64();
-                    var list = new List<MessageToastItem>();
-                    for (int i = 1; i < root.GetArrayLength(); i++)
-                    {
-                        if (root[i].ValueKind != JsonValueKind.Object) continue;
-                        var item = JsonSerializer.Deserialize<MessageToastItem>(root[i].GetRawText(), opts);
-                        if (item != null) list.Add(item);
-                    }
-                    return (true, ts, list);
+                    if (root[i].ValueKind != JsonValueKind.Object) continue;
+                    var item = JsonSerializer.Deserialize<MessageToastItem>(root[i].GetRawText(), opts);
+                    if (item != null) list.Add(item);
                 }
-
-                var legacy = JsonSerializer.Deserialize<List<MessageToastItem>>(respText, opts) ?? new List<MessageToastItem>();
-                return (true, null, legacy);
+                return (true, ts, list);
             }
             catch (Exception ex) { Debug.WriteLine("Bg FetchNewChatMessagesAsync error: " + ex); return (false, null, null); }
         }

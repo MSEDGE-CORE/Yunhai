@@ -363,9 +363,8 @@ app.MapPost("/api/getNewChatMessages", async (HttpContext http) =>
     if (req == null) return Results.BadRequest();
     if (req.LastServerUtc.HasValue)
     {
-        var nowUtc = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
         var (thisServerUtc, messages) = ChatGroupStore.GetNewChatMessagesV2(
-            req.UserId, req.Password, req.LastUtc ?? 0, req.CurrentUtc ?? nowUtc, req.LastServerUtc.Value, req.ContainAlreadyReadUpdates);
+            req.UserId, req.Password, req.LastServerUtc.Value, req.ContainAlreadyReadUpdates);
         // 鉴权失败返回 []（不带游标），客户端只在首元素为数字时才推进 LastServerUtc
         if (messages == null) return Results.Json(Array.Empty<object>());
         var list = new List<object> { thisServerUtc };

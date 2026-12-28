@@ -1279,6 +1279,7 @@ public record LeaveChatGroupRequest(string UserId, string Password, string Targe
 public record RemoveChatGroupMemberRequest(string UserId, string Password, string TargetGroupId, List<string> TargetUserId);
 public record GetCustomizedChatGroupForUserRequest(string UserId, string Password, string TargetGroupId);
 public record SendChatMessageRequest(string UserId, string Password, Class_ChatMessageDto Message);
+// LastUtc/CurrentUtc 仅保留给旧版客户端；新版只传 LastServerUtc（-1 表示首次全量）
 public record GetNewChatMessagesRequest(string UserId, string Password, long? LastUtc = null, long? CurrentUtc = null, long? LastServerUtc = null, bool ContainAlreadyReadUpdates = false);
 public record GetHistoryChatMessagesRequest(string UserId, string Password, string GroupId);
 public record RecallChatMessageRequest(string UserId, string Password, string MessageId);
@@ -2347,7 +2348,8 @@ public static class ChatGroupStore
               }
 
              var msgId = string.IsNullOrEmpty(message.MessageId) ? Guid.NewGuid().ToString("D") : message.MessageId;
-             var sentUtc = message.MessageSentUtc > 0 ? message.MessageSentUtc : DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+             // 消息时间一律取服务端时间，忽略客户端 MessageSentUtc，保证与服务端游标/MDU 同钟
+             var sentUtc = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
 
              using var tx = conn.BeginTransaction();
              using (var cmd2 = conn.CreateCommand())
@@ -2541,9 +2543,9 @@ public static class ChatGroupStore
         }
     }
 
-    // 新版接口：新时段消息 + MessageDynamicUpdate 索引覆盖到的变更消息，返回 ([thisServerUtc, {...msg}...]) 由端点组装
+    // 新版接口：仅按服务端游标拉取消息 + MessageDynamicUpdate 索引覆盖到的变更消息，返回 ([thisServerUtc, {...msg}...]) 由端点组装
     public static (long thisServerUtc, List<Dictionary<string, object>>? messages) GetNewChatMessagesV2(
-        string userId, string password, long lastUtc, long currentUtc, long lastServerUtc, bool containAlreadyReadUpdates)
+        string userId, string password, long lastServerUtc, bool containAlreadyReadUpdates)
     {
         EnsureInitialized();
         lock (_lock)
@@ -2564,13 +2566,13 @@ public static class ChatGroupStore
             BuildGroupMetaCaches(conn, groupIds, out var groupNameCache, out var memberNickCache);
             var merged = new Dictionary<string, Dictionary<string, object>>(StringComparer.OrdinalIgnoreCase);
 
+            // MessageSentUtc 由服务端写入，与 lastServerUtc 同钟；不设上界，避免采样后写入的消息被漏掉（可能重复下发，客户端按 MessageId 去重）
             foreach (var gid in groupIds)
             {
                 using var cmd = conn.CreateCommand();
-                cmd.CommandText = $"SELECT {MessageSelectColumns} FROM ChatMessages m WHERE m.ToChatGroupId=@gid AND m.MessageSentUtc>=@last AND m.MessageSentUtc<=@now";
+                cmd.CommandText = $"SELECT {MessageSelectColumns} FROM ChatMessages m WHERE m.ToChatGroupId=@gid AND m.MessageSentUtc>=@lsu";
                 cmd.Parameters.AddWithValue("@gid", gid);
-                cmd.Parameters.AddWithValue("@last", lastUtc);
-                cmd.Parameters.AddWithValue("@now", currentUtc);
+                cmd.Parameters.AddWithValue("@lsu", lastServerUtc);
                 using var reader = cmd.ExecuteReader();
                 while (reader.Read())
                 {
