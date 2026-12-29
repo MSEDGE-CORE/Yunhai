@@ -600,8 +600,8 @@ namespace YunhaiUWP.FluentSheet
             int target = e.Direction > 0 ? index + 1 : index - 1;
             if (target >= FirstPhotoIndex && target < _items.Count)
             {
-                // 手势翻页不复位当前图片：保留松手后 PhotoView 的平滑归位动画
-                SelectIndex(target, resetTransform: false);
+                // 滚轮翻页复位图片缩放与位置；触摸手势翻页不复位，保留松手后的平滑归位动画
+                SelectIndex(target, resetTransform: e.IsWheelNavigation);
                 e.Accepted = true;
             }
             else
@@ -763,8 +763,8 @@ namespace YunhaiUWP.FluentSheet
         {
             if (index < FirstPhotoIndex || index >= _items.Count) return;
 
-            // 按钮 / 键盘（左右、Home/End）切图时立刻复位当前图片的缩放、平移与手势位移；
-            // 手势滑动翻页传 false，保留 PhotoView 松手后的平滑归位动画。
+            // 按钮 / 键盘（左右、Home/End）与滚轮横滑翻页立刻复位当前图片的缩放、平移与手势位移；
+            // 触摸手势滑动翻页传 false，保留 PhotoView 松手后的平滑归位动画。
             if (resetTransform)
             {
                 ResetPhotoViewTransform(_currentIndex);
@@ -784,6 +784,10 @@ namespace YunhaiUWP.FluentSheet
             _ = EnsureItemLoadedAsync(_items[index]);
             PreloadNeighbors(index);
             RefreshVisiblePhotoView(index);
+            if (resetTransform)
+            {
+                ResetPhotoViewTransform(index);
+            }
         }
 
         /// <summary>立刻复位指定索引图片的缩放/平移/下拉位移等变换。</summary>

@@ -864,8 +864,8 @@ namespace YunhaiUWP.FluentSheet
             if (!_isOpen || index < FirstPhotoIndex || index >= _items.Count) return;
             if (index == _currentIndex && PhotoFlipView.SelectedIndex == index) return;
 
-            // 只有按钮 / 键盘（左右、PageUp/PageDown、Home/End）切图才立刻复位当前图片的缩放、平移与手势位移；
-            // 手势滑动翻页传 false，保留 PhotoView 松手后的平滑归位动画（AnimateSwipeBack）。
+            // 按钮 / 键盘（左右、PageUp/PageDown、Home/End）与滚轮横滑翻页立刻复位当前图片的缩放、平移与手势位移；
+            // 触摸手势滑动翻页传 false，保留 PhotoView 松手后的平滑归位动画（AnimateSwipeBack）。
             if (resetTransform)
             {
                 ResetPhotoViewTransform(_currentIndex);
@@ -918,14 +918,15 @@ namespace YunhaiUWP.FluentSheet
             }
 
             int before = _currentIndex;
-            // 手势翻页不复位当前图片：保留松手后 PhotoView 的平滑归位动画
+            // 滚轮翻页复位图片缩放与位置；触摸手势翻页不复位，保留松手后的平滑归位动画
+            var resetTransform = e.IsWheelNavigation;
             if (e.Direction > 0)
             {
-                GoNext(resetTransform: false);
+                GoNext(resetTransform);
             }
             else if (e.Direction < 0)
             {
-                GoPrevious(resetTransform: false);
+                GoPrevious(resetTransform);
             }
             e.Accepted = _currentIndex != before;
         }

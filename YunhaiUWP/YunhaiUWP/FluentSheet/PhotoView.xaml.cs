@@ -14,13 +14,17 @@ namespace YunhaiUWP.FluentSheet
     /// <summary>Raised when a fit-size swipe wants to move to the previous or next photo.</summary>
     public sealed class PhotoSwipeEventArgs : EventArgs
     {
-        public PhotoSwipeEventArgs(int direction)
+        public PhotoSwipeEventArgs(int direction, bool isWheelNavigation = false)
         {
             Direction = direction;
+            IsWheelNavigation = isWheelNavigation;
         }
 
         /// <summary>-1 for the previous photo, +1 for the next one.</summary>
         public int Direction { get; }
+
+        /// <summary>True when paging was triggered by horizontal wheel / touchpad scroll rather than a touch drag.</summary>
+        public bool IsWheelNavigation { get; }
 
         /// <summary>Set by the owner when the navigation actually happened.</summary>
         public bool Accepted { get; set; }
@@ -728,7 +732,7 @@ namespace YunhaiUWP.FluentSheet
 
             var direction = _wheelNavAccumulator > 0 ? 1 : -1;
             _wheelNavAccumulator = 0;
-            RequestSwipe(direction);
+            RequestSwipe(direction, isWheelNavigation: true);
         }
 
         private void Root_PointerPressed(object sender, PointerRoutedEventArgs e)
@@ -975,9 +979,9 @@ namespace YunhaiUWP.FluentSheet
             UpdateTransforms();
         }
 
-        private bool RequestSwipe(int direction)
+        private bool RequestSwipe(int direction, bool isWheelNavigation = false)
         {
-            var args = new PhotoSwipeEventArgs(direction);
+            var args = new PhotoSwipeEventArgs(direction, isWheelNavigation);
             SwipeRequested?.Invoke(this, args);
             return args.Accepted;
         }

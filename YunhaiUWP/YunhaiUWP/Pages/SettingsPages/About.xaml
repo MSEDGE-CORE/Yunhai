@@ -88,8 +88,8 @@
                     </Grid>
                 </Grid>
                 <TextBlock Text="云海" HorizontalAlignment="Center" FontFamily="HarmonyOS Sans SC" FontSize="24" FontWeight="Bold" TextWrapping="WrapWholeWords" Margin="24,0,24,4" Visibility="Visible"/>
-                <TextBlock Name="TextVersion" HorizontalAlignment="Center"  FontFamily="HarmonyOS Sans SC"  FontSize="16" FontWeight="Medium" TextWrapping="WrapWholeWords" Margin="24,0,24,4" Opacity="0.8"/>
-                <TextBlock Name="TextFoundNewVer" Text="" Visibility="Visible" HorizontalAlignment="Center"  FontFamily="HarmonyOS Sans SC"  FontSize="16" FontWeight="Medium" TextWrapping="WrapWholeWords" Margin="24,0,24,4" Opacity="0.8"/>
+                <TextBlock Name="TextVersion" HorizontalAlignment="Center"  FontFamily="HarmonyOS Sans SC"  FontSize="14" FontWeight="Medium" TextWrapping="WrapWholeWords" Margin="24,0,24,4" Opacity="0.8"/>
+                <TextBlock Name="TextFoundNewVer" Text="" Visibility="Visible" HorizontalAlignment="Center"  FontFamily="HarmonyOS Sans SC"  FontSize="14" FontWeight="Medium" TextWrapping="WrapWholeWords" Margin="24,0,24,4" Opacity="0.8"/>
 
 
                 <Grid Height="12"/>

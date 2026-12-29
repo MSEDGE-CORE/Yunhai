@@ -270,7 +270,7 @@ namespace YunhaiUWP.Pages.SettingsPages
                 var title = new TextBlock
                 {
                     FontFamily = new Windows.UI.Xaml.Media.FontFamily("HarmonyOS Sans SC"),
-                    FontSize = 20,
+                    FontSize = 18,
                     FontWeight = Windows.UI.Text.FontWeights.Bold,
                     Margin = new Thickness(0, 0, 0, 8),
                     Text = log.DisplayVersion
@@ -278,7 +278,7 @@ namespace YunhaiUWP.Pages.SettingsPages
                 var body = new TextBlock
                 {
                     FontFamily = new Windows.UI.Xaml.Media.FontFamily("HarmonyOS Sans SC"),
-                    FontSize = 16,
+                    FontSize = 14,
                     FontWeight = Windows.UI.Text.FontWeights.Normal,
                     LineHeight = 24,
                     Margin = new Thickness(0, 0, 0, 16),
