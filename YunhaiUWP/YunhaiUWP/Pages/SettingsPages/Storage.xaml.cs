@@ -111,5 +111,24 @@ namespace YunhaiUWP.Pages.SettingsPages
             try { Sheet.Close(); } catch { }
             await CoreApplication.RequestRestartAsync(string.Empty);
         }
+
+        private async void Button_ClearMyChatContent_Click(object sender, RoutedEventArgs e)
+        {
+            var dialog = new ContentDialog
+            {
+                Title = "重置聊天内容",
+                //Content = "删除本地聊天内容，重启后重新获取",
+                PrimaryButtonText = "重置",
+                CloseButtonText = "取消",
+                DefaultButton = ContentDialogButton.Close
+            };
+            var result = await dialog.ShowAsync();
+            if (result != ContentDialogResult.Primary) return;
+
+            await StorageUsageService.ClearMyChatContentAsync();
+
+            try { Sheet.Close(); } catch { }
+            await CoreApplication.RequestRestartAsync(string.Empty);
+        }
     }
 }

@@ -28,6 +28,7 @@
                 </Grid>
                 <Grid Margin="0,2">
                     <controls:SettingsCard Name="Card_ChatContentSize" Margin="0,0" FontFamily="HarmonyOS Sans SC"  IsClickEnabled="False" Header="聊天内容" HeaderIcon="{ui:FontIcon Glyph=&#xE8BD;}" Description=" "/>
+                    <Button Name="Button_ClearMyChatContent" Click="Button_ClearMyChatContent_Click" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,26,0" FontFamily="HarmonyOS Sans SC" Content="重置"/>
                 </Grid>
                 <Grid Margin="0,2">
                     <controls:SettingsCard Name="Card_OtherUsersSize" Margin="0,0" FontFamily="HarmonyOS Sans SC"  IsClickEnabled="False" Header="其他用户的数据" HeaderIcon="{ui:FontIcon Glyph=&#xE77B;}" Description=" "/>

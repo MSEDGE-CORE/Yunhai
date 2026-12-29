@@ -21,6 +21,14 @@ internal static class DpapiStorage
         await WriteAtomicAsync(folder, file.Name, text);
     }
 
+    /// <summary>直接按目录+文件名原子写入，避免先 CreateFileAsync(ReplaceExisting) 截断旧文件后写入失败导致数据丢失。</summary>
+    public static Task WriteTextAsync(StorageFolder folder, string fileName, string text)
+    {
+        if (folder == null) throw new ArgumentNullException(nameof(folder));
+        if (string.IsNullOrEmpty(fileName)) throw new ArgumentNullException(nameof(fileName));
+        return WriteAtomicAsync(folder, fileName, text);
+    }
+
     /// <summary>先写临时文件再重命名替换，避免 ReplaceExisting 截断期间读端拿到空文件或半截数据。</summary>
     private static async Task WriteAtomicAsync(StorageFolder folder, string fileName, string text)
     {

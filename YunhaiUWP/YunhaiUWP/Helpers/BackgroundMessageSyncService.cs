@@ -110,9 +110,9 @@ namespace YunhaiUWP.Helpers
                 var context = await BuildToastContextAsync(user).ConfigureAwait(false);
                 await MessageToastService.ShowForMessagesAsync(user.UserId, messages, context).ConfigureAwait(false);
 
-                // 仅写 LocalSettings 后台游标；绝不写 MessageSync.dpapi / ChatList.dpapi / ChatContent
-                if (thisServerUtc.HasValue)
-                    SaveBackgroundCursor(user.UserId, thisServerUtc.Value);
+                // 仅写 LocalSettings 后台游标（Toast 成功之后）；绝不写 MessageSync.dpapi / ChatList.dpapi / ChatContent
+                if (thisServerUtc.HasValue && !SaveBackgroundCursor(user.UserId, thisServerUtc.Value))
+                    Debug.WriteLine("RunBackgroundRoundAsync: SaveBackgroundCursor failed, keep old cursor");
             }
             catch (Exception ex) { Debug.WriteLine("RunBackgroundRoundAsync error: " + ex); }
         }
@@ -185,13 +185,18 @@ namespace YunhaiUWP.Helpers
             catch { return -1; }
         }
 
-        private static void SaveBackgroundCursor(string userId, long cursor)
+        private static bool SaveBackgroundCursor(string userId, long cursor)
         {
+            if (StorageUsageService.IsClearingMyChatContent) return false;
             try
             {
-                ApplicationData.Current.LocalSettings.Values[ServerMessageCursorKeyPrefix + userId] = cursor < 0 ? -1 : cursor;
+                var key = ServerMessageCursorKeyPrefix + userId;
+                var values = ApplicationData.Current.LocalSettings.Values;
+                var current = values.ContainsKey(key) && values[key] is long s && s >= 0 ? s : -1;
+                values[key] = Math.Max(current, cursor < 0 ? -1 : cursor);
+                return true;
             }
-            catch (Exception ex) { Debug.WriteLine("SaveBackgroundCursor error: " + ex); }
+            catch (Exception ex) { Debug.WriteLine("SaveBackgroundCursor error: " + ex); return false; }
         }
 
         // ===== 请求与显示上下文 =====

@@ -41,6 +41,10 @@ namespace YunhaiUWP.Helpers
         private const string ChatContentFolderName = "ChatContent";
         private const string VaultResource = "YunhaiUWP";
 
+        private static volatile bool _isClearingMyChatContent;
+        /// <summary>清空本账号聊天内容期间为 true，抑制前台/后台并发落盘重新生成游标与缓存。</summary>
+        public static bool IsClearingMyChatContent => _isClearingMyChatContent;
+
         public static string FormatSize(long bytes)
         {
             if (bytes <= 0) return "0B";
@@ -220,6 +224,63 @@ namespace YunhaiUWP.Helpers
                 }
             }
             catch (Exception ex) { Debug.WriteLine("StorageUsageService.RemoveVaultCredentials error: " + ex); }
+        }
+
+        /// <summary>
+        /// 清空当前账号的聊天内容并重置该账号所有游标：删除 ChatContent/、ChatList、ChatGroupInfo、MessageSync，
+        /// 以及 LocalSettings 中该账号的前后台游标与通知去重记录。
+        /// 保留登录凭证（PasswordVault）、登录状态（LoginState.dpapi）、CurrentUser.dpapi、
+        /// Downloads 下载文件与索引，以及其他账号数据。
+        /// </summary>
+        public static async Task ClearMyChatContentAsync()
+        {
+            var userId = (Application.Current as App)?.CurrentUserInfo?.UserId ?? string.Empty;
+            if (string.IsNullOrEmpty(userId)) return;
+            _isClearingMyChatContent = true; // 先抑制并发落盘，再删除文件与游标，直到重启
+            try
+            {
+                var folder = await ApplicationData.Current.LocalFolder.TryGetItemAsync(userId) as StorageFolder;
+                if (folder != null)
+                {
+                    var chatContent = await folder.TryGetItemAsync(ChatContentFolderName);
+                    if (chatContent != null)
+                    {
+                        try { await chatContent.DeleteAsync(StorageDeleteOption.PermanentDelete); }
+                        catch (Exception ex) { Debug.WriteLine("ClearMyChatContentAsync delete ChatContent error: " + ex); }
+                    }
+                    var chatContentPath = Path.Combine(folder.Path, ChatContentFolderName);
+                    if (Directory.Exists(chatContentPath))
+                    {
+                        try { Directory.Delete(chatContentPath, true); }
+                        catch (Exception ex) { Debug.WriteLine("ClearMyChatContentAsync delete ChatContent path error: " + ex); }
+                    }
+
+                    foreach (var name in new[]
+                    {
+                        "ChatList.dpapi", "ChatList.json",
+                        "ChatGroupInfo.dpapi", "ChatGroupInfo.json",
+                        "MessageSync.dpapi"
+                    })
+                    {
+                        try
+                        {
+                            var item = await folder.TryGetItemAsync(name);
+                            if (item != null) await item.DeleteAsync(StorageDeleteOption.PermanentDelete);
+                        }
+                        catch (Exception ex) { Debug.WriteLine($"ClearMyChatContentAsync delete {name} error: {ex}"); }
+                        var path = Path.Combine(folder.Path, name);
+                        if (File.Exists(path))
+                        {
+                            try { File.Delete(path); }
+                            catch (Exception ex) { Debug.WriteLine($"ClearMyChatContentAsync delete path {name} error: {ex}"); }
+                        }
+                    }
+                }
+
+                // 重置本账号的前后台消息游标与 Toast 通知去重记录（LocalSettings 中其他全局设置不动）
+                RemoveUserSettings(userId);
+            }
+            catch (Exception ex) { Debug.WriteLine("StorageUsageService.ClearMyChatContentAsync error: " + ex); }
         }
 
         /// <summary>重置应用环境：注销后台任务、清空 LocalFolder/TemporaryFolder/LocalSettings 与全部 Vault 凭据。</summary>

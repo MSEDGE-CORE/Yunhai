@@ -21,12 +21,12 @@ using Windows.UI.Xaml.Media;
 using Windows.UI.Xaml.Media.Animation;
 using Windows.UI.Xaml.Media.Imaging;
 using Windows.UI.Xaml.Navigation;
-using YunhaiUWP.Controls;
 using YunhaiUWP.Helpers;
+using YunhaiUWP.Pages;
 
 #nullable enable
 
-namespace YunhaiUWP.Pages
+namespace YunhaiUWP.FluentSheet
 {
     /// <summary>One photo shown in the preview FlipView.</summary>
     public sealed class PhotoPreviewItem : INotifyPropertyChanged
@@ -88,7 +88,7 @@ namespace YunhaiUWP.Pages
     /// 照片预览层：放在 NavPage 最上层，支持当前会话内图片翻页、缩放拖动、
     /// 单次切换背景色以及和聊天气泡之间的 ConnectedAnimation。
     /// </summary>
-    public sealed partial class PhotoPreview : Page
+    public sealed partial class PhotoPreviewPage : Page
     {
         private const int FirstPhotoIndex = 2;
         private const string EnterAnimationKeyBase = "ChatToPhotoPreview";
@@ -111,7 +111,7 @@ namespace YunhaiUWP.Pages
         private bool _hasHiddenNativeFlipButtons;
         private Storyboard? _toolbarSlideStoryboard;
 
-        public PhotoPreview()
+        public PhotoPreviewPage()
         {
             this.InitializeComponent();
             PhotoFlipView.ItemsSource = _items;
@@ -859,39 +859,46 @@ namespace YunhaiUWP.Pages
             FindPhotoViewForIndex(index)?.ResetView();
         }
 
-        private void SelectIndex(int index)
+        private void SelectIndex(int index, bool resetTransform = true)
         {
             if (!_isOpen || index < FirstPhotoIndex || index >= _items.Count) return;
             if (index == _currentIndex && PhotoFlipView.SelectedIndex == index) return;
 
-            // 按下切换图片按钮 / 键盘左右时，立刻复位当前图片的缩放、平移与手势位移
-            ResetPhotoViewTransform(_currentIndex);
+            // 只有按钮 / 键盘（左右、PageUp/PageDown、Home/End）切图才立刻复位当前图片的缩放、平移与手势位移；
+            // 手势滑动翻页传 false，保留 PhotoView 松手后的平滑归位动画（AnimateSwipeBack）。
+            if (resetTransform)
+            {
+                ResetPhotoViewTransform(_currentIndex);
+            }
 
             _currentIndex = index;
             if (PhotoFlipView.SelectedIndex != index)
             {
                 PhotoFlipView.SelectedIndex = index;
             }
-            ResetPhotoViewTransform(index);
+            if (resetTransform)
+            {
+                ResetPhotoViewTransform(index);
+            }
             UpdateNavigationButtons();
             UpdateToolbarActions();
             _ = EnsureItemLoadedAsync(_items[index]);
             PreloadNeighbors(index);
         }
 
-        private void GoPrevious()
+        private void GoPrevious(bool resetTransform = true)
         {
             if (_currentIndex > FirstPhotoIndex)
             {
-                SelectIndex(_currentIndex - 1);
+                SelectIndex(_currentIndex - 1, resetTransform);
             }
         }
 
-        private void GoNext()
+        private void GoNext(bool resetTransform = true)
         {
             if (_currentIndex >= FirstPhotoIndex && _currentIndex < _items.Count - 1)
             {
-                SelectIndex(_currentIndex + 1);
+                SelectIndex(_currentIndex + 1, resetTransform);
             }
         }
 
@@ -911,13 +918,14 @@ namespace YunhaiUWP.Pages
             }
 
             int before = _currentIndex;
+            // 手势翻页不复位当前图片：保留松手后 PhotoView 的平滑归位动画
             if (e.Direction > 0)
             {
-                GoNext();
+                GoNext(resetTransform: false);
             }
             else if (e.Direction < 0)
             {
-                GoPrevious();
+                GoPrevious(resetTransform: false);
             }
             e.Accepted = _currentIndex != before;
         }

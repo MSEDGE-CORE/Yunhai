@@ -9,7 +9,7 @@ using Windows.UI.Xaml.Media;
 using Windows.UI.Xaml.Media.Animation;
 using Windows.UI.Xaml.Media.Imaging;
 
-namespace YunhaiUWP.Controls
+namespace YunhaiUWP.FluentSheet
 {
     /// <summary>Raised when a fit-size swipe wants to move to the previous or next photo.</summary>
     public sealed class PhotoSwipeEventArgs : EventArgs

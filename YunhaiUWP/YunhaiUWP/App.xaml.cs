@@ -700,8 +700,7 @@ namespace YunhaiUWP
                 };
                 var json = System.Text.Json.JsonSerializer.Serialize(dto, _pascalCaseOptions);
                 var folder = await ApplicationData.Current.LocalFolder.CreateFolderAsync(user.UserId ?? "unknown", CreationCollisionOption.OpenIfExists);
-                var file = await folder.CreateFileAsync("CurrentUser.dpapi", CreationCollisionOption.ReplaceExisting);
-                await DpapiStorage.WriteTextAsync(file, json);
+                await DpapiStorage.WriteTextAsync(folder, "CurrentUser.dpapi", json);
             }
             catch (Exception ex)
             {
@@ -727,8 +726,7 @@ namespace YunhaiUWP
                 }).ToList();
                 var json = System.Text.Json.JsonSerializer.Serialize(dtoList, _pascalCaseOptions);
                 var folder = await ApplicationData.Current.LocalFolder.CreateFolderAsync(userId, CreationCollisionOption.OpenIfExists);
-                var file = await folder.CreateFileAsync("Contacts.dpapi", CreationCollisionOption.ReplaceExisting);
-                await DpapiStorage.WriteTextAsync(file, json);
+                await DpapiStorage.WriteTextAsync(folder, "Contacts.dpapi", json);
             }
             catch (Exception ex)
             {
@@ -736,9 +734,12 @@ namespace YunhaiUWP
             }
         }
 
-        public static async Task SaveChatListLocallyAsync(string userId, ObservableCollection<Class_ChatList> chatList, ObservableCollection<Class_ChatGroupInfo> chatGroupInfo)
+        // 返回是否全部落盘成功；调用方（消息同步）必须在成功后才推进游标
+        public static async Task<bool> SaveChatListLocallyAsync(string userId, ObservableCollection<Class_ChatList> chatList, ObservableCollection<Class_ChatGroupInfo> chatGroupInfo)
         {
-            if (string.IsNullOrEmpty(userId) || chatList == null) return;
+            if (string.IsNullOrEmpty(userId) || chatList == null) return false;
+            if (StorageUsageService.IsClearingMyChatContent) return false;
+            bool chatListSaved = false;
             try
             {
                 var dtoList = chatList.Select(c => new Class_ChatList
@@ -754,17 +755,17 @@ namespace YunhaiUWP
                 }).ToList();
                 var json = System.Text.Json.JsonSerializer.Serialize(dtoList, _pascalCaseOptions);
                 var folder = await ApplicationData.Current.LocalFolder.CreateFolderAsync(userId, CreationCollisionOption.OpenIfExists);
-                var file = await folder.CreateFileAsync("ChatList.dpapi", CreationCollisionOption.ReplaceExisting);
-                await DpapiStorage.WriteTextAsync(file, json);
+                await DpapiStorage.WriteTextAsync(folder, "ChatList.dpapi", json);
+                chatListSaved = true;
             }
             catch (Exception ex)
             {
                 Debug.WriteLine($"SaveChatListLocallyAsync error: {ex}");
             }
 
+            if (chatGroupInfo == null) return chatListSaved;
             try
             {
-                if (chatGroupInfo == null) return;
                 var dtoGroupList = chatGroupInfo.Select(g => new Class_ChatGroupInfo
                 {
                     ChatId = g.ChatId ?? string.Empty,
@@ -776,12 +777,13 @@ namespace YunhaiUWP
                 }).ToList();
                 var json = System.Text.Json.JsonSerializer.Serialize(dtoGroupList, _pascalCaseOptions);
                 var folder = await ApplicationData.Current.LocalFolder.CreateFolderAsync(userId, CreationCollisionOption.OpenIfExists);
-                var file = await folder.CreateFileAsync("ChatGroupInfo.dpapi", CreationCollisionOption.ReplaceExisting);
-                await DpapiStorage.WriteTextAsync(file, json);
+                await DpapiStorage.WriteTextAsync(folder, "ChatGroupInfo.dpapi", json);
+                return chatListSaved;
             }
             catch (Exception ex)
             {
                 Debug.WriteLine($"SaveChatGroupInfoLocallyAsync error: {ex}");
+                return false;
             }
         }
 
@@ -823,6 +825,7 @@ namespace YunhaiUWP
         public static async Task<bool> SaveMessageSyncStateAsync(string userId, long serverMessageCursorUtc, IEnumerable<string> historySyncedGroupIds)
         {
             if (string.IsNullOrEmpty(userId)) return false;
+            if (StorageUsageService.IsClearingMyChatContent) return false;
             try
             {
                 var state = new MessageSyncState
@@ -833,8 +836,7 @@ namespace YunhaiUWP
                 };
                 var json = System.Text.Json.JsonSerializer.Serialize(state, _pascalCaseOptions);
                 var folder = await ApplicationData.Current.LocalFolder.CreateFolderAsync(userId, CreationCollisionOption.OpenIfExists);
-                var file = await folder.CreateFileAsync("MessageSync.dpapi", CreationCollisionOption.ReplaceExisting);
-                await DpapiStorage.WriteTextAsync(file, json);
+                await DpapiStorage.WriteTextAsync(folder, "MessageSync.dpapi", json);
                 return true;
             }
             catch (Exception ex)
@@ -929,9 +931,11 @@ namespace YunhaiUWP
             }
         }
 
-        public static async Task SaveChatContentLocallyAsync(string userId, string groupId, List<Class_ChatMessage> messages)
+        // 返回消息缓存是否落盘成功；调用方（消息同步）必须在成功后才推进游标
+        public static async Task<bool> SaveChatContentLocallyAsync(string userId, string groupId, List<Class_ChatMessage> messages)
         {
-            if (string.IsNullOrEmpty(userId) || string.IsNullOrEmpty(groupId) || messages == null) return;
+            if (string.IsNullOrEmpty(userId) || string.IsNullOrEmpty(groupId) || messages == null) return false;
+            if (StorageUsageService.IsClearingMyChatContent) return false;
             try
             {
                 var dtoList = messages.Where(m => !m.IsSpacer && !m.IsStaged).Select(m => new Class_ChatMessageDto
@@ -951,12 +955,13 @@ namespace YunhaiUWP
                 var json = System.Text.Json.JsonSerializer.Serialize(dtoList, _pascalCaseOptions);
                 var userFolder = await ApplicationData.Current.LocalFolder.CreateFolderAsync(userId, CreationCollisionOption.OpenIfExists);
                 var contentFolder = await userFolder.CreateFolderAsync("ChatContent", CreationCollisionOption.OpenIfExists);
-                var file = await contentFolder.CreateFileAsync(groupId + ".dpapi", CreationCollisionOption.ReplaceExisting);
-                await DpapiStorage.WriteTextAsync(file, json);
+                await DpapiStorage.WriteTextAsync(contentFolder, groupId + ".dpapi", json);
+                return true;
             }
             catch (Exception ex)
             {
                 Debug.WriteLine($"SaveChatContentLocallyAsync error: {ex}");
+                return false;
             }
         }
 

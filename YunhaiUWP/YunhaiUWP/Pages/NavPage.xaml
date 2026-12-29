@@ -488,6 +488,6 @@
             </Grid>
 
         <fs:FluentSheetHost x:Name="SheetHost" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"/>
-        <navpage:PhotoPreview x:Name="PhotoPreviewLayer"/>
+        <fs:PhotoPreviewPage x:Name="PhotoPreviewLayer"/>
     </Grid>
 </Page>

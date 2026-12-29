@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <UserControl
-    x:Class="YunhaiUWP.Controls.PhotoView"
+    x:Class="YunhaiUWP.FluentSheet.PhotoView"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     IsTabStop="False"
@@ -47,8 +47,7 @@
                       Height="38"
                       IsActive="False"
                       Visibility="Collapsed"
-                      IsHitTestVisible="False"
-                      Foreground="#B8FFFFFF" />
+                      IsHitTestVisible="False"/>
 
         <StackPanel x:Name="ErrorPanel"
                     Visibility="Collapsed"
@@ -58,14 +57,12 @@
                     Spacing="10">
             <FontIcon Glyph="&#xE783;"
                       FontSize="34"
-                      Foreground="#7C8798"
+                      
                       HorizontalAlignment="Center" />
-            <TextBlock Text="无法显示这张图片"
-                       Foreground="#C7D0DD"
+            <TextBlock Text="无法显示这张图片" FontFamily="HarmonyOS Sans SC"
                        FontSize="14"
                        HorizontalAlignment="Center" />
-            <TextBlock Text="文件可能已损坏，或使用了不支持的编码格式"
-                       Foreground="#778294"
+            <TextBlock Text="文件可能已损坏，或使用了不支持的编码格式"  FontFamily="HarmonyOS Sans SC"
                        FontSize="12"
                        HorizontalAlignment="Center" />
         </StackPanel>

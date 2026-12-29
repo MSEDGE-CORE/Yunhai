@@ -1077,7 +1077,7 @@ namespace YunhaiUWP.Pages
             return _messages.FirstOrDefault(m => string.Equals(m.MessageId, messageId, StringComparison.OrdinalIgnoreCase));
         }
 
-        // ===== 图片预览入口：聚合当前会话已加载的图片消息，交给 NavPage 内的 PhotoPreview 层 =====
+        // ===== 图片预览入口：聚合当前会话已加载的图片消息，交给 NavPage 内的 PhotoPreviewPage 层 =====
 
         private void Button_PhotoBubble_Click(object sender, RoutedEventArgs e)
         {

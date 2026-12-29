@@ -25,6 +25,7 @@ using Windows.UI.Xaml.Media;
 using Windows.UI.Xaml.Media.Animation;
 using Windows.UI.Xaml.Media.Imaging;
 using Windows.UI.Xaml.Navigation;
+using YunhaiUWP.FluentSheet;
 using YunhaiUWP.Helpers;
 
 // https://go.microsoft.com/fwlink/?LinkId=234238 上介绍了“空白页”项模板
@@ -109,7 +110,7 @@ namespace YunhaiUWP.Pages
 
         /// <summary>
         /// 供非聊天气泡入口（如“查找聊天内容-图片”Tab）打开预览：
-        /// 仍按设置走 主窗口(PhotoPreview，含 ConnectedAnimation) / 新窗口(PhotoWindow) / 系统打开。
+        /// 仍按设置走 主窗口(PhotoPreviewPage，含 ConnectedAnimation) / 新窗口(PhotoWindow) / 系统打开。
         /// </summary>
         public async Task ShowPhotoPreviewAsync(
             FrameworkElement animationSource,
@@ -133,7 +134,7 @@ namespace YunhaiUWP.Pages
                 if (await PhotoLaunchHelper.LaunchSystemViewerAsync(messages, startIndex)) return;
             }
 
-            // 主窗口（或新窗口/系统打开失败回退）：走 PhotoPreview 层，传入进入源与返回目标解析器
+            // 主窗口（或新窗口/系统打开失败回退）：走 PhotoPreviewPage 层，传入进入源与返回目标解析器
             if (PhotoPreviewLayer != null)
                 await PhotoPreviewLayer.OpenFromElementAsync(animationSource, messages, startIndex, resolveTargetImageAsync);
         }
@@ -2344,23 +2345,41 @@ namespace YunhaiUWP.Pages
             catch (Exception ex) { Debug.WriteLine("LoadMessageSyncStateOnceAsync error: " + ex); }
         }
 
-        // 必须在消息缓存和 ChatList 都落盘成功后调用；多任务并发写 MessageSync.dpapi 用信号量串行化
-        private async Task SaveSyncStateNowAsync(string userId)
+        // 必须在消息缓存和 ChatList 都落盘成功后调用；多任务并发写 MessageSync.dpapi 用信号量串行化。
+        // 只有 MessageSync.dpapi 写成功时才把新游标 / 已同步群提交到内存，保证内存游标不领先于磁盘。
+        private async Task<bool> SaveSyncStateNowAsync(string userId, long? advanceCursorUtc = null, string syncedHistoryGroupId = null)
         {
-            if (string.IsNullOrEmpty(userId)) return;
+            if (string.IsNullOrEmpty(userId)) return false;
             await _syncStateSaveSemaphore.WaitAsync().ConfigureAwait(false);
             try
             {
-                long serverMessageCursorUtc;
-                List<string> syncedIds;
+                long candidateCursor;
+                List<string> candidateSyncedIds;
                 lock (_syncStateLock)
                 {
-                    serverMessageCursorUtc = _serverMessageCursorUtc;
-                    syncedIds = _historySyncedGroupIds.ToList();
+                    candidateCursor = advanceCursorUtc.HasValue
+                        ? Math.Max(_serverMessageCursorUtc, advanceCursorUtc.Value)
+                        : _serverMessageCursorUtc;
+                    candidateSyncedIds = _historySyncedGroupIds.ToList();
+                    if (!string.IsNullOrEmpty(syncedHistoryGroupId) && !candidateSyncedIds.Contains(syncedHistoryGroupId))
+                        candidateSyncedIds.Add(syncedHistoryGroupId);
                 }
-                await App.SaveMessageSyncStateAsync(userId, serverMessageCursorUtc, syncedIds).ConfigureAwait(false);
+                var saved = await App.SaveMessageSyncStateAsync(userId, candidateCursor, candidateSyncedIds).ConfigureAwait(false);
+                if (!saved)
+                {
+                    Debug.WriteLine($"SaveSyncStateNowAsync failed, keep cursor at {_serverMessageCursorUtc}");
+                    return false;
+                }
+                lock (_syncStateLock)
+                {
+                    if (candidateCursor > _serverMessageCursorUtc)
+                        _serverMessageCursorUtc = candidateCursor;
+                    if (!string.IsNullOrEmpty(syncedHistoryGroupId))
+                        _historySyncedGroupIds.Add(syncedHistoryGroupId);
+                }
+                return true;
             }
-            catch (Exception ex) { Debug.WriteLine("SaveSyncStateNowAsync error: " + ex); }
+            catch (Exception ex) { Debug.WriteLine("SaveSyncStateNowAsync error: " + ex); return false; }
             finally { _syncStateSaveSemaphore.Release(); }
         }
 
@@ -2501,7 +2520,14 @@ namespace YunhaiUWP.Pages
                 lock (_cachedMessagesPerGroup)
                     snapshot = _cachedMessagesPerGroup.TryGetValue(groupId, out var c) && c != null ? c.ToList() : new List<Class_ChatMessage>();
                 if (!string.IsNullOrEmpty(userId))
-                    await App.SaveChatContentLocallyAsync(userId, groupId, snapshot).ConfigureAwait(false);
+                {
+                    var contentSaved = await App.SaveChatContentLocallyAsync(userId, groupId, snapshot).ConfigureAwait(false);
+                    if (!contentSaved)
+                    {
+                        Debug.WriteLine($"SyncSingleGroupHistoryAsync: ChatContent save failed, skip marking group {groupId} synced");
+                        return; // 落盘失败不标记已同步，下轮重拉
+                    }
+                }
 
                 // UI 线程建项/更新预览和未读并落盘 ChatList
                 await Dispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Normal, () =>
@@ -2550,14 +2576,17 @@ namespace YunhaiUWP.Pages
                 });
 
                 if (!string.IsNullOrEmpty(userId))
-                    await App.SaveChatListLocallyAsync(userId, (Application.Current as App).ChatList, (Application.Current as App).ChatGroupInfo).ConfigureAwait(false);
-
-                lock (_syncStateLock)
                 {
-                    _historySyncedGroupIds.Add(groupId);
+                    var chatListSaved = await App.SaveChatListLocallyAsync(userId, (Application.Current as App).ChatList, (Application.Current as App).ChatGroupInfo).ConfigureAwait(false);
+                    if (!chatListSaved)
+                    {
+                        Debug.WriteLine($"SyncSingleGroupHistoryAsync: ChatList save failed, skip marking group {groupId} synced");
+                        return; // 落盘失败不标记已同步，下轮重拉
+                    }
                 }
-                // 消息与 ChatList 均已落盘后才记录“该群历史已同步”
-                await SaveSyncStateNowAsync(userId).ConfigureAwait(false);
+
+                // 消息与 ChatList 均已落盘后才记录“该群历史已同步”（且仅在 MessageSync.dpapi 成功时提交内存标记）
+                await SaveSyncStateNowAsync(userId, syncedHistoryGroupId: groupId).ConfigureAwait(false);
             }
             catch (Exception ex) { Debug.WriteLine("SyncSingleGroupHistoryAsync error: " + ex); }
             finally
@@ -2784,6 +2813,7 @@ namespace YunhaiUWP.Pages
                     // 按账号恢复同步游标（ServerMessageCursorUtc / HistorySyncedGroupIds）；无记录保持 -1 首次全量。
                     if (!string.IsNullOrEmpty(syncUserId))
                         await LoadMessageSyncStateOnceAsync(syncUserId).ConfigureAwait(false);
+                    bool loggedInitialStoredCursor = false;
                     while (!token.IsCancellationRequested)
                     {
                         try
@@ -3152,12 +3182,19 @@ namespace YunhaiUWP.Pages
                                 long lastServerUtcSnapshot;
                                 lock (_syncStateLock) lastServerUtcSnapshot = _serverMessageCursorUtc;
 
+                                if (!loggedInitialStoredCursor)
+                                {
+                                    loggedInitialStoredCursor = true;
+                                    Trace.WriteLine("[MessageSync] 首次前台拉取前存储游标 ServerMessageCursorUtc=" + lastServerUtcSnapshot);
+                                }
+
                                 var (ok, thisServerUtc, fetchedMessages) = await FetchNewChatMessagesAsync(lastServerUtcSnapshot, false).ConfigureAwait(false);
 
                                 // 请求失败或鉴权失败（ok=false）时不推进任何游标，下一轮原游标重试
                                 if (ok)
                                 {
                                     var messages = fetchedMessages ?? new List<ChatMessageDto>();
+                                    bool cachePersisted = true; // 本轮消息缓存/ChatList 是否全部落盘成功
                                     if (messages.Count > 0)
                                     {
                                         if (messages.Count > 1) messages = messages.OrderBy(m => m.MessageSentUtc).ToList();
@@ -3183,7 +3220,7 @@ namespace YunhaiUWP.Pages
                                             // 1) 先合并进内存缓存（含撤回状态变更，保护本机 deleted 墓碑）
                                             MergeMessagesIntoCache(allNewClassMsgs);
 
-                                            // 2) 落盘各受影响群的聊天内容缓存，成功后才允许后面推进游标
+                                            // 2) 落盘各受影响群的聊天内容缓存，任一失败则本轮不推进游标
                                             var affectedGroupIds = allNewClassMsgs.Select(m => m.ToChatGroupId).Where(id => !string.IsNullOrEmpty(id)).Distinct().ToList();
                                             foreach (var gid in affectedGroupIds)
                                             {
@@ -3192,7 +3229,14 @@ namespace YunhaiUWP.Pages
                                                     if (_cachedMessagesPerGroup.TryGetValue(gid, out var cacheMsgs) && cacheMsgs != null)
                                                         cacheSnapshot = cacheMsgs.ToList();
                                                 if (cacheSnapshot != null)
-                                                    await App.SaveChatContentLocallyAsync(app4.CurrentUserInfo.UserId, gid, cacheSnapshot).ConfigureAwait(false);
+                                                {
+                                                    var saved = await App.SaveChatContentLocallyAsync(app4.CurrentUserInfo.UserId, gid, cacheSnapshot).ConfigureAwait(false);
+                                                    if (!saved)
+                                                    {
+                                                        cachePersisted = false;
+                                                        Debug.WriteLine($"FetchNewChatMessages: ChatContent save failed for group {gid}, skip cursor advance");
+                                                    }
+                                                }
                                             }
 
                                             foreach (var m in messages)
@@ -3342,9 +3386,14 @@ namespace YunhaiUWP.Pages
 
                                             try
                                             {
-                                                await App.SaveChatListLocallyAsync(app4.CurrentUserInfo.UserId, app4.ChatList, app4.ChatGroupInfo).ConfigureAwait(false);
+                                                var chatListSaved = await App.SaveChatListLocallyAsync(app4.CurrentUserInfo.UserId, app4.ChatList, app4.ChatGroupInfo).ConfigureAwait(false);
+                                                if (!chatListSaved)
+                                                {
+                                                    cachePersisted = false;
+                                                    Debug.WriteLine("FetchNewChatMessages: ChatList save failed, skip cursor advance");
+                                                }
                                             }
-                                            catch (Exception exSave) { Debug.WriteLine("SaveChatListLocally error: " + exSave); }
+                                            catch (Exception exSave) { cachePersisted = false; Debug.WriteLine("SaveChatListLocally error: " + exSave); }
 
                                             // 4) 已打开的后台聊天窗口同步合并（含撤回清空内容）
                                             try
@@ -3378,16 +3427,10 @@ namespace YunhaiUWP.Pages
                                     }
                                     catch (Exception exToast) { Debug.WriteLine("Foreground message toast error: " + exToast); }
 
-                                    // 5) 消息缓存、ChatList 均已落盘后，仅用服务端 thisServerUtc 推进新游标；旧版响应不推进
-                                    if (thisServerUtc.HasValue)
-                                    {
-                                        lock (_syncStateLock)
-                                        {
-                                            _serverMessageCursorUtc = Math.Max(_serverMessageCursorUtc, thisServerUtc.Value);
-                                        }
-                                    }
-                                    if (!string.IsNullOrEmpty(syncUserId))
-                                        await SaveSyncStateNowAsync(syncUserId).ConfigureAwait(false);
+                                    // 5) 只有消息缓存、ChatList 与 MessageSync.dpapi 全部落盘成功，才用服务端 thisServerUtc 推进游标；
+                                    // 任一失败则保留旧游标，下一轮以旧游标重拉（内存已合并，按 MessageId 去重）
+                                    if (cachePersisted && thisServerUtc.HasValue)
+                                        await SaveSyncStateNowAsync(syncUserId, advanceCursorUtc: thisServerUtc.Value).ConfigureAwait(false);
                                 }
                             }
                             catch (Exception exMsg)

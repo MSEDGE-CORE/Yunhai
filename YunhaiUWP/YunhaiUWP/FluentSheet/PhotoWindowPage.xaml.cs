@@ -22,13 +22,13 @@ using Windows.UI.Xaml.Controls.Primitives;
 using Windows.UI.Xaml.Media.Imaging;
 using Windows.UI.Xaml.Media;
 using Windows.UI.Xaml.Navigation;
-using YunhaiUWP.Controls;
 using YunhaiUWP.Helpers;
+using YunhaiUWP.Pages;
 using Windows.UI.Xaml.Input;
 
 #nullable enable
 
-namespace YunhaiUWP.Pages
+namespace YunhaiUWP.FluentSheet
 {
     /// <summary>Serializable snapshot of one photo for the standalone photo window.</summary>
     public sealed class PhotoWindowSeed
@@ -310,9 +310,9 @@ namespace YunhaiUWP.Pages
             try
             {
                 SystemNavigationManager.GetForCurrentView().AppViewBackButtonVisibility = AppViewBackButtonVisibility.Collapsed;
-                if (Window.Current.CoreWindow != null)
+                if (Window.Current.CoreWindow?.Dispatcher != null)
                 {
-                    Window.Current.CoreWindow.KeyDown += CoreWindow_KeyDown;
+                    Window.Current.CoreWindow.Dispatcher.AcceleratorKeyActivated += CoreDispatcher_AcceleratorKeyActivated;
                 }
             }
             catch { }
@@ -486,16 +486,23 @@ namespace YunhaiUWP.Pages
             PhotoFlipView.LayoutUpdated -= PhotoFlipView_LayoutUpdated;
             try
             {
-                if (Window.Current.CoreWindow != null)
+                if (Window.Current.CoreWindow?.Dispatcher != null)
                 {
-                    Window.Current.CoreWindow.KeyDown -= CoreWindow_KeyDown;
+                    Window.Current.CoreWindow.Dispatcher.AcceleratorKeyActivated -= CoreDispatcher_AcceleratorKeyActivated;
                 }
             }
             catch { }
         }
 
-        private void CoreWindow_KeyDown(CoreWindow sender, KeyEventArgs args)
+        /// <summary>
+        /// 用 AcceleratorKeyActivated（隧道路由，早于 XAML 控件）统一处理窗口按键，
+        /// 避免 FlipView 自己再响应左右键导致一次按键翻两张。
+        /// </summary>
+        private void CoreDispatcher_AcceleratorKeyActivated(Windows.UI.Core.CoreDispatcher sender, Windows.UI.Core.AcceleratorKeyEventArgs args)
         {
+            if (args.Handled) return;
+            if (!args.EventType.ToString().Contains("KeyDown")) return;
+
             switch (args.VirtualKey)
             {
                 case VirtualKey.Escape:
@@ -514,16 +521,30 @@ namespace YunhaiUWP.Pages
                     if (_currentIndex > FirstPhotoIndex)
                     {
                         SelectIndex(_currentIndex - 1);
-                        args.Handled = true;
                     }
+                    args.Handled = true;
                     break;
                 case VirtualKey.Right:
                 case VirtualKey.PageDown:
                     if (_currentIndex >= FirstPhotoIndex && _currentIndex < _items.Count - 1)
                     {
                         SelectIndex(_currentIndex + 1);
-                        args.Handled = true;
                     }
+                    args.Handled = true;
+                    break;
+                case VirtualKey.Home:
+                    if (_items.Count > FirstPhotoIndex)
+                    {
+                        SelectIndex(FirstPhotoIndex);
+                    }
+                    args.Handled = true;
+                    break;
+                case VirtualKey.End:
+                    if (_items.Count > FirstPhotoIndex)
+                    {
+                        SelectIndex(_items.Count - 1);
+                    }
+                    args.Handled = true;
                     break;
             }
         }
@@ -579,7 +600,8 @@ namespace YunhaiUWP.Pages
             int target = e.Direction > 0 ? index + 1 : index - 1;
             if (target >= FirstPhotoIndex && target < _items.Count)
             {
-                SelectIndex(target);
+                // 手势翻页不复位当前图片：保留松手后 PhotoView 的平滑归位动画
+                SelectIndex(target, resetTransform: false);
                 e.Accepted = true;
             }
             else
@@ -607,7 +629,7 @@ namespace YunhaiUWP.Pages
         private void PhotoView_SingleTapped(object sender, EventArgs e)
         {
             // 独立窗口始终禁用「单击返回」，不受 General 设置里的「单击」开关影响；
-            // 主窗口预览页 PhotoPreview 仍按 GeneralSettings.ExitOnTap 处理。
+            // 主窗口预览页 PhotoPreviewPage 仍按 GeneralSettings.ExitOnTap 处理。
             return;
         }
 
@@ -737,9 +759,17 @@ namespace YunhaiUWP.Pages
             MenuButton_SwitchLightDarkTheme.Text = IsDarkBackgroundNow ? "切换至浅色背景" : "切换至深色背景";
         }
 
-        private void SelectIndex(int index)
+        private void SelectIndex(int index, bool resetTransform = true)
         {
             if (index < FirstPhotoIndex || index >= _items.Count) return;
+
+            // 按钮 / 键盘（左右、Home/End）切图时立刻复位当前图片的缩放、平移与手势位移；
+            // 手势滑动翻页传 false，保留 PhotoView 松手后的平滑归位动画。
+            if (resetTransform)
+            {
+                ResetPhotoViewTransform(_currentIndex);
+            }
+
             _currentIndex = index;
             _isSyncingSelection = true;
             try
@@ -754,6 +784,16 @@ namespace YunhaiUWP.Pages
             _ = EnsureItemLoadedAsync(_items[index]);
             PreloadNeighbors(index);
             RefreshVisiblePhotoView(index);
+        }
+
+        /// <summary>立刻复位指定索引图片的缩放/平移/下拉位移等变换。</summary>
+        private void ResetPhotoViewTransform(int index)
+        {
+            if (index < FirstPhotoIndex || index >= _items.Count) return;
+            if (PhotoFlipView.ContainerFromIndex(index) is DependencyObject container)
+            {
+                FindDescendant<PhotoView>(container)?.ResetView();
+            }
         }
 
         private void GoPrevious()

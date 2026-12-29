@@ -802,7 +802,7 @@ namespace YunhaiUWP.Pages
             _ = Dispatcher.RunAsync(CoreDispatcherPriority.Low, () => GridView_Photos.SelectedIndex = -1);
         }
 
-        // 图片 Tab 单击：按默认预览方式打开（主窗口走 PhotoPreview + ConnectedAnimation，新窗口/系统同理）；
+        // 图片 Tab 单击：按默认预览方式打开（主窗口走 PhotoPreviewPage + ConnectedAnimation，新窗口/系统同理）；
         // 右键菜单“定位到此消息”仍保留原 JumpToMessageAsync 跳转逻辑。
         private async Task OpenPhotoPreviewFromGridAsync(PhotoGridItem clickedItem)
         {
