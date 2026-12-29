@@ -286,7 +286,7 @@ namespace YunhaiUWP
         public string FromUserId { get; set; }
         public string ToChatGroupId { get; set; }
         private string _messageType;
-        public string MessageType { get => _messageType; set { if (_messageType != value) { _messageType = value; OnPropertyChanged(nameof(MessageType)); OnPropertyChanged(nameof(IsTickle)); OnPropertyChanged(nameof(IsPhotoType)); OnPropertyChanged(nameof(IsFileType)); OnPropertyChanged(nameof(IsTextType)); OnPropertyChanged(nameof(IsChatHistoryType)); } } }
+        public string MessageType { get => _messageType; set { if (_messageType != value) { _messageType = value; OnPropertyChanged(nameof(MessageType)); OnPropertyChanged(nameof(IsTickle)); OnPropertyChanged(nameof(IsPhotoType)); OnPropertyChanged(nameof(IsFileType)); OnPropertyChanged(nameof(IsTextType)); OnPropertyChanged(nameof(IsChatHistoryType)); OnPropertyChanged(nameof(PhotoRedownloadVis)); } } }
         private string _messageContentJson;
         public string MessageContentJson { get => _messageContentJson; set { if (_messageContentJson != value) { _messageContentJson = value; OnPropertyChanged(nameof(MessageContentJson)); } } }
         public string MessageQuoteMessageId { get; set; }
@@ -297,7 +297,7 @@ namespace YunhaiUWP
         private double _spacerHeight = 60;
         public double SpacerHeight { get => _spacerHeight; set { if (_spacerHeight != value) { _spacerHeight = value; OnPropertyChanged(nameof(SpacerHeight)); } } }
         private string _messageStatus;
-        public string MessageStatus { get => _messageStatus; set { if (_messageStatus != value) { _messageStatus = value; OnPropertyChanged(nameof(MessageStatus)); OnPropertyChanged(nameof(IsRecalled)); OnPropertyChanged(nameof(IsDeleted)); OnPropertyChanged(nameof(IsFailed)); OnPropertyChanged(nameof(RecalledText)); OnPropertyChanged(nameof(IsFromOther)); OnPropertyChanged(nameof(IsPhotoType)); OnPropertyChanged(nameof(IsFileType)); OnPropertyChanged(nameof(IsTextType)); OnPropertyChanged(nameof(ShowSelfBubble)); } } }
+        public string MessageStatus { get => _messageStatus; set { if (_messageStatus != value) { _messageStatus = value; OnPropertyChanged(nameof(MessageStatus)); OnPropertyChanged(nameof(IsRecalled)); OnPropertyChanged(nameof(IsDeleted)); OnPropertyChanged(nameof(IsFailed)); OnPropertyChanged(nameof(RecalledText)); OnPropertyChanged(nameof(IsFromOther)); OnPropertyChanged(nameof(IsPhotoType)); OnPropertyChanged(nameof(IsFileType)); OnPropertyChanged(nameof(IsTextType)); OnPropertyChanged(nameof(ShowSelfBubble)); OnPropertyChanged(nameof(PhotoRedownloadVis)); } } }
         public String ReadMembers { get; set; }
         public string ToGroupThreadId { get; set; }
         public string FromUserNickName { get; set; }
@@ -326,6 +326,22 @@ namespace YunhaiUWP
         private BitmapImage _photoImage;
         public BitmapImage PhotoImage { get => _photoImage; set { if (_photoImage != value) { _photoImage = value; OnPropertyChanged(nameof(PhotoImage)); } } }
 
+        // 图片消息曾经下载成功过（持久化记录，文件被手动删除后仍为 true），用于「重新下载」始终显示
+        private bool _hasPhotoDownloadHistory;
+        public bool HasPhotoDownloadHistory
+        {
+            get => _hasPhotoDownloadHistory;
+            set
+            {
+                if (_hasPhotoDownloadHistory != value)
+                {
+                    _hasPhotoDownloadHistory = value;
+                    OnPropertyChanged(nameof(HasPhotoDownloadHistory));
+                    OnPropertyChanged(nameof(PhotoRedownloadVis));
+                }
+            }
+        }
+
         public bool IsSpacer { get; set; }
         public bool IsFailedHint { get; set; }
 
@@ -333,7 +349,7 @@ namespace YunhaiUWP
         public bool IsStaged
         {
             get => _isStaged;
-            set { if (_isStaged != value) { _isStaged = value; OnPropertyChanged(nameof(IsStaged)); OnPropertyChanged(nameof(FileDownloadItemVis)); OnPropertyChanged(nameof(FileActionItemsVis)); } }
+            set { if (_isStaged != value) { _isStaged = value; OnPropertyChanged(nameof(IsStaged)); OnPropertyChanged(nameof(FileDownloadItemVis)); OnPropertyChanged(nameof(FileActionItemsVis)); OnPropertyChanged(nameof(PhotoRedownloadVis)); } }
         }
 
         private bool _showTime = true;
@@ -383,11 +399,11 @@ namespace YunhaiUWP
         private double _downloadProgress;
         public double DownloadProgress { get => _downloadProgress; set { if (_downloadProgress != value) { _downloadProgress = value; OnPropertyChanged(nameof(DownloadProgress)); OnPropertyChanged(nameof(TransferProgress)); } } }
         private bool _isDownloading;
-        public bool IsDownloading { get => _isDownloading; set { if (_isDownloading != value) { _isDownloading = value; OnPropertyChanged(nameof(IsDownloading)); OnPropertyChanged(nameof(IsBusy)); OnPropertyChanged(nameof(TransferProgress)); OnPropertyChanged(nameof(FileDownloadItemVis)); OnPropertyChanged(nameof(FileActionItemsVis)); OnPropertyChanged(nameof(FileCancelItemVis)); } } }
+        public bool IsDownloading { get => _isDownloading; set { if (_isDownloading != value) { _isDownloading = value; OnPropertyChanged(nameof(IsDownloading)); OnPropertyChanged(nameof(IsBusy)); OnPropertyChanged(nameof(TransferProgress)); OnPropertyChanged(nameof(FileDownloadItemVis)); OnPropertyChanged(nameof(FileActionItemsVis)); OnPropertyChanged(nameof(FileCancelItemVis)); OnPropertyChanged(nameof(PhotoRedownloadVis)); } } }
         private double _uploadProgress;
         public double UploadProgress { get => _uploadProgress; set { if (_uploadProgress != value) { _uploadProgress = value; OnPropertyChanged(nameof(UploadProgress)); OnPropertyChanged(nameof(TransferProgress)); } } }
         private bool _isUploading;
-        public bool IsUploading { get => _isUploading; set { if (_isUploading != value) { _isUploading = value; OnPropertyChanged(nameof(IsUploading)); OnPropertyChanged(nameof(IsBusy)); OnPropertyChanged(nameof(TransferProgress)); OnPropertyChanged(nameof(FileDownloadItemVis)); OnPropertyChanged(nameof(FileActionItemsVis)); OnPropertyChanged(nameof(FileCancelItemVis)); } } }
+        public bool IsUploading { get => _isUploading; set { if (_isUploading != value) { _isUploading = value; OnPropertyChanged(nameof(IsUploading)); OnPropertyChanged(nameof(IsBusy)); OnPropertyChanged(nameof(TransferProgress)); OnPropertyChanged(nameof(FileDownloadItemVis)); OnPropertyChanged(nameof(FileActionItemsVis)); OnPropertyChanged(nameof(FileCancelItemVis)); OnPropertyChanged(nameof(PhotoRedownloadVis)); } } }
         private bool _isFileDownloaded;
         public bool IsFileDownloaded { get => _isFileDownloaded; set { if (_isFileDownloaded != value) { _isFileDownloaded = value; OnPropertyChanged(nameof(IsFileDownloaded)); OnPropertyChanged(nameof(FileDownloadItemVis)); OnPropertyChanged(nameof(FileActionItemsVis)); } } }
 
@@ -396,6 +412,9 @@ namespace YunhaiUWP
         public Visibility FileDownloadItemVis => (!_isFileDownloaded && !IsBusy && !_isStaged) ? Visibility.Visible : Visibility.Collapsed;
         public Visibility FileActionItemsVis => (_isFileDownloaded && !IsBusy && !_isStaged) ? Visibility.Visible : Visibility.Collapsed;
         public Visibility FileCancelItemVis => IsBusy ? Visibility.Visible : Visibility.Collapsed;
+
+        // 图片气泡右键「重新下载」：首次下载成功后始终显示（即使本地缓存文件被手动删除）
+        public Visibility PhotoRedownloadVis => (IsPhotoType && _hasPhotoDownloadHistory && !IsBusy && !_isStaged) ? Visibility.Visible : Visibility.Collapsed;
 
         private string _fileTypeText;
         /// <summary>文件扩展名（带点，如 ".exe"），展示在文件气泡里，随元数据刷新。</summary>

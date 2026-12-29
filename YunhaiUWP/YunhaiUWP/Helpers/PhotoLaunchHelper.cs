@@ -116,7 +116,8 @@ namespace YunhaiUWP.Helpers
                 var entries = msg.FileEntries;
                 if (entries == null || entries.Count == 0)
                     entries = CloudFileService.ParseEntries(msg.MessageContentJson);
-                var fileId = entries?.FirstOrDefault()?.FileId;
+                var entry = entries?.FirstOrDefault();
+                var fileId = entry?.FileId;
                 if (string.IsNullOrEmpty(fileId)) return null;
 
                 var existing = CloudFileService.GetLocalFile(fileId)
@@ -125,8 +126,8 @@ namespace YunhaiUWP.Helpers
 
                 if (allowDownload)
                 {
-                    var (ok, temp, _, _, _) = await CloudFileService.DownloadToTempFileAsync(fileId, null);
-                    if (ok) return temp;
+                    // 系统查看器路径：同样先下载并恢复缓存，再交给系统打开
+                    return await PhotoCacheHelper.EnsureCachedFileAsync(fileId, entry, forceRedownload: false);
                 }
             }
             catch (Exception ex)

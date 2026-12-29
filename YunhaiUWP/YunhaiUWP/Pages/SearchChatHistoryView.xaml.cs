@@ -172,6 +172,7 @@ namespace YunhaiUWP.Pages
         {
             int initSeq = ++_initSeq;
             _groupId = groupId ?? string.Empty;
+            _ = CloudFileService.EnsureIndexLoadedAsync();
 
             _searchDebounceTimer?.Stop();
             _searchSeq++;
@@ -823,14 +824,24 @@ namespace YunhaiUWP.Pages
                     return;
                 }
 
+                // 点击时重新识别本地文件是否已被手动删除；缺失则重新下载并等待完成后再打开预览
+                var clickedMessage = clickedItem.MessageInternal;
+                if (clickedMessage == null) return;
+                bool ready = await PhotoCacheHelper.LoadPhotoAsync(clickedMessage, PhotoLoadMode.EnsureForOpen);
+                if (!ready || clickedMessage.PhotoImage == null) return;
+                clickedItem.NotifyPhotoImageChanged();
+                GridView_Photos.UpdateLayout();
+
                 var photos = _allPhotoItems.Where(p => p?.MessageInternal != null).Select(p => p.MessageInternal).ToList();
                 if (startIndex >= photos.Count) startIndex = 0;
 
                 var container = GridView_Photos.ContainerFromItem(clickedItem) as DependencyObject;
                 Image sourceImage = container != null ? FindFirstVisibleImage(container) : null;
                 // Trace.WriteLine($"[PhotoPreview] [SearchGrid] click msgId={clickedItem.MessageId}, startIndex={startIndex}, total={photos.Count}, sourceFound={sourceImage != null}, sourceSize={sourceImage?.ActualWidth ?? 0:F0}x{sourceImage?.ActualHeight ?? 0:F0}");
+                FrameworkElement animationSource = (FrameworkElement)sourceImage ?? container as FrameworkElement;
+                if (animationSource == null) return;
 
-                await nav.ShowPhotoPreviewAsync(sourceImage, photos, startIndex, ResolvePhotoGridImageAsync);
+                await nav.ShowPhotoPreviewAsync(animationSource, photos, startIndex, ResolvePhotoGridImageAsync);
             }
             catch (Exception ex)
             {
@@ -849,15 +860,31 @@ namespace YunhaiUWP.Pages
                 return null;
             }
 
-            if (item.PhotoImage == null && item.MessageInternal != null)
+            if (item.MessageInternal != null)
             {
-                try
+                if (!PhotoCacheHelper.IsPhotoAvailableLocally(item.MessageInternal))
                 {
-                    await ChatContentView.LoadPhotoImageAsync(item.MessageInternal);
+                    // 返回动画目标只读缓存，缺失说明本地文件已被删除，不再触发下载，直接跳过动画
+                    item.MessageInternal.PhotoImage = null;
                     item.NotifyPhotoImageChanged();
+                    return null;
                 }
-                catch (Exception ex) { /* Trace.WriteLine("[PhotoPreview] ResolvePhotoGridImage load error: " + ex.Message); */ }
+                if (item.PhotoImage == null)
+                {
+                    try
+                    {
+                        await PhotoCacheHelper.LoadPhotoAsync(item.MessageInternal, PhotoLoadMode.CacheOnly);
+                        item.NotifyPhotoImageChanged();
+                    }
+                    catch (Exception ex) { /* Trace.WriteLine("[PhotoPreview] ResolvePhotoGridImage load error: " + ex.Message); */ }
+                }
             }
+            if (item.PhotoImage == null) return null;
+
+            // 预览页横滑时可能已把共享消息的 PhotoImage 重新下载解码（例如本地文件曾被删除），
+            // 格子这里的 PhotoImage 是计算属性，不通知绑定则模板里的 Image.Source 仍是旧 null，动画目标找不到
+            item.NotifyPhotoImageChanged();
+            GridView_Photos.UpdateLayout();
 
             var sv = FindDescendant<ScrollViewer>(GridView_Photos);
             Windows.Foundation.Point? lastPos = null;

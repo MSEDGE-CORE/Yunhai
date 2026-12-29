@@ -124,9 +124,15 @@
                                                     <Button VerticalAlignment="Stretch" Opacity="0.3" CanDrag="True" Tag="{x:Bind MessageId}" DragStarting="Bubble_DragStarting" Click="Button_PhotoBubble_Click" HorizontalAlignment="Stretch" Background="Transparent" BorderBrush="Transparent" BorderThickness="0" CornerRadius="8">
                                                         <Button.ContextFlyout>
                                                     <MenuFlyout Opening="MenuFlyout_Opening">
+                                                        
                                                         <MenuFlyoutItem Text="另存为" FontFamily="HarmonyOS Sans SC" Click="Button_FileBubble_Click" Tag="{x:Bind MessageId}">
                                                             <MenuFlyoutItem.Icon>
                                                                 <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE792;"/>
+                                                            </MenuFlyoutItem.Icon>
+                                                        </MenuFlyoutItem>
+                                                        <MenuFlyoutItem Text="重新下载" FontFamily="HarmonyOS Sans SC" Click="Button_FileBubble_Click" Tag="{x:Bind MessageId}" Visibility="{x:Bind PhotoRedownloadVis, Mode=OneWay}">
+                                                            <MenuFlyoutItem.Icon>
+                                                                <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE149;"/>
                                                             </MenuFlyoutItem.Icon>
                                                         </MenuFlyoutItem>
                                                         <MenuFlyoutSeparator/>
@@ -506,6 +512,11 @@ HorizontalAlignment="Right" Visibility="{x:Bind ShowQuote, Converter={StaticReso
                                                                 <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE792;"/>
                                                             </MenuFlyoutItem.Icon>
                                                         </MenuFlyoutItem>
+                                                        <MenuFlyoutItem Text="重新下载" FontFamily="HarmonyOS Sans SC" Click="Button_FileBubble_Click" Tag="{x:Bind MessageId}" Visibility="{x:Bind PhotoRedownloadVis, Mode=OneWay}">
+                                                            <MenuFlyoutItem.Icon>
+                                                                <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE149;"/>
+                                                            </MenuFlyoutItem.Icon>
+                                                        </MenuFlyoutItem>
                                                         <MenuFlyoutSeparator/>
                                                         <MenuFlyoutItem Text="复制" Icon="Copy" Click="MenuFlyout_Copy_Click" Tag="{x:Bind MessageId}">
                                                         </MenuFlyoutItem>
@@ -801,10 +812,10 @@ HorizontalAlignment="Left" Visibility="Collapsed">
                             </Button>
                         </StackPanel>
                     </Grid>
-                    <TextBox Name="TextBox_InputMessage"
+                    <TextBox Name="TextBox_InputMessage" 
                              CornerRadius="8"
                          MinHeight="36"
-                         FontSize="18"
+                         Padding="8"
                          MaxHeight="200"
                          FontFamily="HarmonyOS Sans SC"
                          Margin="4,4,156,3"

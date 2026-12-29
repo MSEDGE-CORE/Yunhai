@@ -352,7 +352,7 @@
                                 </AppBarButton.Flyout>
                             </AppBarButton>
                         </CommandBar>
-                        <TextBox Name="TextBox_SearchBox" Margin="16,0,104,14" VerticalAlignment="Bottom" FontSize="18" FontFamily="HarmonyOS Sans SC" PlaceholderText="搜索" TextChanged="TextBox_SearchBox_TextChanged" KeyDown="TextBox_SearchBox_KeyDown"/>
+                        <TextBox Name="TextBox_SearchBox" Padding="8" MinHeight="36" Margin="16,0,104,14" VerticalAlignment="Bottom"  FontFamily="HarmonyOS Sans SC" PlaceholderText="搜索" TextChanged="TextBox_SearchBox_TextChanged" KeyDown="TextBox_SearchBox_KeyDown"/>
                         <Button Background="Transparent" IsEnabled="False" CornerRadius="0" VerticalAlignment="Bottom" HorizontalAlignment="Stretch" Height="1" Margin="0,0,0,0"/>
 
                     </Grid>

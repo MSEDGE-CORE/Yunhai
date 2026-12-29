@@ -68,6 +68,8 @@ namespace YunhaiUWP.FluentSheet
         }
 
         public bool IsLoading { get; set; }
+        public bool LoadingWithDownload { get; set; }
+        public bool AllowDownloadRequested { get; set; }
     }
 
     /// <summary>
@@ -642,10 +644,17 @@ namespace YunhaiUWP.FluentSheet
             catch { }
         }
 
-        private async Task EnsureItemLoadedAsync(PhotoWindowItem item)
+        private async Task EnsureItemLoadedAsync(PhotoWindowItem item, bool allowDownload = true)
         {
-            if (item == null || item.Source != null || item.IsLoading) return;
+            if (item == null || item.Source != null) return;
+            if (item.IsLoading)
+            {
+                if (allowDownload && !item.LoadingWithDownload) item.AllowDownloadRequested = true;
+                return;
+            }
             item.IsLoading = true;
+            item.LoadingWithDownload = allowDownload;
+            bool retryWithDownload = false;
             try
             {
                 var seed = item.Seed;
@@ -666,7 +675,17 @@ namespace YunhaiUWP.FluentSheet
                     }
                     else
                     {
-                        var sourceFile = seed.LocalFile ?? seed.StagedLocalFile;
+                        var sourceFile = seed.LocalFile;
+                        if (sourceFile != null && !PhotoCacheHelper.IsStorageFilePresent(sourceFile))
+                        {
+                            // 缓存文件被手动删除：丢弃失效引用，后续按 FileId 下载恢复
+                            seed.LocalFile = null;
+                            sourceFile = null;
+                        }
+                        if (sourceFile == null) sourceFile = seed.StagedLocalFile;
+                        if (sourceFile != null && !PhotoCacheHelper.IsStorageFilePresent(sourceFile))
+                            sourceFile = null;
+
                         if (sourceFile != null)
                         {
                             using (var stream = await sourceFile.OpenReadAsync())
@@ -678,28 +697,29 @@ namespace YunhaiUWP.FluentSheet
                         }
                         else if (!string.IsNullOrEmpty(seed.MessageContentJson))
                         {
-                            if (CloudFileService.IsLegacyBase64(seed.MessageContentJson))
+                            // 每个窗口有独立 UI 线程，不能复用主窗口线程上的 BitmapImage，
+                            // 这里用消息数据的深拷贝重新加载；预览横滑到缺失图片时 EnsureForOpen 会下载并恢复缓存。
+                            var msg = new Class_ChatMessage
                             {
-                                var bytes = await Task.Run(() => Convert.FromBase64String(seed.MessageContentJson));
-                                using var stream = new InMemoryRandomAccessStream();
-                                await stream.WriteAsync(bytes.AsBuffer());
-                                stream.Seek(0);
-                                var bmp = new BitmapImage();
-                                await bmp.SetSourceAsync(stream);
-                                bitmap = bmp;
-                            }
-                            else
+                                MessageId = seed.MessageId,
+                                MessageType = "Photo",
+                                MessageContentJson = seed.MessageContentJson
+                            };
+                            await PhotoCacheHelper.LoadPhotoAsync(msg, allowDownload ? PhotoLoadMode.EnsureForOpen : PhotoLoadMode.CacheOnly);
+                            bitmap = msg.PhotoImage;
+
+                            if (bitmap != null && seed.LocalFile == null)
                             {
-                                // 每个窗口有独立 UI 线程，不能复用主窗口线程上的 BitmapImage，
-                                // 这里用消息数据的深拷贝重新加载。
-                                var msg = new Class_ChatMessage
+                                var fileId = PhotoCacheHelper.GetFileId(msg);
+                                if (!string.IsNullOrEmpty(fileId))
                                 {
-                                    MessageId = seed.MessageId,
-                                    MessageType = "Photo",
-                                    MessageContentJson = seed.MessageContentJson
-                                };
-                                await ChatContentView.LoadPhotoImageAsync(msg);
-                                bitmap = msg.PhotoImage;
+                                    try
+                                    {
+                                        seed.LocalFile = CloudFileService.GetLocalFile(fileId)
+                                            ?? await CloudFileService.GetDownloadedFileAsync(fileId);
+                                    }
+                                    catch { }
+                                }
                             }
                         }
                     }
@@ -717,18 +737,27 @@ namespace YunhaiUWP.FluentSheet
             finally
             {
                 item.IsLoading = false;
+                item.LoadingWithDownload = false;
+                if (item.AllowDownloadRequested)
+                {
+                    retryWithDownload = true;
+                    item.AllowDownloadRequested = false;
+                }
             }
+            if (retryWithDownload && item.Source == null)
+                _ = EnsureItemLoadedAsync(item, allowDownload: true);
         }
 
         private void PreloadNeighbors(int index)
         {
             if (index > FirstPhotoIndex && index - 1 < _items.Count)
             {
-                _ = EnsureItemLoadedAsync(_items[index - 1]);
+                // 邻图只预热已有缓存，不主动下载缺失图片；横滑切换到该图时再由 SelectionChanged 触发下载
+                _ = EnsureItemLoadedAsync(_items[index - 1], allowDownload: false);
             }
             if (index >= FirstPhotoIndex && index + 1 < _items.Count)
             {
-                _ = EnsureItemLoadedAsync(_items[index + 1]);
+                _ = EnsureItemLoadedAsync(_items[index + 1], allowDownload: false);
             }
         }
 
@@ -903,7 +932,9 @@ namespace YunhaiUWP.FluentSheet
         {
             if (seed == null) return null;
             var file = seed.StagedLocalFile ?? seed.LocalFile;
-            if (file != null) return file;
+            if (file != null && PhotoCacheHelper.IsStorageFilePresent(file)) return file;
+            if (seed.LocalFile != null && !PhotoCacheHelper.IsStorageFilePresent(seed.LocalFile))
+                seed.LocalFile = null;
             if (string.IsNullOrEmpty(seed.MessageContentJson)) return null;
             try
             {

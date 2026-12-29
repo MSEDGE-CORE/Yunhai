@@ -89,11 +89,11 @@ namespace YunhaiUWP.Pages.NewContactPages
             {
                 PlaceholderText = "搜索邮箱或标识名",
                 FontFamily = new FontFamily("HarmonyOS Sans SC"),
-                FontSize = 16,
+                Padding = new Thickness(8),
                 Height = 36,
                 HorizontalAlignment = HorizontalAlignment.Stretch,
                 VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(0,0,64,0),
+                Margin = new Thickness(0, 0, 64, 0),
             };
             _sheetSearchBox.KeyDown += SearchBox_KeyDown;
             _sheetSearchBox.Loaded += SearchBox_Loaded;

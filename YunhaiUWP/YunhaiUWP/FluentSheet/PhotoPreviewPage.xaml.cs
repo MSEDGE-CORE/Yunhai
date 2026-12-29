@@ -51,6 +51,8 @@ namespace YunhaiUWP.FluentSheet
         }
 
         public bool IsLoading { get; set; }
+        public bool LoadingWithDownload { get; set; }
+        public bool AllowDownloadRequested { get; set; }
     }
 
     /// <summary>FlipView 第 0、1 项占位：1x1 全透明 PNG，图片项从索引 2 开始，占位项不可翻到。</summary>
@@ -185,11 +187,13 @@ namespace YunhaiUWP.FluentSheet
                 {
                     var msg = messages[i];
                     if (msg == null) continue;
+                    // 缓存文件已被手动删除时 Source 置空（保持空白），避免沿用内存中失效的旧位图
+                    bool localAvailable = PhotoCacheHelper.IsPhotoAvailableLocally(msg);
                     _items.Add(new PhotoPreviewItem
                     {
                         MessageId = msg.MessageId ?? string.Empty,
                         Message = msg,
-                        Source = msg.PhotoImage
+                        Source = localAvailable ? msg.PhotoImage : null
                     });
                 }
             }
@@ -755,34 +759,52 @@ namespace YunhaiUWP.FluentSheet
         // Photo loading
         // ------------------------------------------------------------------
 
-        private async Task EnsureItemLoadedAsync(PhotoPreviewItem item)
+        private async Task EnsureItemLoadedAsync(PhotoPreviewItem item, bool allowDownload = true)
         {
-            if (item == null || item.Source != null || item.IsLoading) return;
+            if (item == null) return;
+            var msg = item.Message;
+            if (msg == null) return;
+
+            bool localAvailable = PhotoCacheHelper.IsPhotoAvailableLocally(msg);
+            if (item.IsLoading)
+            {
+                // 预加载（仅缓存）尚未结束时切换到该图：记录需要下载升级，加载结束再按允许下载重试
+                if (allowDownload && !item.LoadingWithDownload) item.AllowDownloadRequested = true;
+                return;
+            }
+            if (item.Source != null && localAvailable) return;
+            if (item.Source != null && !localAvailable)
+            {
+                // 本地文件已失效（例如预览期间被手动删除）：先清空旧图，需要时重新下载
+                item.Source = null;
+            }
+
             item.IsLoading = true;
+            item.LoadingWithDownload = allowDownload;
+            bool retryWithDownload = false;
             try
             {
-                var msg = item.Message;
-                if (msg == null) return;
-
-                BitmapImage? bitmap = null;
                 if (msg.StagedLocalFile != null)
                 {
+                    if (!PhotoCacheHelper.IsStorageFilePresent(msg.StagedLocalFile)) return;
                     using (var stream = await msg.StagedLocalFile.OpenReadAsync())
                     {
                         var bmp = new BitmapImage();
                         await bmp.SetSourceAsync(stream);
-                        bitmap = bmp;
+                        item.Source = bmp;
                     }
-                }
-                else
-                {
-                    await ChatContentView.LoadPhotoImageAsync(msg);
-                    bitmap = msg.PhotoImage;
+                    return;
                 }
 
-                if (bitmap != null)
+                var mode = allowDownload ? PhotoLoadMode.EnsureForOpen : PhotoLoadMode.CacheOnly;
+                bool ok = await PhotoCacheHelper.LoadPhotoAsync(msg, mode);
+                if (ok && msg.PhotoImage != null)
                 {
-                    item.Source = bitmap;
+                    item.Source = msg.PhotoImage;
+                }
+                else if (!allowDownload)
+                {
+                    item.Source = null; // 仅预加载缓存时保持空白，等切换到该图再下载
                 }
             }
             catch (Exception ex)
@@ -792,18 +814,27 @@ namespace YunhaiUWP.FluentSheet
             finally
             {
                 item.IsLoading = false;
+                item.LoadingWithDownload = false;
+                if (item.AllowDownloadRequested)
+                {
+                    retryWithDownload = true;
+                    item.AllowDownloadRequested = false;
+                }
             }
+            if (retryWithDownload && item.Source == null)
+                _ = EnsureItemLoadedAsync(item, allowDownload: true);
         }
 
         private void PreloadNeighbors(int index)
         {
             if (index > FirstPhotoIndex && index - 1 < _items.Count)
             {
-                _ = EnsureItemLoadedAsync(_items[index - 1]);
+                // 邻图只预热已有缓存，不主动下载缺失图片；真正横滑切换时再由 SelectionChanged 触发下载
+                _ = EnsureItemLoadedAsync(_items[index - 1], allowDownload: false);
             }
             if (index >= FirstPhotoIndex && index + 1 < _items.Count)
             {
-                _ = EnsureItemLoadedAsync(_items[index + 1]);
+                _ = EnsureItemLoadedAsync(_items[index + 1], allowDownload: false);
             }
         }
 

@@ -114,7 +114,7 @@
                         <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE721;" />
                     </AppBarButton>
                 </CommandBar>
-                <TextBox PlaceholderText="查找聊天内容" x:Name="TextBox_SearchBox" FontFamily="HarmonyOS Sans SC" FontSize="16" Height="36" VerticalAlignment="Bottom" HorizontalAlignment="Stretch" Margin="12,0,56,12"
+                <TextBox PlaceholderText="查找聊天内容" x:Name="TextBox_SearchBox" FontFamily="HarmonyOS Sans SC" Padding="8" Height="36" VerticalAlignment="Bottom" HorizontalAlignment="Stretch" Margin="12,0,56,12"
                          TextChanged="TextBox_SearchBox_TextChanged" KeyDown="TextBox_SearchBox_KeyDown"/>
 
                 <Button x:Name="SheetTitleBarBottomLineButton" Background="Transparent" IsEnabled="False" CornerRadius="0" VerticalAlignment="Bottom" HorizontalAlignment="Stretch" Height="1" Margin="0,0,0,0" />

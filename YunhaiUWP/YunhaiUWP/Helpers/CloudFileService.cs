@@ -357,24 +357,208 @@ namespace YunhaiUWP
         public static StorageFile GetLocalFile(string fileId)
         {
             if (string.IsNullOrEmpty(fileId)) return null;
-            lock (LocalFilesLock) return _localFiles.TryGetValue(fileId, out var file) ? file : null;
+            StorageFile file;
+            lock (LocalFilesLock)
+            {
+                if (!_localFiles.TryGetValue(fileId, out file)) return null;
+            }
+            if (file == null) return null;
+            if (IsLocalCacheFileMissing(file))
+            {
+                UnregisterLocalFile(fileId, file);
+                return null;
+            }
+            return file;
         }
 
-        // ===== 本地文件索引：LocalFolder/{UserId}/LocalFileIndex.json + Downloads =====
+        public static void UnregisterLocalFile(string fileId, StorageFile expected = null)
+        {
+            if (string.IsNullOrEmpty(fileId)) return;
+            lock (LocalFilesLock)
+            {
+                if (!_localFiles.TryGetValue(fileId, out var cur)) return;
+                if (expected != null && !ReferenceEquals(cur, expected)) return;
+                _localFiles.Remove(fileId);
+            }
+        }
+
+        /// <summary>
+        /// 仅校验应用本地目录（LocalFolder/{UserId}/Photos|Downloads）内的缓存文件是否真实存在；
+        /// 发送者原始文件位于任意目录，File.Exists 可能受权限影响，不做存在性判定。
+        /// </summary>
+        private static bool IsLocalCacheFileMissing(StorageFile file)
+        {
+            if (file == null) return true;
+            try
+            {
+                var path = file.Path;
+                if (string.IsNullOrEmpty(path)) return false;
+                var localRoot = ApplicationData.Current.LocalFolder?.Path;
+                if (string.IsNullOrEmpty(localRoot)) return false;
+                if (!path.StartsWith(localRoot, StringComparison.OrdinalIgnoreCase)) return false;
+                return !File.Exists(path);
+            }
+            catch { return false; }
+        }
+
+        // ===== 本地文件索引：LocalFolder/{UserId}/LocalFileIndex.json + Photos / Downloads =====
         // FileId -> 本地文件条目。加载列表时同步查内存索引；索引指向的文件消失则自动清条目、回退重新下载。
         private const string IndexFileName = "LocalFileIndex.json";
+        private const string DownloadedHistoryFileName = "DownloadedHistory.json";
         private const string DownloadFolderName = "Downloads";
+        private const string PhotosFolderName = "Photos";
+        private static readonly string[] ImageExtensions = { ".jpg", ".jpeg", ".png", ".bmp", ".gif", ".webp", ".tif", ".tiff", ".heic", ".ico" };
         private static readonly object IndexLock = new object();
         private static Dictionary<string, LocalFileIndexEntry> _index;
         private static string _indexUserId;
 
-        /// <summary>索引条目：Source = "upload"（发送者原始文件） / "download"（Downloads 内的副本）。</summary>
+        // 「曾经下载成功」历史：与索引分开持久化，缓存文件被手动删除后仍然保留，
+        // 用于图片气泡「重新下载」从首次下载后始终显示，以及识别“曾下载但文件已丢失”。
+        private static readonly object DownloadedHistoryLock = new object();
+        private static readonly SemaphoreSlim DownloadedHistorySaveGate = new SemaphoreSlim(1, 1);
+        private static HashSet<string> _downloadedHistory = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        private static string _downloadedHistoryUserId = string.Empty;
+        private static bool _downloadedHistoryLoaded;
+
+        private static async Task EnsureDownloadedHistoryLoadedAsync()
+        {
+            var uid = GetCurrentUserId();
+            lock (DownloadedHistoryLock)
+            {
+                if (_downloadedHistoryLoaded && string.Equals(_downloadedHistoryUserId, uid, StringComparison.Ordinal)) return;
+            }
+            var loaded = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                if (!string.IsNullOrEmpty(uid))
+                {
+                    var root = await ApplicationData.Current.LocalFolder.CreateFolderAsync(uid, CreationCollisionOption.OpenIfExists);
+                    if (await root.TryGetItemAsync(DownloadedHistoryFileName) is StorageFile file)
+                    {
+                        var raw = await FileIO.ReadTextAsync(file);
+                        var list = JsonSerializer.Deserialize<List<string>>(raw);
+                        if (list != null)
+                            foreach (var id in list)
+                                if (!string.IsNullOrEmpty(id)) loaded.Add(id);
+                    }
+                }
+            }
+            catch { }
+            lock (DownloadedHistoryLock)
+            {
+                if (!_downloadedHistoryLoaded || !string.Equals(_downloadedHistoryUserId, uid, StringComparison.Ordinal))
+                {
+                    _downloadedHistory = loaded;
+                    _downloadedHistoryUserId = uid;
+                    _downloadedHistoryLoaded = true;
+                }
+                else
+                {
+                    // 同一账号加载期间可能刚写入新记录，合并而不是覆盖
+                    foreach (var id in loaded) _downloadedHistory.Add(id);
+                }
+            }
+        }
+
+        private static async Task SaveDownloadedHistoryAsync()
+        {
+            await DownloadedHistorySaveGate.WaitAsync();
+            try
+            {
+                string uid;
+                List<string> snapshot;
+                lock (DownloadedHistoryLock)
+                {
+                    uid = _downloadedHistoryUserId;
+                    if (!_downloadedHistoryLoaded || string.IsNullOrEmpty(uid)) return;
+                    snapshot = new List<string>(_downloadedHistory);
+                }
+                var root = await ApplicationData.Current.LocalFolder.CreateFolderAsync(uid, CreationCollisionOption.OpenIfExists);
+                var file = await root.CreateFileAsync(DownloadedHistoryFileName, CreationCollisionOption.ReplaceExisting);
+                await FileIO.WriteTextAsync(file, JsonSerializer.Serialize(snapshot));
+            }
+            catch { }
+            finally { DownloadedHistorySaveGate.Release(); }
+        }
+
+        /// <summary>记录「该 FileId 曾成功下载」，缓存被手动删除后记录仍保留。</summary>
+        public static void RememberDownloaded(string fileId)
+        {
+            if (string.IsNullOrEmpty(fileId)) return;
+            bool loaded, added = false;
+            lock (DownloadedHistoryLock)
+            {
+                loaded = _downloadedHistoryLoaded && string.Equals(_downloadedHistoryUserId, GetCurrentUserId(), StringComparison.Ordinal);
+                if (loaded) added = _downloadedHistory.Add(fileId);
+            }
+            if (!loaded)
+            {
+                _ = RememberDownloadedAfterLoadAsync(fileId);
+                return;
+            }
+            if (added) _ = SaveDownloadedHistoryAsync();
+        }
+
+        private static async Task RememberDownloadedAfterLoadAsync(string fileId)
+        {
+            await EnsureDownloadedHistoryLoadedAsync();
+            bool added;
+            lock (DownloadedHistoryLock)
+            {
+                _downloadedHistoryUserId = GetCurrentUserId();
+                added = _downloadedHistory.Add(fileId);
+            }
+            if (added) await SaveDownloadedHistoryAsync();
+        }
+
+        public static bool HasEverDownloaded(string fileId)
+        {
+            if (string.IsNullOrEmpty(fileId)) return false;
+            lock (DownloadedHistoryLock)
+            {
+                if (!_downloadedHistoryLoaded)
+                {
+                    _ = EnsureDownloadedHistoryLoadedAsync();
+                    return _downloadedHistory.Contains(fileId);
+                }
+                return _downloadedHistory.Contains(fileId);
+            }
+        }
+
+        public static async Task<bool> HasEverDownloadedAsync(string fileId)
+        {
+            if (string.IsNullOrEmpty(fileId)) return false;
+            await EnsureDownloadedHistoryLoadedAsync();
+            lock (DownloadedHistoryLock) return _downloadedHistory.Contains(fileId);
+        }
+
+        /// <summary>同步判断 FileId 当前是否存在可用的本地副本（内存引用 / 索引路径 / FAL token）。</summary>
+        public static bool HasExistingLocalCopy(string fileId)
+        {
+            if (string.IsNullOrEmpty(fileId)) return false;
+            if (GetLocalFile(fileId) != null) return true;
+            Dictionary<string, LocalFileIndexEntry> index;
+            lock (IndexLock) { index = _index; }
+            if (index == null || !index.TryGetValue(fileId, out var entry) || entry == null) return false;
+            if (!string.IsNullOrEmpty(entry.LocalPath) && File.Exists(entry.LocalPath)) return true;
+            if (!string.IsNullOrEmpty(entry.FalToken)
+                && StorageApplicationPermissions.FutureAccessList.ContainsItem(entry.FalToken)) return true;
+            return false;
+        }
+
+        /// <summary>当前账号的本地文件索引是否已载入内存（用于区分“确实缺失”与“尚未加载索引”）。</summary>
+        public static bool IsIndexLoaded
+        {
+            get { lock (IndexLock) return _index != null; }
+        }
+
+        /// <summary>索引条目：Source = "upload"（发送者原始文件） / "download"（Photos 或 Downloads 内的副本）。</summary>
         public sealed class LocalFileIndexEntry
         {
             public string FileName { get; set; }
             public string FileType { get; set; }
             public long FileSize { get; set; }
-            public string LocalFileName { get; set; } // Downloads 内的实际文件名（重名时会带 (1)）
+            public string LocalFileName { get; set; } // Photos / Downloads 内的实际文件名（重名时会带 (1)）
             public string LocalPath { get; set; }     // 完整本地路径，用于快速存在性检查与打开
             public string Source { get; set; }
             public long SavedUtc { get; set; }        // Unix 秒
@@ -402,6 +586,30 @@ namespace YunhaiUWP
             return await root.CreateFolderAsync(DownloadFolderName, CreationCollisionOption.OpenIfExists);
         }
 
+        /// <summary>获取当前账号的图片 Photos 目录（LocalFolder/{UserId}/Photos），不存在则创建。</summary>
+        public static async Task<StorageFolder> GetPhotosFolderAsync()
+        {
+            var root = await GetUserRootFolderAsync();
+            if (root == null) return null;
+            return await root.CreateFolderAsync(PhotosFolderName, CreationCollisionOption.OpenIfExists);
+        }
+
+        /// <summary>按 MIME 或扩展名判定是否为图片，用于决定本地副本落位到 Photos 还是 Downloads。</summary>
+        public static bool IsImageFile(string fileName, string fileType)
+        {
+            if (!string.IsNullOrWhiteSpace(fileType))
+            {
+                var t = fileType.Trim().ToLowerInvariant();
+                if (t.StartsWith("image/")) return true;
+            }
+            var ext = GetExtension(fileName, string.Empty);
+            if (string.IsNullOrEmpty(ext)) return false;
+            if (ext[0] != '.') ext = "." + ext;
+            foreach (var imageExt in ImageExtensions)
+                if (string.Equals(imageExt, ext, StringComparison.OrdinalIgnoreCase)) return true;
+            return false;
+        }
+
         /// <summary>确保当前用户的索引已载入内存（切换账号会自动换索引）。加载列表前调用。</summary>
         public static Task EnsureIndexLoadedAsync() => LoadIndexAsync();
 
@@ -412,6 +620,7 @@ namespace YunhaiUWP
             {
                 if (_index != null && _indexUserId == uid && !string.IsNullOrEmpty(uid)) return _index;
             }
+            await EnsureDownloadedHistoryLoadedAsync();
             var map = new Dictionary<string, LocalFileIndexEntry>(StringComparer.OrdinalIgnoreCase);
             try
             {
@@ -495,6 +704,7 @@ namespace YunhaiUWP
             var tokenOk = !string.IsNullOrEmpty(entry.FalToken)
                           && StorageApplicationPermissions.FutureAccessList.ContainsItem(entry.FalToken);
             if (pathOk || tokenOk) return true;
+            RememberDownloaded(fileId);
             _ = RemoveIndexEntryAsync(fileId);
             return false;
         }
@@ -502,7 +712,7 @@ namespace YunhaiUWP
         /// <summary>
         /// 把上传完成的原始文件写入索引（Source=upload，LocalPath=原位置），并把文件与其父目录
         /// 登记进 FutureAccessList，保证重启后仍能访问任意位置的原始文件（「打开文件夹」/拖拽）。
-        /// 点「重新下载」会从服务端重新下载并把本条目更新到 Downloads 新位置。
+        /// 点「重新下载」会从服务端重新下载并把本条目更新到 Photos / Downloads 对应新位置。
         /// </summary>
         public static async Task SetDownloadRecordAsync(string fileId, StorageFile file, long fileSize = 0)
         {
@@ -536,10 +746,11 @@ namespace YunhaiUWP
                 FalToken = fileToken,
                 FolderToken = folderToken
             });
+            RememberDownloaded(fileId);
         }
 
         /// <summary>
-        /// 把下载好的临时文件落位到 Downloads 并写索引。
+        /// 把下载好的临时文件落位到 Photos（图片）或 Downloads（其他文件）并写索引。
         /// 重名时新文件自动改为 name(1).ext、name(2).ext ……；返回落位后的 StorageFile。
         /// </summary>
         public static async Task<StorageFile> SaveDownloadedFileAsync(StorageFile tempFile, string fileId, string fileName, string fileType, long fileSize)
@@ -547,7 +758,9 @@ namespace YunhaiUWP
             try
             {
                 if (tempFile == null || string.IsNullOrEmpty(fileId)) return null;
-                var folder = await GetDownloadsFolderAsync();
+                var folder = IsImageFile(fileName, fileType)
+                    ? await GetPhotosFolderAsync()
+                    : await GetDownloadsFolderAsync();
                 if (folder == null) return null;
 
                 var finalName = await GetUniqueFileNameAsync(folder, SanitizeFileName(fileName));
@@ -563,6 +776,7 @@ namespace YunhaiUWP
                     SavedUtc = DateTimeOffset.UtcNow.ToUnixTimeSeconds()
                 });
                 RegisterLocalFile(fileId, saved);
+                RememberDownloaded(fileId);
                 return saved;
             }
             catch { return null; }
@@ -600,7 +814,7 @@ namespace YunhaiUWP
             _ = RemoveIndexEntryAsync(fileId);
         }
 
-        /// <summary>删除索引指向的本地文件并清索引（只删 Downloads 内的下载副本，不动上传登记的原始文件）。</summary>
+        /// <summary>删除索引指向的本地文件并清索引（只删 Photos / Downloads 内的下载副本，不动上传登记的原始文件）。</summary>
         public static async Task DeleteIndexedFileAsync(string fileId)
         {
             var entry = await GetIndexEntryAsync(fileId);
@@ -615,6 +829,7 @@ namespace YunhaiUWP
                 catch { }
             }
             await RemoveIndexEntryAsync(fileId);
+            UnregisterLocalFile(fileId);
         }
 
         /// <summary>取索引指向的本地文件：先按路径，失败再用 FutureAccessList token；两者都失效则清索引并返回 null（调用方 fallback 重新下载）。</summary>
@@ -627,7 +842,11 @@ namespace YunhaiUWP
                 try
                 {
                     var byPath = await StorageFile.GetFileFromPathAsync(entry.LocalPath);
-                    if (byPath != null) return byPath;
+                    if (byPath != null)
+                    {
+                        RegisterLocalFile(fileId, byPath);
+                        return byPath;
+                    }
                 }
                 catch { }
             }
@@ -636,16 +855,23 @@ namespace YunhaiUWP
                 try
                 {
                     var byToken = await StorageApplicationPermissions.FutureAccessList.GetFileAsync(entry.FalToken);
-                    if (byToken != null) return byToken;
+                    if (byToken != null)
+                    {
+                        RegisterLocalFile(fileId, byToken);
+                        return byToken;
+                    }
                 }
                 catch { }
             }
+            // 索引曾有记录但文件已不存在：迁移/补记「曾经下载」历史，再清失效索引
+            RememberDownloaded(fileId);
             await RemoveIndexEntryAsync(fileId);
+            UnregisterLocalFile(fileId);
             return null;
         }
 
         /// <summary>
-        /// 打开文件所在文件夹并选中该文件（下载文件在 Downloads，上传文件在原始目录，重启后靠
+        /// 打开文件所在文件夹并选中该文件（下载图片在 Photos、其他文件在 Downloads，上传文件在原始目录，重启后靠
         /// FutureAccessList 的目录 token 恢复访问）；索引失效（文件被删等）返回 false，调用方清状态后回退重新下载。
         /// </summary>
         public static async Task<bool> OpenContainingFolderAsync(string fileId)

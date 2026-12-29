@@ -13,8 +13,8 @@ namespace YunhaiUWP.Helpers
 {
     /// <summary>
     /// 图片 / 文件消息「另存为」：弹保存对话框让用户选路径与文件名，
-    /// 将远端文件（或本地已有副本）写入目标文件；不写入应用 Downloads 索引，
-    /// 也不改变消息的「已下载」状态。
+    /// 将远端文件（或本地已有副本）写入目标文件；本地无缓存时重新下载并恢复应用缓存与索引，
+    /// 不改变消息的「已下载」状态。
     /// </summary>
     public static class FileSaveAsHelper
     {
@@ -54,15 +54,17 @@ namespace YunhaiUWP.Helpers
 
                 var source = CloudFileService.GetLocalFile(entry.FileId)
                     ?? await CloudFileService.GetDownloadedFileAsync(entry.FileId);
+                bool restoredFromCache = source != null;
                 if (source == null)
                 {
-                    var (ok, temp, _, _, _) = await CloudFileService.DownloadToTempFileAsync(entry.FileId, null);
-                    if (!ok || temp == null)
+                    // 没有缓存（未下载，或已下载后被手动删除）：重新下载并落盘恢复到 Photos/Downloads 并写索引，
+                    // 再从这个缓存文件复制到用户选择的目标位置（不再把用户目标注册成缓存）。
+                    source = await PhotoCacheHelper.EnsureCachedFileAsync(entry.FileId, entry, forceRedownload: false);
+                    if (source == null)
                     {
                         await ShowErrorAsync("下载失败，请检查网络连接");
                         return;
                     }
-                    source = temp;
                 }
 
                 using (var dst = await target.OpenAsync(FileAccessMode.ReadWrite))
@@ -72,9 +74,17 @@ namespace YunhaiUWP.Helpers
                         await RandomAccessStream.CopyAsync(src, dst);
                 }
 
-                // 若刚从服务器下载到 .tmp，把内存缓存指向用户另存的真实文件，
-                // 避免后续「复制 / 拖拽」带出 .tmp 文件名
-                CloudFileService.RegisterLocalFile(entry.FileId, target);
+                // 恢复/确认「曾经下载」历史，使图片气泡右键「重新下载」从首次下载后始终显示
+                await CloudFileService.EnsureIndexLoadedAsync();
+                if (restoredFromCache) CloudFileService.RememberDownloaded(entry.FileId);
+                if (msg != null && CloudFileService.HasEverDownloaded(entry.FileId))
+                    msg.HasPhotoDownloadHistory = true;
+
+                // 若该消息此前因缓存被删而空白，缓存恢复后用缓存重新解码刷新气泡
+                if (msg != null && msg.IsPhotoType && msg.PhotoImage == null)
+                {
+                    try { await PhotoCacheHelper.LoadPhotoAsync(msg, PhotoLoadMode.CacheOnly); } catch { }
+                }
             }
             catch (Exception ex)
             {

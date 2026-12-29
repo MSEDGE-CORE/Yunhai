@@ -50,6 +50,7 @@ namespace YunhaiUWP.Pages.SettingsPages
                 {
                     Card_TotalSize.Description = StorageUsageService.FormatSize(stats.TotalBytes);
                     Card_TempSize.Description = StorageUsageService.FormatSize(stats.TempBytes);
+                    Card_PhotosSize.Description = StorageUsageService.FormatSize(stats.PhotosBytes);
                     Card_DownloadsSize.Description = StorageUsageService.FormatSize(stats.DownloadsBytes);
                     Card_ChatContentSize.Description = StorageUsageService.FormatSize(stats.ChatContentBytes);
                     Card_OtherUsersSize.Description = StorageUsageService.FormatSize(stats.OtherUsersBytes);
@@ -71,6 +72,18 @@ namespace YunhaiUWP.Pages.SettingsPages
             {
                 if (sender is Button btn2) btn2.IsEnabled = true;
             }
+        }
+
+        /// <summary>打开当前用户在 LocalState 中的 Photos 图片文件夹。</summary>
+        private async void Button_ManagePhotos_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                var folder = await CloudFileService.GetPhotosFolderAsync();
+                if (folder != null)
+                    await Launcher.LaunchFolderAsync(folder);
+            }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine("Storage.Button_ManagePhotos_Click error: " + ex); }
         }
 
         /// <summary>打开当前用户在 LocalState 中的 Downloads 文件夹。</summary>

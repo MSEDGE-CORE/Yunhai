@@ -24,6 +24,7 @@ namespace YunhaiUWP.Helpers
     {
         public long TotalBytes { get; set; }
         public long TempBytes { get; set; }
+        public long PhotosBytes { get; set; }
         public long DownloadsBytes { get; set; }
         public long ChatContentBytes { get; set; }
         public long OtherUsersBytes { get; set; }
@@ -37,6 +38,7 @@ namespace YunhaiUWP.Helpers
     public static class StorageUsageService
     {
         private const string UpdateRoot = "CloudUpdate";
+        private const string PhotosFolderName = "Photos";
         private const string DownloadsFolderName = "Downloads";
         private const string ChatContentFolderName = "ChatContent";
         private const string VaultResource = "YunhaiUWP";
@@ -114,6 +116,9 @@ namespace YunhaiUWP.Helpers
 
             if (currentUserFolder != null)
             {
+                var photos = await currentUserFolder.TryGetItemAsync(PhotosFolderName) as StorageFolder;
+                stats.PhotosBytes = await GetFolderSizeAsync(photos);
+
                 var downloads = await currentUserFolder.TryGetItemAsync(DownloadsFolderName) as StorageFolder;
                 stats.DownloadsBytes = await GetFolderSizeAsync(downloads);
 
@@ -230,7 +235,7 @@ namespace YunhaiUWP.Helpers
         /// 清空当前账号的聊天内容并重置该账号所有游标：删除 ChatContent/、ChatList、ChatGroupInfo、MessageSync，
         /// 以及 LocalSettings 中该账号的前后台游标与通知去重记录。
         /// 保留登录凭证（PasswordVault）、登录状态（LoginState.dpapi）、CurrentUser.dpapi、
-        /// Downloads 下载文件与索引，以及其他账号数据。
+        /// Photos 图片、Downloads 下载文件与索引，以及其他账号数据。
         /// </summary>
         public static async Task ClearMyChatContentAsync()
         {

@@ -65,6 +65,7 @@ namespace YunhaiUWP.Pages.SharePages
             }
 
             Sheet.SetTitle(string.IsNullOrWhiteSpace(title) ? "聊天内容" : title);
+            _ = CloudFileService.EnsureIndexLoadedAsync();
             _items.Clear();
             _messageById.Clear();
             if (source == null) return;
@@ -284,28 +285,51 @@ namespace YunhaiUWP.Pages.SharePages
                     await FileSaveAsHelper.SaveAsync(msg);
                     return;
                 }
-                if (msg == null || msg.FileEntries == null || msg.FileEntries.Count == 0) return;
-                var entry = msg.FileEntries[0];
-                if (string.IsNullOrEmpty(entry.FileId)) return;
+                if (msg == null) return;
+
+                // 图片消息未走 SetupFileDisplay，FileEntries 可能为空，统一从 MessageContentJson 兜底解析
+                var entries = msg.FileEntries;
+                if (entries == null || entries.Count == 0)
+                    entries = CloudFileService.ParseEntries(msg.MessageContentJson);
+                var entry = entries?.FirstOrDefault();
+                if (entry == null || string.IsNullOrEmpty(entry.FileId)) return;
+                var fileId = entry.FileId;
 
                 if (action == "取消")
                 {
-                    CloudFileService.CancelTransfer(entry.FileId);
+                    CloudFileService.CancelTransfer(fileId);
                     return;
                 }
                 if (msg.IsBusy) return;
 
+                // 图片气泡右键「重新下载」：强制重新下载并恢复 Photos 缓存，成功后刷新气泡图片
+                if (msg.IsPhotoType && action == "重新下载")
+                {
+                    msg.IsDownloading = true;
+                    msg.DownloadProgress = 0;
+                    try
+                    {
+                        await PhotoCacheHelper.LoadPhotoAsync(msg, PhotoLoadMode.ForceRedownload);
+                    }
+                    finally
+                    {
+                        msg.IsDownloading = false;
+                        msg.HasPhotoDownloadHistory = CloudFileService.HasEverDownloaded(fileId);
+                    }
+                    return;
+                }
+
                 if (action == "打开文件夹")
                 {
-                    if (await CloudFileService.OpenContainingFolderAsync(entry.FileId)) return;
-                    CloudFileService.ClearDownloadRecord(entry.FileId);
+                    if (await CloudFileService.OpenContainingFolderAsync(fileId)) return;
+                    CloudFileService.ClearDownloadRecord(fileId);
                     msg.IsFileDownloaded = false;
                     return;
                 }
 
                 if (action == "重新下载")
                 {
-                    await CloudFileService.DeleteIndexedFileAsync(entry.FileId);
+                    await CloudFileService.DeleteIndexedFileAsync(fileId);
                     msg.IsFileDownloaded = false;
                 }
                 else if (msg.IsFileDownloaded)
@@ -316,11 +340,11 @@ namespace YunhaiUWP.Pages.SharePages
                 msg.IsDownloading = true;
                 msg.DownloadProgress = 0;
                 var progress = new Progress<double>(p => msg.DownloadProgress = p);
-                var (ok, tempFile, serverName, serverType, serverSize) = await CloudFileService.DownloadToTempFileAsync(entry.FileId, progress);
+                var (ok, tempFile, serverName, serverType, serverSize) = await CloudFileService.DownloadToTempFileAsync(fileId, progress);
                 if (!ok || tempFile == null) return;
 
                 var displayName = !string.IsNullOrEmpty(serverName) ? serverName : (!string.IsNullOrEmpty(entry.FileName) ? entry.FileName : "download");
-                var saved = await CloudFileService.SaveDownloadedFileAsync(tempFile, entry.FileId, displayName, serverType, serverSize > 0 ? serverSize : entry.FileSize);
+                var saved = await CloudFileService.SaveDownloadedFileAsync(tempFile, fileId, displayName, serverType, serverSize > 0 ? serverSize : entry.FileSize);
                 if (saved == null) return;
 
                 msg.IsFileDownloaded = true;
@@ -376,6 +400,11 @@ namespace YunhaiUWP.Pages.SharePages
                 var msg = GetTappedMessage(sender);
                 if (msg == null || !msg.IsPhotoType) return;
 
+                // 点击时重新识别本地文件是否已被手动删除；缺失则重新下载并等待完成后再打开预览
+                bool ready = await PhotoCacheHelper.LoadPhotoAsync(msg, PhotoLoadMode.EnsureForOpen);
+                if (!ready || msg.PhotoImage == null) return;
+                Search_ListView.UpdateLayout();
+
                 var photos = _items.Where(m => m.IsPhotoType).ToList();
                 int startIndex = photos.IndexOf(msg);
                 if (startIndex < 0) return;
@@ -402,9 +431,15 @@ namespace YunhaiUWP.Pages.SharePages
             var msg = _items.FirstOrDefault(m => string.Equals(m.MessageId, messageId, StringComparison.OrdinalIgnoreCase));
             if (msg == null || !IsElementVisibleChain(Search_ListView)) return null;
 
+            if (!PhotoCacheHelper.IsPhotoAvailableLocally(msg))
+            {
+                msg.PhotoImage = null;
+                return null;
+            }
             if (msg.PhotoImage == null)
             {
-                try { await ChatContentView.LoadPhotoImageAsync(msg); }
+                // 返回动画目标只读缓存，缺失说明本地文件已被删除，不再触发下载，直接跳过动画
+                try { await PhotoCacheHelper.LoadPhotoAsync(msg, PhotoLoadMode.CacheOnly); }
                 catch (Exception ex) { Debug.WriteLine("ResolvePhotoBubbleImageAsync load error: " + ex); }
             }
             if (msg.PhotoImage == null) return null;
