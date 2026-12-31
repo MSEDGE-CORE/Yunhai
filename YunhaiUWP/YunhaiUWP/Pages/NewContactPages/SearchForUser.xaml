@@ -14,7 +14,7 @@
     <Grid>
         <Grid>
 
-            <ListView MaxWidth="700" Padding="0,90,0,12" Name="SearchForContactList_ListView" ScrollViewer.VerticalScrollBarVisibility="Hidden" Margin="0,0,0,0" SelectionMode="Single" IsItemClickEnabled="True" ItemClick="SearchForContactList_ListView_ItemClick" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" ScrollViewer.CanContentRenderOutsideBounds="True" >
+            <ListView MaxWidth="700" Padding="0,90,0,12" Name="SearchForContactList_ListView" ScrollViewer.VerticalScrollBarVisibility="Hidden" Margin="0,0,0,0" SelectionMode="None" IsItemClickEnabled="True" ItemClick="SearchForContactList_ListView_ItemClick" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" ScrollViewer.CanContentRenderOutsideBounds="True" >
                 <ListView.Transitions>
                     <TransitionCollection>
                     </TransitionCollection>

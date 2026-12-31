@@ -112,6 +112,8 @@ namespace YunhaiUWP.FluentSheet
         private bool _isSyncingSelection;
         private bool _hasHiddenNativeFlipButtons;
         private Storyboard? _toolbarSlideStoryboard;
+        private Storyboard? _backgroundFadeStoryboard;
+        private DispatcherTimer? _copyResetTimer;
 
         public PhotoPreviewPage()
         {
@@ -155,7 +157,7 @@ namespace YunhaiUWP.FluentSheet
             int waitCloseTicks = 0;
             while (_isClosing)
             {
-                if (++waitCloseTicks > 90)
+                if (++waitCloseTicks > 20) //改成0.2s
                 {
                     Log("OpenCore: _isClosing stuck >1.4s, force reset");
                     _isClosing = false;
@@ -253,7 +255,7 @@ namespace YunhaiUWP.FluentSheet
 
             Grid_PhotoStage.Visibility = Visibility.Visible;
             Grid_PhotoBackground.Visibility = Visibility.Visible;
-            Grid_PhotoBackground.Opacity = 1;
+            StartBackgroundFadeIn();
             PhotoPreviewRoot.Visibility = Visibility.Visible;
             StartToolbarSlideIn();
             PhotoPreviewRoot.UpdateLayout();
@@ -366,7 +368,7 @@ namespace YunhaiUWP.FluentSheet
 
             Grid_PhotoStage.Visibility = Visibility.Visible;
             Grid_PhotoBackground.Visibility = Visibility.Visible;
-            Grid_PhotoBackground.Opacity = 1;
+            StartBackgroundFadeIn();
             PhotoPreviewRoot.Visibility = Visibility.Visible;
             StartToolbarSlideIn();
             PhotoPreviewRoot.UpdateLayout();
@@ -498,15 +500,17 @@ namespace YunhaiUWP.FluentSheet
 
                 // 重要：不再在 100ms 后折叠 Grid_PhotoStage。原逻辑会在返回动画尚未结束时折叠掉目标 Image，
                 // 直接把衔接动画截断/弄丢；改为等整个返回过程结束统一折叠舞台。
-                Grid_PhotoBackground.Opacity = 0;
-
+                Task backgroundFadeTask = Task.CompletedTask;
                 Task toolbarSlideTask = Task.CompletedTask;
                 if (animated)
                 {
+                    backgroundFadeTask = PlayBackgroundFadeOutAsync();
                     toolbarSlideTask = PlayToolbarSlideOutAsync();
                 }
                 else
                 {
+                    StopBackgroundFade();
+                    Grid_PhotoBackground.Opacity = 0;
                     StopToolbarSlide();
                     PhotoToolbarTranslate.Y = 0;
                     Grid_PhotoStage.Visibility = Visibility.Collapsed;
@@ -556,10 +560,10 @@ namespace YunhaiUWP.FluentSheet
 
                 if (animated)
                 {
-                    await toolbarSlideTask;
+                    await Task.WhenAll(backgroundFadeTask, toolbarSlideTask);
                     if (generation != _openGeneration)
                     {
-                        Log("CloseAsync aborted after toolbar slide: generation changed");
+                        Log("CloseAsync aborted after fade/slide: generation changed");
                         return;
                     }
                 }
@@ -1081,10 +1085,74 @@ namespace YunhaiUWP.FluentSheet
             UpdateBackgroundMenuText();
         }
 
+        /// <summary>每次进入/退出预览时应用 General 中设定的默认背景主题；菜单里的临时切换不写入设置。</summary>
         private void ResetBackgroundOverride()
         {
-            PhotoPreviewRoot.RequestedTheme = ElementTheme.Default;
+            PhotoPreviewRoot.RequestedTheme = GeneralSettings.PhotoPreviewElementTheme;
             UpdateBackgroundMenuText();
+        }
+
+        private void StopBackgroundFade()
+        {
+            if (_backgroundFadeStoryboard != null)
+            {
+                _backgroundFadeStoryboard.Stop();
+                _backgroundFadeStoryboard = null;
+            }
+        }
+
+        /// <summary>与 ToolBar 滑入同源的 0.5s 关键帧动画（PowerEase=6，BeginTime=0），驱动 Grid_PhotoBackground.Opacity。</summary>
+        private void AddBackgroundOpacityAnimation(Storyboard storyboard, double from, double to)
+        {
+            var animation = new DoubleAnimationUsingKeyFrames
+            {
+                BeginTime = TimeSpan.Zero,
+                Duration = new Duration(TimeSpan.FromSeconds(0.15)),
+                EnableDependentAnimation = true
+            };
+            animation.KeyFrames.Add(new EasingDoubleKeyFrame
+            {
+                KeyTime = KeyTime.FromTimeSpan(TimeSpan.Zero),
+                Value = from
+            });
+            animation.KeyFrames.Add(new EasingDoubleKeyFrame
+            {
+                KeyTime = KeyTime.FromTimeSpan(TimeSpan.FromSeconds(0.15)),
+                Value = to,
+                EasingFunction = new PowerEase { EasingMode = EasingMode.EaseOut, Power = 2 }
+            });
+
+            Storyboard.SetTarget(animation, Grid_PhotoBackground);
+            Storyboard.SetTargetProperty(animation, "Opacity");
+            storyboard.Children.Add(animation);
+        }
+
+        private void StartBackgroundFadeIn()
+        {
+            StopBackgroundFade();
+            Grid_PhotoBackground.Opacity = 0;
+            var storyboard = new Storyboard();
+            AddBackgroundOpacityAnimation(storyboard, 0, 1);
+            _backgroundFadeStoryboard = storyboard;
+            storyboard.Begin();
+        }
+
+        private Task PlayBackgroundFadeOutAsync()
+        {
+            StopBackgroundFade();
+            var storyboard = new Storyboard();
+            AddBackgroundOpacityAnimation(storyboard, 1, 0);
+            _backgroundFadeStoryboard = storyboard;
+
+            var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            storyboard.Completed += (s, e) =>
+            {
+                if (ReferenceEquals(_backgroundFadeStoryboard, storyboard))
+                    _backgroundFadeStoryboard = null;
+                tcs.TrySetResult(true);
+            };
+            storyboard.Begin();
+            return tcs.Task;
         }
 
         private void StopToolbarSlide()
@@ -1248,8 +1316,29 @@ namespace YunhaiUWP.FluentSheet
         // Toolbar actions
         // ------------------------------------------------------------------
 
+        /// <summary>点击复制后立即勾选，0.5 秒后自动恢复未勾选；连续点击只延长最后一次计时。</summary>
+        private void FlashCopyButtonChecked()
+        {
+            if (Button_Copy == null) return;
+            Button_Copy.IsChecked = false;
+            Button_Copy.IsChecked = true;
+            if (_copyResetTimer == null)
+            {
+                // 在点击事件所在 UI 线程创建，保证 Tick 回到同一 Dispatcher
+                _copyResetTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(200) };
+                _copyResetTimer.Tick += (_, _) =>
+                {
+                    _copyResetTimer?.Stop();
+                    if (Button_Copy != null) Button_Copy.IsChecked = false;
+                };
+            }
+            //_copyResetTimer.Stop();
+            _copyResetTimer.Start();
+        }
+
         private async void Button_Copy_Click(object sender, RoutedEventArgs e)
         {
+            FlashCopyButtonChecked();
             var item = CurrentItem;
             if (item == null) return;
             if (item.Message != null)
@@ -1398,7 +1487,15 @@ namespace YunhaiUWP.FluentSheet
             var item = CurrentItem;
             bool canAct = item != null
                 && (item.Message != null || !string.IsNullOrEmpty(item.ImageBase64));
-            if (Button_Copy != null) Button_Copy.IsEnabled = canAct;
+            if (Button_Copy != null)
+            {
+                Button_Copy.IsEnabled = canAct;
+                if (!canAct)
+                {
+                    _copyResetTimer?.Stop();
+                    Button_Copy.IsChecked = false;
+                }
+            }
             if (Button_SaveAs != null) Button_SaveAs.IsEnabled = canAct;
             if (MenuButton_OpenInNewWindow != null) MenuButton_OpenInNewWindow.IsEnabled = canAct;
         }

@@ -52,7 +52,7 @@ namespace YunhaiUWP.Pages.NewContactPages
 
             bool inSheet = this.IsInSheet();
             ApplyLayoutForEnvironment(inSheet);
-            SearchForContactList_ListView.SelectedIndex = -1;
+            //SearchForContactList_ListView.SelectedIndex = -1;
 
             // 新导航时清空上次残留输入与结果；Back 返回时保留搜索词和列表
             if (e.NavigationMode == NavigationMode.New)
@@ -135,7 +135,7 @@ namespace YunhaiUWP.Pages.NewContactPages
 
             base.OnNavigatedFrom(e);
 
-            SearchForContactList_ListView.SelectedIndex = -1;
+            //SearchForContactList_ListView.SelectedIndex = -1;
         }
 
         private int _searchSeq = 0;
@@ -196,7 +196,7 @@ namespace YunhaiUWP.Pages.NewContactPages
         {
             var info = e.ClickedItem as Class_ContactInfo;
             if (info == null) return;
-            SearchForContactList_ListView.SelectedIndex = -1;
+            //SearchForContactList_ListView.SelectedIndex = -1;
             Frame.Navigate(typeof(ContactDetailView), info, new SlideNavigationTransitionInfo() { Effect = SlideNavigationTransitionEffect.FromRight });
         }
 

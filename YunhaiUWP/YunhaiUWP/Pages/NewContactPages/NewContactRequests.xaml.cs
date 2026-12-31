@@ -104,10 +104,10 @@ namespace YunhaiUWP.Pages.NewContactPages
         private async void NewContactRequestList_ListView_ItemClick(object sender, ItemClickEventArgs e)
         {
             // 不在 ItemClick 同步栈里直接清 SelectedIndex，延后到当前点击处理完成后执行
-            _ = Dispatcher.RunAsync(CoreDispatcherPriority.Low, () =>
+            /*_ = Dispatcher.RunAsync(CoreDispatcherPriority.Low, () =>
             {
-                NewContactRequestList_ListView.SelectedIndex = -1;
-            });
+                //NewContactRequestList_ListView.SelectedIndex = -1;
+            });*/
 
             var info = e.ClickedItem as Class_NewContactRequestInfo;
             if (info == null || info.HandledStatus != 0 || string.Equals(info.Direction, "sent", StringComparison.OrdinalIgnoreCase))

@@ -819,7 +819,7 @@ namespace YunhaiUWP.FluentSheet
         {
             var timer = new DispatcherTimer
             {
-                Interval = TimeSpan.FromMilliseconds(100)
+                Interval = TimeSpan.FromMilliseconds(120)
             };
             timer.Tick += (_, _) =>
             {

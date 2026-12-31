@@ -86,6 +86,14 @@
                         <x:String>系统</x:String>
                     </ComboBox>
                 </Grid>
+                <Grid Margin="0,2">
+                    <controls:SettingsCard  Margin="0,0" FontFamily="HarmonyOS Sans SC"  IsClickEnabled="False" Header="预览页默认背景主题" HeaderIcon="{ui:FontIcon Glyph=&#xEF1F;}"  />
+                    <ComboBox FontFamily="HarmonyOS Sans SC"  Name = "PhotoPreview_Theme_Selection" SelectionChanged="PhotoPreview_Theme_Selection_SelectionChanged" Width="150" Margin="0,0,26,0" VerticalAlignment = "Center" HorizontalAlignment = "Right" SelectedIndex="0" >
+                        <x:String>跟随系统</x:String>
+                        <x:String>浅色</x:String>
+                        <x:String>深色</x:String>
+                    </ComboBox>
+                </Grid>
                 <Grid Margin="0,2" >
                     <controls:SettingsCard IsClickEnabled="False" VerticalAlignment="Stretch" VerticalContentAlignment="Stretch" HorizontalAlignment="Stretch" />
 

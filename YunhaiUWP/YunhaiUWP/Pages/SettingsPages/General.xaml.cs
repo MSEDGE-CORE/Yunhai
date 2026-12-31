@@ -34,6 +34,7 @@ namespace YunhaiUWP.Pages.SettingsPages
             ComboBox_Shift_Enter.SelectedIndex = GeneralSettings.ShiftEnterAction;
             ComboBox_Control_Enter.SelectedIndex = GeneralSettings.ControlEnterAction;
             ComboBox_DefaultOpenPhoto.SelectedIndex = GeneralSettings.DefaultOpenPhoto;
+            PhotoPreview_Theme_Selection.SelectedIndex = GeneralSettings.PhotoPreviewTheme;
             CheckBox_ExitSpace.IsChecked = GeneralSettings.ExitOnSpace;
             CheckBox_ExitSwipeDown.IsChecked = GeneralSettings.ExitOnSwipeDown;
             CheckBox_ExitTap.IsChecked = GeneralSettings.ExitOnTap;
@@ -141,6 +142,12 @@ namespace YunhaiUWP.Pages.SettingsPages
                 _loading = false;
                 UpdateResetEnterButtonVisibility();
             }
+        }
+
+        private void PhotoPreview_Theme_Selection_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_loading || PhotoPreview_Theme_Selection.SelectedIndex < 0) return;
+            GeneralSettings.PhotoPreviewTheme = PhotoPreview_Theme_Selection.SelectedIndex;
         }
     }
 }

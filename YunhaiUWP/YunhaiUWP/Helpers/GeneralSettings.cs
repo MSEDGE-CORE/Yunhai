@@ -1,5 +1,6 @@
 using System;
 using Windows.Storage;
+using Windows.UI.Xaml;
 
 namespace YunhaiUWP.Helpers
 {
@@ -7,6 +8,7 @@ namespace YunhaiUWP.Helpers
     /// 「设置 - 基础」页各项配置的持久化读写，统一使用 LocalSettings。
     /// 按键动作：0 = 换行，1 = 发送，2 = 暂存发送。
     /// 默认预览方式：0 = 主窗口，1 = 新窗口，2 = 系统。
+    /// 照片预览默认背景主题：0 = 跟随系统，1 = 浅色，2 = 深色。
     /// </summary>
     public static class GeneralSettings
     {
@@ -15,6 +17,7 @@ namespace YunhaiUWP.Helpers
         private const string KeyShiftEnter = "general_keyShiftEnter";
         private const string KeyControlEnter = "general_keyControlEnter";
         private const string KeyDefaultOpenPhoto = "general_defaultOpenPhoto";
+        private const string KeyPhotoPreviewTheme = "general_photoPreviewTheme";
         private const string KeyExitSpace = "general_exitSpace";
         private const string KeyExitSwipeDown = "general_exitSwipeDown";
         private const string KeyExitTap = "general_exitTap";
@@ -91,6 +94,27 @@ namespace YunhaiUWP.Helpers
         {
             get => ReadInt(KeyDefaultOpenPhoto, 0, 0, 2);
             set => Write(KeyDefaultOpenPhoto, Math.Clamp(value, 0, 2));
+        }
+
+        /// <summary>照片预览页（主窗口预览层 / 新窗口）默认背景主题：0 = 跟随系统，1 = 浅色，2 = 深色。</summary>
+        public static int PhotoPreviewTheme
+        {
+            get => ReadInt(KeyPhotoPreviewTheme, 0, 0, 2);
+            set => Write(KeyPhotoPreviewTheme, Math.Clamp(value, 0, 2));
+        }
+
+        /// <summary>将 PhotoPreviewTheme 映射为 ElementTheme（0=Default，1=Light，2=Dark）。</summary>
+        public static ElementTheme PhotoPreviewElementTheme
+        {
+            get
+            {
+                switch (PhotoPreviewTheme)
+                {
+                    case 1: return ElementTheme.Light;
+                    case 2: return ElementTheme.Dark;
+                    default: return ElementTheme.Default;
+                }
+            }
         }
 
         public static bool ExitOnSpace

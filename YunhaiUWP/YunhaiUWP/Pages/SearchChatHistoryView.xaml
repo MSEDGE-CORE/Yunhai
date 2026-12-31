@@ -90,12 +90,159 @@
 
             </Grid>
         </DataTemplate>
+
+        <!-- 文件 Tab 专用气泡：整行 Button 承载左键 Flyout / 右键 ContextFlyout，文件容器显示下载进度 -->
+        <DataTemplate x:Key="FilesBubbleTemplate" x:DataType="local:Class_ChatMessage">
+
+
+            <Grid Background="Transparent" Margin="0,8">
+                <Grid HorizontalAlignment="Stretch">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+
+                    <StackPanel Grid.Column="0" Margin="0,0,8,0">
+                        <Grid Width="40" Height="40" CornerRadius="20" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="0,2,0,2"
+                                  Opacity="{x:Bind AvatarOpacity, Mode=OneWay}" IsHitTestVisible="{x:Bind ShowAvatar, Mode=OneWay}">
+                            <Image Source="{x:Bind SenderImage, Mode=OneWay}" Stretch="UniformToFill" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Grid>
+                    </StackPanel>
+
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Left">
+                        <TextBlock Text="{x:Bind SenderName, Mode=OneWay}" FontSize="12" Opacity="0.6" HorizontalAlignment="Left" Margin="4,0,0,0" FontFamily="HarmonyOS Sans SC"
+                                       Visibility="{x:Bind ShowSenderName, Converter={StaticResource BoolToVis}, Mode=OneWay}"/>
+
+                        <Grid CornerRadius="8" MaxWidth="360" Margin="0,4,0,4" HorizontalAlignment="Left">
+                            <!-- 文件之容器（对齐 ChatContentView 文件气泡，含进度条） -->
+                            <Grid VerticalAlignment="Stretch" HorizontalAlignment="Stretch" Visibility="{x:Bind IsFileType, Converter={StaticResource BoolToVis}, Mode=OneWay}" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
+                                <Grid Margin="16,16,16,16">
+                                    <StackPanel Orientation="Vertical" VerticalAlignment="Top" Margin="0,0,0,0" MaxWidth="220">
+                                        <TextBlock FontFamily="HarmonyOS Sans SC" Text="{x:Bind FileName, Mode=OneWay}" FontSize="14" TextTrimming="CharacterEllipsis" MaxWidth="220"/>
+                                        <Grid Height="4"/>
+                                        <StackPanel Orientation="Horizontal" MaxWidth="220">
+                                            <TextBlock FontFamily="HarmonyOS Sans SC" Text="{x:Bind FileTypeText, Mode=OneWay}" MaxWidth="110" FontSize="12" Opacity="0.5"/>
+                                            <Grid Height="4" Width="8"/>
+                                            <TextBlock FontFamily="HarmonyOS Sans SC" Text="{x:Bind FileSizeText, Mode=OneWay}" MaxWidth="110" FontSize="12" Opacity="0.5"/>
+                                        </StackPanel>
+                                    </StackPanel>
+                                    <muxc:ProgressBar Minimum="0" Maximum="100" Value="{x:Bind TransferProgress, Mode=OneWay}" VerticalAlignment="Bottom" Visibility="{x:Bind IsBusy, Converter={StaticResource BoolToVis}, Mode=OneWay}" Margin="-4,0,-4,-6" Height="4"/>
+                                </Grid>
+                                <Button Tag="{x:Bind MessageId}" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+        HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"
+        Padding="0" Margin="0" MinWidth="0" MinHeight="0" Opacity="0.6"
+        Background="Transparent" BorderBrush="Transparent" BorderThickness="0" CornerRadius="8">
+                                    <Button.Flyout>
+                                        <MenuFlyout Placement="TopEdgeAlignedLeft" Opening="FilesMenuFlyout_Opening">
+                                            <MenuFlyoutItem Text="下载" FontFamily="HarmonyOS Sans SC" Click="Button_FileBubble_Click" Tag="{x:Bind MessageId}" Visibility="{x:Bind FileDownloadItemVis, Mode=OneWay}">
+                                                <MenuFlyoutItem.Icon>
+                                                    <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE118;"/>
+                                                </MenuFlyoutItem.Icon>
+                                            </MenuFlyoutItem>
+                                            <MenuFlyoutItem Text="打开文件夹" FontFamily="HarmonyOS Sans SC" Click="Button_FileBubble_Click" Tag="{x:Bind MessageId}" Visibility="{x:Bind FileActionItemsVis, Mode=OneWay}">
+                                                <MenuFlyoutItem.Icon>
+                                                    <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE838;"/>
+                                                </MenuFlyoutItem.Icon>
+                                            </MenuFlyoutItem>
+                                            <MenuFlyoutItem Text="另存为" FontFamily="HarmonyOS Sans SC" Click="Button_FileBubble_Click" Tag="{x:Bind MessageId}">
+                                                <MenuFlyoutItem.Icon>
+                                                    <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE792;"/>
+                                                </MenuFlyoutItem.Icon>
+                                            </MenuFlyoutItem>
+                                            <MenuFlyoutItem Text="重新下载" FontFamily="HarmonyOS Sans SC" Click="Button_FileBubble_Click" Tag="{x:Bind MessageId}" Visibility="{x:Bind FileActionItemsVis, Mode=OneWay}">
+                                                <MenuFlyoutItem.Icon>
+                                                    <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE149;"/>
+                                                </MenuFlyoutItem.Icon>
+                                            </MenuFlyoutItem>
+                                            <MenuFlyoutItem Text="取消" FontFamily="HarmonyOS Sans SC" Click="Button_FileBubble_Click" Tag="{x:Bind MessageId}" Visibility="{x:Bind FileCancelItemVis, Mode=OneWay}">
+                                                <MenuFlyoutItem.Icon>
+                                                    <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE711;"/>
+                                                </MenuFlyoutItem.Icon>
+                                            </MenuFlyoutItem>
+                                            <MenuFlyoutSeparator/>
+                                            <MenuFlyoutItem Text="定位到此消息" FontFamily="HarmonyOS Sans SC" Tag="{x:Bind MessageId}" Click="PhotoMenu_Locate_Click">
+                                                <MenuFlyoutItem.Icon>
+                                                    <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xF716;"/>
+                                                </MenuFlyoutItem.Icon>
+                                            </MenuFlyoutItem>
+                                        </MenuFlyout>
+                                    </Button.Flyout>
+                                    <Button.ContextFlyout>
+                                        <MenuFlyout Opening="FilesMenuFlyout_Opening">
+                                            <MenuFlyoutItem Text="下载" FontFamily="HarmonyOS Sans SC" Click="Button_FileBubble_Click" Tag="{x:Bind MessageId}" Visibility="{x:Bind FileDownloadItemVis, Mode=OneWay}">
+                                                <MenuFlyoutItem.Icon>
+                                                    <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE118;"/>
+                                                </MenuFlyoutItem.Icon>
+                                            </MenuFlyoutItem>
+                                            <MenuFlyoutItem Text="打开文件夹" FontFamily="HarmonyOS Sans SC" Click="Button_FileBubble_Click" Tag="{x:Bind MessageId}" Visibility="{x:Bind FileActionItemsVis, Mode=OneWay}">
+                                                <MenuFlyoutItem.Icon>
+                                                    <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE838;"/>
+                                                </MenuFlyoutItem.Icon>
+                                            </MenuFlyoutItem>
+                                            <MenuFlyoutItem Text="另存为" FontFamily="HarmonyOS Sans SC" Click="Button_FileBubble_Click" Tag="{x:Bind MessageId}">
+                                                <MenuFlyoutItem.Icon>
+                                                    <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE792;"/>
+                                                </MenuFlyoutItem.Icon>
+                                            </MenuFlyoutItem>
+                                            <MenuFlyoutItem Text="重新下载" FontFamily="HarmonyOS Sans SC" Click="Button_FileBubble_Click" Tag="{x:Bind MessageId}" Visibility="{x:Bind FileActionItemsVis, Mode=OneWay}">
+                                                <MenuFlyoutItem.Icon>
+                                                    <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE149;"/>
+                                                </MenuFlyoutItem.Icon>
+                                            </MenuFlyoutItem>
+                                            <MenuFlyoutItem Text="取消" FontFamily="HarmonyOS Sans SC" Click="Button_FileBubble_Click" Tag="{x:Bind MessageId}" Visibility="{x:Bind FileCancelItemVis, Mode=OneWay}">
+                                                <MenuFlyoutItem.Icon>
+                                                    <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE711;"/>
+                                                </MenuFlyoutItem.Icon>
+                                            </MenuFlyoutItem>
+                                            <MenuFlyoutSeparator/>
+                                            <MenuFlyoutItem Text="定位到此消息" FontFamily="HarmonyOS Sans SC" Tag="{x:Bind MessageId}" Click="PhotoMenu_Locate_Click">
+                                                <MenuFlyoutItem.Icon>
+                                                    <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xF716;"/>
+                                                </MenuFlyoutItem.Icon>
+                                            </MenuFlyoutItem>
+                                            <MenuFlyoutItem Text="复制" FontFamily="HarmonyOS Sans SC" Icon="Copy" Click="MenuFlyout_Copy_Click" Tag="{x:Bind MessageId}">
+                                            </MenuFlyoutItem>
+                                        </MenuFlyout>
+                                    </Button.ContextFlyout>
+                                </Button>
+                            </Grid>
+
+                            <!-- 聊天内容之容器 -->
+                            <Grid VerticalAlignment="Stretch" HorizontalAlignment="Stretch" Visibility="{x:Bind IsChatHistoryType, Converter={StaticResource BoolToVis}, Mode=OneWay}" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
+                                <StackPanel Margin="16,12,16,12" MaxWidth="220">
+                                    <TextBlock FontFamily="HarmonyOS Sans SC" Text="{x:Bind ChatHistoryTitle, Mode=OneWay}" FontSize="14" TextTrimming="CharacterEllipsis"/>
+                                    <Grid Height="4"/>
+                                    <TextBlock FontFamily="HarmonyOS Sans SC" Text="{x:Bind ChatHistoryPreview, Mode=OneWay}" FontSize="12" Opacity="0.7" MaxLines="2" TextWrapping="Wrap" TextTrimming="CharacterEllipsis"/>
+                                </StackPanel>
+                            </Grid>
+                        </Grid>
+
+                        <Grid CornerRadius="8" MaxWidth="360" Margin="0,0,0,4"
+                                  HorizontalAlignment="Left"
+                                  Visibility="{x:Bind ShowQuote, Converter={StaticResource BoolToVis}, Mode=OneWay}">
+                            <Grid CornerRadius="8" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="{ThemeResource SurfaceStrokeColorFlyoutBrush}">
+                                <TextBlock Text="{x:Bind QuoteDisplayText, Mode=OneWay}"
+                                               FontSize="12" Margin="12,8,12,8"
+                                               TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
+                                               FontFamily="HarmonyOS Sans SC"
+                                               IsTextSelectionEnabled="True" MaxWidth="240"/>
+                            </Grid>
+                        </Grid>
+                    </StackPanel>
+
+                    <TextBlock Grid.Column="2" Text="{x:Bind DisplayTime, Mode=OneWay}" FontFamily="HarmonyOS Sans SC" FontSize="12"
+                                   HorizontalAlignment="Right" VerticalAlignment="Top" Margin="8,0,4,0"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                </Grid>
+            </Grid>
+        </DataTemplate>
     </Page.Resources>
 
     <Grid>
         <Grid Name="Grid_SearchTextPanel">
 
-            <ListView Padding="0,104,0,4" Name="Search_ListView" ScrollViewer.VerticalScrollBarVisibility="Hidden" Margin="0,0,0,0" SelectionMode="Single" IsItemClickEnabled="True" ItemClick="Search_ListView_ItemClick" ItemTemplate="{StaticResource ChatBubbleTemplate}" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" ScrollViewer.CanContentRenderOutsideBounds="True">
+            <ListView Padding="0,104,0,4" Name="Search_ListView" ScrollViewer.VerticalScrollBarVisibility="Hidden" Margin="0,0,0,0" SelectionMode="None" IsItemClickEnabled="True" ItemClick="Search_ListView_ItemClick" ItemTemplate="{StaticResource ChatBubbleTemplate}" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" ScrollViewer.CanContentRenderOutsideBounds="True">
                 
                 <ListView.ItemContainerTransitions>
                     <TransitionCollection>
@@ -154,7 +301,7 @@
         </Grid>
 
         <Grid Name="Grid_FilesPanel" Visibility="Collapsed">
-            <ListView Padding="0,56,0,4" Name="FilesPanel_ListView" ScrollViewer.VerticalScrollBarVisibility="Hidden" Margin="0,0,0,0" SelectionMode="Single" IsItemClickEnabled="True" ItemClick="Search_ListView_ItemClick" ItemTemplate="{StaticResource ChatBubbleTemplate}" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" ScrollViewer.CanContentRenderOutsideBounds="True">
+            <ListView Padding="0,56,0,4" Name="FilesPanel_ListView" ScrollViewer.VerticalScrollBarVisibility="Hidden" Margin="0,0,0,0" SelectionMode="None" IsItemClickEnabled="False" ItemTemplate="{StaticResource FilesBubbleTemplate}" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" ScrollViewer.CanContentRenderOutsideBounds="True">
                 <ListView.ItemContainerTransitions>
                     <TransitionCollection>
                         <RepositionThemeTransition IsStaggeringEnabled="False"/>

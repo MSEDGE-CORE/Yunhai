@@ -142,11 +142,8 @@ namespace YunhaiUWP.FluentSheet
                     coreTitleBar.ExtendViewIntoTitleBar = true;
                 }
 
-                var app = Application.Current as App;
-                int selected = app?.ThemeSelected ?? 0;
-                this.RequestedTheme = selected == 1 ? ElementTheme.Light
-                    : selected == 2 ? ElementTheme.Dark
-                    : ElementTheme.Default;
+                // 每次进入新窗口按 General 中设定的预览默认背景主题应用；菜单切换仅作用于本次窗口，不写入设置
+                this.RequestedTheme = GeneralSettings.PhotoPreviewElementTheme;
                 this.ActualThemeChanged += PhotoWindowPage_ActualThemeChanged;
                 ApplyTitleBarTheme(this);
                 UpdateBackgroundMenuText();
@@ -357,6 +354,7 @@ namespace YunhaiUWP.FluentSheet
         /// 在页面自己的 UI 线程（非主视图 ASTA 调用链）上补装本视图的上下文。
         /// </summary>
         private CoreDispatcher? _viewDispatcher;
+        private DispatcherTimer? _copyResetTimer;
 
         private void EnsureViewSynchronizationContext()
         {
@@ -486,6 +484,8 @@ namespace YunhaiUWP.FluentSheet
         {
             this.ActualThemeChanged -= PhotoWindowPage_ActualThemeChanged;
             PhotoFlipView.LayoutUpdated -= PhotoFlipView_LayoutUpdated;
+            _copyResetTimer?.Stop();
+            if (Button_Copy != null) Button_Copy.IsChecked = false;
             try
             {
                 if (Window.Current.CoreWindow?.Dispatcher != null)
@@ -777,7 +777,15 @@ namespace YunhaiUWP.FluentSheet
                     || seed.LocalFile != null
                     || seed.StagedLocalFile != null
                     || !string.IsNullOrEmpty(seed.MessageContentJson));
-            if (Button_Copy != null) Button_Copy.IsEnabled = canAct;
+            if (Button_Copy != null)
+            {
+                Button_Copy.IsEnabled = canAct;
+                if (!canAct)
+                {
+                    _copyResetTimer?.Stop();
+                    Button_Copy.IsChecked = false;
+                }
+            }
             if (Button_SaveAs != null) Button_SaveAs.IsEnabled = canAct;
             if (Button_More != null) Button_More.IsEnabled = canAct;
         }
@@ -862,8 +870,29 @@ namespace YunhaiUWP.FluentSheet
         {
         }
 
+        /// <summary>点击复制后立即勾选，0.5 秒后自动恢复未勾选；连续点击只延长最后一次计时。</summary>
+        private void FlashCopyButtonChecked()
+        {
+            if (Button_Copy == null) return;
+            Button_Copy.IsChecked = false;
+            Button_Copy.IsChecked = true;
+            if (_copyResetTimer == null)
+            {
+                // 次级视图 ASTA：在点击事件所在 UI 线程创建，保证 Tick 回到同一 Dispatcher
+                _copyResetTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(200) };
+                _copyResetTimer.Tick += (_, _) =>
+                {
+                    _copyResetTimer?.Stop();
+                    if (Button_Copy != null) Button_Copy.IsChecked = false;
+                };
+            }
+            //_copyResetTimer.Stop();
+            _copyResetTimer.Start();
+        }
+
         private async void Button_Copy_Click(object sender, RoutedEventArgs e)
         {
+            FlashCopyButtonChecked();
             var seed = CurrentItem?.Seed;
             if (seed == null) return;
             try

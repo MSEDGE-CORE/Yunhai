@@ -7,6 +7,7 @@
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     mc:Ignorable="d"
     xmlns:muxc="using:Microsoft.UI.Xaml.Controls"
+    muxc:BackdropMaterial.ApplyToRootOrPageBackground="True"
     xmlns:controls="using:YunhaiUWP.FluentSheet"
     xmlns:ui="using:CommunityToolkit.WinUI">
 
@@ -21,7 +22,7 @@
             <FlipView Name="PhotoFlipView"
                       HorizontalAlignment="Stretch"
                       VerticalAlignment="Stretch"
-                      UseSystemFocusVisuals="False"
+                      UseSystemFocusVisuals="False" Background="Transparent"
                       SelectionChanged="PhotoFlipView_SelectionChanged"
                       Loaded="PhotoFlipView_Loaded">
                 <FlipView.ItemTemplate>
@@ -61,10 +62,10 @@
                     <Button IsEnabled="False" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" CornerRadius="8" Background="Transparent"/>
                     <CommandBar  IsOpen="False" DefaultLabelPosition="Collapsed" VerticalAlignment="Bottom" Margin="0,0,-2,0">
 
-                        <AppBarButton Name="Button_Copy" Width="44" Label="复制" Click="Button_Copy_Click">
+                        <AppBarToggleButton Name="Button_Copy" Width="44" Label="复制" Click="Button_Copy_Click" ToolTipService.ToolTip="复制">
                             <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE8C8;" />
-                        </AppBarButton>
-                        <AppBarButton Name="Button_SaveAs" Width="44" Label="另存为" Click="Button_SaveAs_Click">
+                        </AppBarToggleButton>
+                        <AppBarButton Name="Button_SaveAs" Width="44" Label="另存为" Click="Button_SaveAs_Click" ToolTipService.ToolTip="另存为">
                             <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE792;" />
                         </AppBarButton>
                         <AppBarButton Name="Button_More" Width="44" Label="更多">
@@ -97,6 +98,7 @@
                     </CommandBar>
                 </Grid>
             </StackPanel>
+            
             
 
         </Grid>

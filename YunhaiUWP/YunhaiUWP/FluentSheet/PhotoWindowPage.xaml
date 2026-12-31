@@ -6,13 +6,15 @@
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     mc:Ignorable="d"
-    xmlns:controls="using:YunhaiUWP.FluentSheet">
+    xmlns:controls="using:YunhaiUWP.FluentSheet"
+    xmlns:muxc="using:Microsoft.UI.Xaml.Controls"
+    muxc:BackdropMaterial.ApplyToRootOrPageBackground="True">
 
     <Grid Background="{ThemeResource SystemControlAltHighAcrylicElementBrush}">
         <FlipView Name="PhotoFlipView"
                   HorizontalAlignment="Stretch"
                   VerticalAlignment="Stretch"
-                  UseSystemFocusVisuals="False"
+                  UseSystemFocusVisuals="False"  Background="Transparent" 
                   SelectionChanged="PhotoFlipView_SelectionChanged">
             <FlipView.ItemContainerStyle>
                 <Style TargetType="FlipViewItem">
@@ -51,10 +53,10 @@
                     <Button IsEnabled="False" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" CornerRadius="8" Background="Transparent"/>
                     <CommandBar  IsOpen="False" DefaultLabelPosition="Collapsed" VerticalAlignment="Bottom" Margin="0,0,-2,0">
 
-                        <AppBarButton Name="Button_Copy" Width="44" Label="复制" Click="Button_Copy_Click">
+                        <AppBarToggleButton Name="Button_Copy" Width="44" Label="复制" Click="Button_Copy_Click" ToolTipService.ToolTip="复制">
                             <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE8C8;" />
-                        </AppBarButton>
-                        <AppBarButton Name="Button_SaveAs" Width="44" Label="另存为" Click="Button_SaveAs_Click">
+                        </AppBarToggleButton>
+                        <AppBarButton Name="Button_SaveAs" Width="44" Label="另存为" Click="Button_SaveAs_Click" ToolTipService.ToolTip="另存为">
                             <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE792;" />
                         </AppBarButton>
                         <AppBarButton Name="Button_More" Width="44" Label="更多">

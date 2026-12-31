@@ -100,10 +100,10 @@ namespace YunhaiUWP.Pages.NewContactPages
         private async void NewGroupInvitationList_ListView_ItemClick(object sender, ItemClickEventArgs e)
         {
             // 不在 ItemClick 同步栈里直接清 SelectedIndex，延后到当前点击处理完成后执行
-            _ = Dispatcher.RunAsync(CoreDispatcherPriority.Low, () =>
+            /*_ = Dispatcher.RunAsync(CoreDispatcherPriority.Low, () =>
             {
                 NewGroupInvitationList_ListView.SelectedIndex = -1;
-            });
+            });*/
 
             var info = e.ClickedItem as Class_NewGroupInvitationInfo;
             if (info == null || info.HandledStatus != 0)

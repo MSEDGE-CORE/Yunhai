@@ -6,6 +6,9 @@ using System.Linq;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using Windows.ApplicationModel.DataTransfer;
+using Windows.Storage;
+using Windows.Storage.Streams;
 using Windows.UI.Core;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
@@ -53,6 +56,7 @@ namespace YunhaiUWP.Pages
         private CancellationTokenSource _searchCts;
         private int _searchSeq;
         private int _initSeq;
+        private int _focusSeq;
         private bool _suppressSearchTextChanged;
         private bool _isJumping;
         private List<PhotoGridItem> _allPhotoItems = new List<PhotoGridItem>();
@@ -108,6 +112,9 @@ namespace YunhaiUWP.Pages
         {
             this.InitializeComponent();
             GridView_Photos.Loaded += (s, e) => UpdatePhotoItemLayout();
+            this.Loaded += (s, e) => FocusSearchBox();
+            // 用户一旦点击页面内容，取消尚未完成的补焦，避免抢走焦点
+            this.PointerPressed += (s, e) => _focusSeq++;
         }
 
         // 只计算格子尺寸并写入共享 Layout：最少 3 列，单格宽高 90~120 正方形，只改模板内层 Grid
@@ -274,7 +281,9 @@ namespace YunhaiUWP.Pages
                 .OrderByDescending(m => m.MessageSentUtc)
                 .ThenByDescending(m => m.MessageId ?? string.Empty, StringComparer.Ordinal)
                 .ToList();
-            FilesPanel_ListView.ItemsSource = allFiles.Select(BuildDisplayCopy).ToList();
+            var filesCopies = allFiles.Select(BuildDisplayCopy).ToList();
+            FilesPanel_ListView.ItemsSource = filesCopies;
+            _ = InitializeFilesDownloadStateAsync(filesCopies);
             TextBlock_NoFiles.Visibility = allFiles.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
 
             // 图片 Tab：本群所有 Photo 图片消息（口径同聊天页 IsPhotoType），上新下旧
@@ -395,25 +404,28 @@ namespace YunhaiUWP.Pages
             }
         }
 
-        // 进入搜索 Tab 自动聚焦输入框：Low 优先级避开同步栈焦点抢占，并延迟补焦一次覆盖 Sheet 打开动画期间的焦点切换
-        private void FocusSearchBox()
+        // 进入搜索 Tab 自动聚焦输入框：Low 优先级避开同步栈焦点抢占；
+        // Sheet 打开动画约 0.6s，动画期间/结束后分段补焦，直到获得焦点或用户切走 Tab
+        private async void FocusSearchBox()
         {
             if (Grid_SearchTextPanel == null || TextBox_SearchBox == null) return;
-            _ = Dispatcher.RunAsync(CoreDispatcherPriority.Low, () =>
+            int seq = ++_focusSeq;
+            await Dispatcher.RunAsync(CoreDispatcherPriority.Low, () => TryFocusSearchBox(seq));
+            foreach (int delayMs in new[] { 200, 450, 250 })
             {
-                if (Grid_SearchTextPanel.Visibility == Visibility.Visible)
-                    TextBox_SearchBox.Focus(FocusState.Programmatic);
-            });
-            int seq = _initSeq;
-            _ = Task.Run(async () =>
-            {
-                await Task.Delay(200);
-                await Dispatcher.RunAsync(CoreDispatcherPriority.Low, () =>
-                {
-                    if (seq == _initSeq && Grid_SearchTextPanel.Visibility == Visibility.Visible)
-                        TextBox_SearchBox.Focus(FocusState.Programmatic);
-                });
-            });
+                await Task.Delay(delayMs);
+                if (seq != _focusSeq) return;
+                await Dispatcher.RunAsync(CoreDispatcherPriority.Low, () => TryFocusSearchBox(seq));
+                if (TextBox_SearchBox.FocusState != FocusState.Unfocused) return;
+            }
+        }
+
+        private void TryFocusSearchBox(int seq)
+        {
+            if (seq != _focusSeq || Grid_SearchTextPanel == null || TextBox_SearchBox == null) return;
+            if (Grid_SearchTextPanel.Visibility != Visibility.Visible) return;
+            if (TextBox_SearchBox.FocusState != FocusState.Unfocused) return;
+            TextBox_SearchBox.Focus(FocusState.Programmatic);
         }
 
         // 图片 Tab 首次打开时开始批量加载缩略图（并发限制为 3，避免一次性并发下载大量图片）
@@ -605,7 +617,7 @@ namespace YunhaiUWP.Pages
                 var displayItems = matched.Select(BuildDisplayCopy).ToList();
                 Search_ListView.ItemsSource = displayItems;
                 TextBlock_NoSearchResults.Visibility = displayItems.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-                _ = Dispatcher.RunAsync(CoreDispatcherPriority.Low, () => Search_ListView.SelectedIndex = -1);
+                //_ = Dispatcher.RunAsync(CoreDispatcherPriority.Low, () => Search_ListView.SelectedIndex = -1);
             }
             catch (OperationCanceledException) { }
             catch (Exception ex)
@@ -762,6 +774,174 @@ namespace YunhaiUWP.Pages
             catch { return string.Empty; }
         }
 
+        // ===== 文件 Tab 菜单与下载（作用于 FilesPanel_ListView 的展示副本） =====
+
+        // 索引就绪后按 FileId 初始化展示副本的「已下载」状态，口径同 ChatContentView.SetupFileDisplay
+        private static async Task InitializeFilesDownloadStateAsync(List<Class_ChatMessage> copies)
+        {
+            try
+            {
+                await CloudFileService.EnsureIndexLoadedAsync();
+                foreach (var copy in copies)
+                {
+                    if (copy == null || string.IsNullOrEmpty(copy.FileId)) continue;
+                    copy.IsFileDownloaded = CloudFileService.HasDownloadRecord(copy.FileId);
+                }
+            }
+            catch (Exception ex) { Debug.WriteLine("InitializeFilesDownloadStateAsync error: " + ex); }
+        }
+
+        private Class_ChatMessage FindFilesDisplayCopy(string messageId)
+        {
+            if (string.IsNullOrEmpty(messageId)) return null;
+            if (FilesPanel_ListView?.ItemsSource is IEnumerable<Class_ChatMessage> items)
+                return items.FirstOrDefault(m => m != null && string.Equals(m.MessageId, messageId, StringComparison.OrdinalIgnoreCase));
+            return null;
+        }
+
+        private static string GetFirstFileId(Class_ChatMessage msg)
+        {
+            if (msg == null) return null;
+            var entries = msg.FileEntries;
+            if (entries == null || entries.Count == 0)
+                entries = CloudFileService.ParseEntries(msg.MessageContentJson);
+            return entries?.FirstOrDefault()?.FileId;
+        }
+
+        // 左键 Flyout / 右键 ContextFlyout 打开时校准副本状态并清除列表选中态
+        private void FilesMenuFlyout_Opening(object sender, object e)
+        {
+            try
+            {
+                //FilesPanel_ListView.SelectedIndex = -1;
+                if (!(sender is MenuFlyout menu)) return;
+                string msgId = null;
+                foreach (var item in menu.Items)
+                {
+                    if (item is MenuFlyoutItem mfi && mfi.Tag is string tag && !string.IsNullOrEmpty(tag))
+                    {
+                        msgId = tag;
+                        break;
+                    }
+                }
+                if (string.IsNullOrEmpty(msgId) && menu.Target is FrameworkElement targetEl)
+                    msgId = targetEl.Tag as string ?? (targetEl.DataContext as Class_ChatMessage)?.MessageId;
+                var msg = FindFilesDisplayCopy(msgId);
+                var fileId = GetFirstFileId(msg);
+                if (!string.IsNullOrEmpty(fileId))
+                    msg.IsFileDownloaded = CloudFileService.HasDownloadRecord(fileId);
+            }
+            catch (Exception ex) { Debug.WriteLine("FilesMenuFlyout_Opening error: " + ex); }
+        }
+
+        // 文件 Tab 菜单动作（与 ChatContentView.Button_FileBubble_Click 对齐，操作展示副本）
+        private async void Button_FileBubble_Click(object sender, RoutedEventArgs e)
+        {
+            Class_ChatMessage msg = null;
+            try
+            {
+                string action = (sender as MenuFlyoutItem)?.Text;
+                var msgId = (sender as FrameworkElement)?.Tag as string;
+                msg = FindFilesDisplayCopy(msgId);
+                if (msg == null) return;
+
+                if (action == "另存为")
+                {
+                    await FileSaveAsHelper.SaveAsync(msg);
+                    // 另存为无缓存时会回补缓存，同步刷新本副本的「已下载」状态
+                    var savedFileId = GetFirstFileId(msg);
+                    if (!string.IsNullOrEmpty(savedFileId))
+                        msg.IsFileDownloaded = CloudFileService.HasDownloadRecord(savedFileId);
+                    return;
+                }
+
+                var entries = msg.FileEntries;
+                if (entries == null || entries.Count == 0)
+                    entries = CloudFileService.ParseEntries(msg.MessageContentJson);
+                var entry = entries?.FirstOrDefault();
+                if (entry == null || string.IsNullOrEmpty(entry.FileId)) return;
+                var fileId = entry.FileId;
+
+                if (action == "取消")
+                {
+                    CloudFileService.CancelTransfer(fileId);
+                    return;
+                }
+                if (msg.IsBusy) return;
+
+                if (action == "打开文件夹")
+                {
+                    if (await CloudFileService.OpenContainingFolderAsync(fileId)) return;
+                    CloudFileService.ClearDownloadRecord(fileId);
+                    msg.IsFileDownloaded = false;
+                    return;
+                }
+
+                if (action == "重新下载")
+                {
+                    await CloudFileService.DeleteIndexedFileAsync(fileId);
+                    msg.IsFileDownloaded = false;
+                }
+                else if (msg.IsFileDownloaded)
+                {
+                    return;
+                }
+
+                msg.IsDownloading = true;
+                msg.DownloadProgress = 0;
+                var progress = new Progress<double>(p => msg.DownloadProgress = p);
+                var (ok, tempFile, serverName, serverType, serverSize) = await CloudFileService.DownloadToTempFileAsync(fileId, progress);
+                if (!ok || tempFile == null) return;
+
+                var displayName = !string.IsNullOrEmpty(serverName) ? serverName : (!string.IsNullOrEmpty(entry.FileName) ? entry.FileName : "download");
+                var saved = await CloudFileService.SaveDownloadedFileAsync(tempFile, fileId, displayName, serverType, serverSize > 0 ? serverSize : entry.FileSize);
+                if (saved == null) return;
+
+                msg.IsFileDownloaded = true;
+            }
+            catch (Exception ex) { Debug.WriteLine("SearchChatHistoryView.Button_FileBubble_Click error: " + ex); }
+            finally { if (msg != null) msg.IsDownloading = false; }
+        }
+
+        // 文件 Tab 右键「复制」：优先复制本地文件（图片附带位图），无本地副本时回退占位文本
+        private async void MenuFlyout_Copy_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                var msgId = (sender as MenuFlyoutItem)?.Tag as string;
+                var msg = FindFilesDisplayCopy(msgId);
+                if (msg == null) return;
+
+                var entries = msg.FileEntries;
+                if (entries == null || entries.Count == 0)
+                    entries = CloudFileService.ParseEntries(msg.MessageContentJson);
+                var entry = entries?.FirstOrDefault();
+                var fileId = entry?.FileId;
+                if (!string.IsNullOrEmpty(fileId))
+                {
+                    var file = CloudFileService.GetLocalFile(fileId) ?? await CloudFileService.GetDownloadedFileAsync(fileId);
+                    if (file != null)
+                    {
+                        var dp = new DataPackage();
+                        dp.SetStorageItems(new IStorageItem[] { file });
+                        if (CloudFileService.IsImageFile(file.Name, entry?.FileType))
+                        {
+                            try { dp.SetBitmap(RandomAccessStreamReference.CreateFromFile(file)); } catch { }
+                        }
+                        Clipboard.SetContent(dp);
+                        return;
+                    }
+                }
+
+                var text = msg.DisplayContent;
+                if (string.IsNullOrEmpty(text)) return;
+                var dataPackage = new DataPackage();
+                dataPackage.SetText(text);
+                Clipboard.SetContent(dataPackage);
+            }
+            catch (Exception ex) { Debug.WriteLine("SearchChatHistoryView.MenuFlyout_Copy_Click error: " + ex); }
+        }
+
         // ===== 点击跳转定位（复用 ChatContentView 与“引用·定位”相同逻辑） =====
 
         private void Search_ListView_ItemClick(object sender, ItemClickEventArgs e)
@@ -785,11 +965,11 @@ namespace YunhaiUWP.Pages
                 _ = JumpToMessageAsync(msg.MessageId);
             }
 
-            _ = Dispatcher.RunAsync(CoreDispatcherPriority.Low, () =>
+            /*_ = Dispatcher.RunAsync(CoreDispatcherPriority.Low, () =>
             {
-                if (!ReferenceEquals(sender, FilesPanel_ListView)) Search_ListView.SelectedIndex = -1;
-                if (!ReferenceEquals(sender, Search_ListView)) FilesPanel_ListView.SelectedIndex = -1;
-            });
+                //if (!ReferenceEquals(sender, FilesPanel_ListView)) Search_ListView.SelectedIndex = -1;
+                //if (!ReferenceEquals(sender, Search_ListView)) FilesPanel_ListView.SelectedIndex = -1;
+            });*/
         }
 
         private static Class_ChatMessage GetMessageOf(PhotoGridItem item) => item?.MessageInternal;
@@ -1037,15 +1217,24 @@ namespace YunhaiUWP.Pages
             string messageId = (sender as MenuFlyoutItem)?.Tag as string;
             if (string.IsNullOrEmpty(messageId) && sender is FrameworkElement fe)
             {
-                // 兜底：通过 MenuFlyout.Target（ContextFlyout 依附的 Grid）的 DataContext 取消息
+                // 兜底：通过 MenuFlyout.Target（ContextFlyout 依附的元素）的 DataContext / Tag 取消息
                 var flyout = (fe as MenuFlyoutItem)?.Parent as MenuFlyout;
                 if (flyout?.Target is FrameworkElement targetEl)
-                    messageId = (targetEl.DataContext as PhotoGridItem)?.MessageId ?? messageId;
+                {
+                    messageId = (targetEl.DataContext as PhotoGridItem)?.MessageId
+                        ?? (targetEl.DataContext as Class_ChatMessage)?.MessageId
+                        ?? targetEl.Tag as string
+                        ?? messageId;
+                }
             }
             if (!string.IsNullOrEmpty(messageId))
                 _ = JumpToMessageAsync(messageId);
 
-            _ = Dispatcher.RunAsync(CoreDispatcherPriority.Low, () => GridView_Photos.SelectedIndex = -1);
+            _ = Dispatcher.RunAsync(CoreDispatcherPriority.Low, () =>
+            {
+                GridView_Photos.SelectedIndex = -1;
+                //FilesPanel_ListView.SelectedIndex = -1;
+            });
         }
 
         private async Task JumpToMessageAsync(string messageId)

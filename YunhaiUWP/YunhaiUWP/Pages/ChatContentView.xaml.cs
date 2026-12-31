@@ -1521,6 +1521,7 @@ namespace YunhaiUWP.Pages
             if (msg == null || msg.IsSpacer) return;
             if (msg.IsStaged)
             {
+                RestoreRecalledTextToInput(msg);
                 RemoveStagedItem(msg);
                 return;
             }
@@ -1529,6 +1530,8 @@ namespace YunhaiUWP.Pages
             var (success, reason) = await RecallMessageAsync(msg.MessageId);
             if (success)
             {
+                // 清空消息内容前先按条件回填原文与引用
+                RestoreRecalledTextToInput(msg);
                 msg.MessageStatus = "recalled";
                 msg.MessageContentJson = "";
                 msg.DisplayContent = "";
@@ -1547,6 +1550,35 @@ namespace YunhaiUWP.Pages
                 };
                 await dlg.ShowAsync();
             }
+        }
+
+        /// <summary>
+        /// 本端撤回成功后的文本回填：暂存区内，或本人 2 分钟内发送的文本消息，
+        /// 且输入框为空时，把原消息恢复到 TextBox_InputMessage 并恢复其原有引用。
+        /// 多人群管理员不限撤回时长，但管理员撤回他人消息或撤回自己超过 2 分钟的消息不回填。
+        /// </summary>
+        private void RestoreRecalledTextToInput(Class_ChatMessage msg)
+        {
+            if (msg == null) return;
+            if (!string.Equals(msg.MessageType, "Text", StringComparison.Ordinal)) return;
+            if (!string.IsNullOrWhiteSpace(TextBox_InputMessage.Text)) return;
+
+            if (!msg.IsStaged)
+            {
+                if (!string.Equals(msg.FromUserId, _currentUserId, StringComparison.OrdinalIgnoreCase)) return;
+                // 服务端普通用户撤回时限 120 秒；管理员撤回自己的超 2 分钟消息同样不回填
+                if (DateTimeOffset.UtcNow.ToUnixTimeSeconds() - msg.MessageSentUtc > 120) return;
+            }
+
+            var originalText = msg.MessageContentJson ?? msg.DisplayContent ?? "";
+            if (string.IsNullOrEmpty(originalText)) return;
+
+            TextBox_InputMessage.Text = originalText;
+            TextBox_InputMessage.Select(originalText.Length, 0);
+
+            _quoteTargetMessageId = string.IsNullOrEmpty(msg.MessageQuoteMessageId) ? null : msg.MessageQuoteMessageId;
+            UpdateInputQuoteBar();
+            TextBox_InputMessage.Focus(FocusState.Programmatic);
         }
 
         private async void Avatar_Click(object sender, RoutedEventArgs e)
